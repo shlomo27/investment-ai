@@ -74,7 +74,8 @@ workflows:
   android:
     name: Android — Play Store (AAB)
     max_build_duration: 45
-    instance_type: linux_x2
+    # The free plan has no Linux machines; the Mac mini builds Android too.
+    instance_type: mac_mini_m2
     environment:
       <<: *env_versions
       java: 21
