@@ -118,7 +118,14 @@ workflows:
       - name: Build the release bundle
         script: |
           cd frontend/android
+          if [ -z "$CM_KEYSTORE_PATH" ]; then
+            echo "No keystore from android_signing — the bundle would be unsigned"
+            echo "and the Play Console would refuse it."
+            exit 1
+          fi
           ./gradlew bundleRelease
+          # Prove it is signed before anyone uploads it.
+          jarsigner -verify app/build/outputs/bundle/release/app-release.aab | tail -1
     artifacts:
       - frontend/android/app/build/outputs/**/*.aab
       # No mapping.txt: minifyEnabled is false in the release build type, so
