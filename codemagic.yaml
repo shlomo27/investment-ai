@@ -124,12 +124,16 @@ workflows:
       # No mapping.txt: minifyEnabled is false in the release build type, so
       # nothing is obfuscated and there is no mapping to upload.
     publishing:
-      google_play:
-        credentials: $GCLOUD_SERVICE_ACCOUNT_CREDENTIALS
-        # Start on the internal track. Promote to production by hand in the
-        # Play Console once the build has been checked on a real device.
-        track: internal
-        submit_as_draft: true
+      # Google Play upload is off until the Play service account exists.
+      # Codemagic checks the credentials before the build starts, so an empty
+      # GCLOUD_SERVICE_ACCOUNT_CREDENTIALS failed the build in its first
+      # seconds; and the very first .aab must be uploaded by hand anyway.
+      # Once the service account is set up, restore:
+      #
+      # google_play:
+      #   credentials: $GCLOUD_SERVICE_ACCOUNT_CREDENTIALS
+      #   track: internal          # promote by hand in the Play Console
+      #   submit_as_draft: true
       email:
         recipients:
           - shlomo2708@gmail.com
