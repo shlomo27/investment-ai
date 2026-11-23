@@ -116,7 +116,8 @@ const Login: React.FC = () => {
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
-    const result = await dispatch(registerUser(registerForm));
+    // An empty phone is "no phone", not an empty string on the account.
+    const result = await dispatch(registerUser({ ...registerForm, phone: registerForm.phone.trim() || undefined }));
     if (registerUser.fulfilled.match(result)) {
       navigate("/onboarding");
     }
@@ -310,8 +311,12 @@ const Login: React.FC = () => {
                 />
               </div>
               <div>
+                {/* Optional, as on the Apple/Google sign-up screen. Alerts
+                    reach the app, push and Telegram without it; it is only for
+                    SMS. App Review rejected it as required (guideline 5.1.1(v):
+                    information not needed for the app to work must be optional). */}
                 <label className="block text-sm text-gray-400 mb-1">
-                  {t("Phone", "טלפון")} <span className="text-red-400">*</span>
+                  {t("Phone (optional)", "טלפון (לא חובה)")}
                 </label>
                 <input
                   type="tel"
@@ -319,10 +324,10 @@ const Login: React.FC = () => {
                   onChange={(e) => setRegisterForm({ ...registerForm, phone: e.target.value })}
                   className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:border-blue-500"
                   placeholder="+972-50-000-0000"
-                  required
+                  dir="ltr"
                 />
                 <p className="text-xs text-gray-500 mt-1">
-                  {t("Required for receiving recommendation alerts", "נדרש לקבלת התראות על המלצות")}
+                  {t("For SMS alerts. You can add it later in Settings.", "לקבלת התראות ב-SMS. אפשר להוסיף גם אחר כך בהגדרות.")}
                 </p>
               </div>
               <div>
