@@ -725,12 +725,24 @@ async def job_quarterly_scan_batch() -> dict:
 
         for _ in range(BATCH_PER_DAY):
             if await budget_exceeded():
+                # A deliberate pause is not a budget event: the batch runs
+                # several times a day, and while paused each run sent a
+                # "budget stop ($0.00)" message - the operator had paused it
+                # on purpose and was told so five times a day. Paused: log
+                # only. A real daily cap: tell the operator once per day.
+                from app.workers.cost_guard import is_analysis_paused
+                if await is_analysis_paused():
+                    logger.info("[quarterly_scanner] skipped — analyses paused")
+                    break
                 spend = await get_today_spend()
                 logger.warning(f"[quarterly_scanner] halted — daily budget hit (~${spend:.2f})")
-                from app.services.notifications.telegram_service import get_telegram_service
-                await get_telegram_service().send_admin_alert(
-                    f"💰 <b>עצירת תקציב</b>\nהסריקה הרבעונית נעצרה להיום — תקרת הוצאה (~${spend:.2f})."
-                )
+                from datetime import date as _date
+                if await redis_client.set(f"investment_ai:budget_alert:{_date.today()}", "1",
+                                          ex=26 * 3600, nx=True):
+                    from app.services.notifications.telegram_service import get_telegram_service
+                    await get_telegram_service().send_admin_alert(
+                        f"💰 <b>עצירת תקציב</b>\nהסריקה הרבעונית נעצרה להיום — תקרת הוצאה (~${spend:.2f})."
+                    )
                 break
             sym_bytes = await redis_client.rpop(REDIS_PREFIX + "todo")
             if not sym_bytes:

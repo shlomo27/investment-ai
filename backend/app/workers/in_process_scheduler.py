@@ -1025,6 +1025,11 @@ async def job_run_full_scan():
             if await budget_exceeded():
                 spend = await get_today_spend()
                 stopped_on_budget = True
+                # Paused on purpose: not a budget event, nothing to announce.
+                from app.workers.cost_guard import is_analysis_paused
+                if await is_analysis_paused():
+                    logger.info("[scheduler] full_scan skipped — analyses paused")
+                    break
                 logger.warning(f"[scheduler] full_scan halted — daily budget hit (~${spend:.2f})")
                 await get_telegram_service().send_admin_alert(
                     f"💰 <b>עצירת תקציב</b>\nהסריקה נעצרה — הגעת לתקרת ההוצאה היומית (~${spend:.2f}).\n"
