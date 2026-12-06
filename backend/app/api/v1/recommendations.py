@@ -544,11 +544,40 @@ async def get_recommendations(
     if ent.recommendation_limit is not None:
         query = query.order_by(
             desc(Recommendation.confidence_score), desc(Recommendation.created_at)
-        ).limit(ent.recommendation_limit)
+        ).limit(500)
     else:
         query = query.order_by(desc(Recommendation.created_at)).offset(offset).limit(limit)
     result = await db.execute(query)
     recommendations = result.scalars().all()
+
+    if ent.recommendation_limit is not None:
+        # The free slots go to recommendations still in force. Ranked by
+        # confidence alone, a stock whose stop had broken, or that had already
+        # reached its target, could take one of the five — and a new reader's
+        # first screen showed red "stop broken" cards. Those are still shown,
+        # after the ones in force, only if there are not enough to fill the
+        # slots. Level hits live in Redis, so this cannot be done in SQL.
+        hits = await _levels_hit([r.id for r in recommendations])
+        prices = {s_: p for s_, p in (await db.execute(
+            select(Asset.symbol, Asset.last_price).where(
+                Asset.symbol.in_({r.symbol for r in recommendations}))
+        )).all() if p}
+        _long = (RecommendationType.BUY, RecommendationType.STRONG_BUY)
+
+        def _in_force(r) -> bool:
+            if hits.get(r.id):
+                return False
+            px = prices.get(r.symbol)
+            if px and r.target_price:
+                if r.recommendation_type in _long and px >= r.target_price:
+                    return False
+                if r.recommendation_type in _short_types and px <= r.target_price:
+                    return False
+            return True
+
+        good = [r for r in recommendations if _in_force(r)]
+        rest = [r for r in recommendations if not _in_force(r)]
+        recommendations = (good + rest)[: ent.recommendation_limit]
 
     # Enrich with asset data
     symbols = [r.symbol for r in recommendations]
