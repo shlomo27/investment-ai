@@ -127,6 +127,11 @@ class User(Base):
     # in" were indistinguishable.
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     login_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, server_default="0")
+    # Last time the app was opened. last_login_at only moves on a sign-in, and
+    # the app keeps its session, so a reader who opens it every day looked
+    # inactive since the day they signed up. Set when the app loads the
+    # profile (/auth/me), at most once an hour.
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     totp_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
     totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     notification_email: Mapped[bool] = mapped_column(Boolean, default=True)

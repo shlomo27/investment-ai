@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
+import UserStatsPanel from "../components/Admin/UserStatsPanel";
 import { useT, useLocale } from "../i18n/t";
 import { Link } from "react-router-dom";
 import { useAppDispatch, useAppSelector } from "../store";
@@ -586,6 +587,9 @@ const FundDashboard: React.FC = () => {
       {/* Fund Operations Tab Content */}
       {activeTab === "fund" && (<>
 
+      {/* Demand first: who signed up and who keeps coming back. */}
+      <UserStatsPanel />
+
       {/* Operational status — what an operator actually needs at a glance */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="bg-gray-900 rounded-2xl p-5 border border-gray-800">
@@ -656,7 +660,7 @@ const FundDashboard: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div className="bg-gray-800 rounded-xl p-3">
                   <p className="text-xs text-gray-400">{t("In Universe", "סה\"כ ביקום")}</p>
-                  <p className="text-xl font-bold text-white">{universeStats.universe_total.toLocaleString()}</p>
+                  <p className="text-xl font-bold text-white">{(universeStats.universe_total ?? 0).toLocaleString()}</p>
                   <p className="text-xs text-gray-500">S&P 500 + S&P 400</p>
                 </div>
                 <div className="bg-blue-900/20 border border-blue-900/40 rounded-xl p-3">
@@ -695,8 +699,8 @@ const FundDashboard: React.FC = () => {
                         : "text-gray-500"
                     }>
                       {t("{done} of {total} measured", "נמדדו {done} מתוך {total}",
-                          { done: universeStats.beta_measured.toLocaleString(),
-                            total: universeStats.universe_total.toLocaleString() })}
+                          { done: (universeStats.beta_measured ?? 0).toLocaleString(),
+                            total: (universeStats.universe_total ?? 0).toLocaleString() })}
                     </span>
                   </p>
                 )}

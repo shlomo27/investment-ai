@@ -73,6 +73,12 @@ await ctx.route('**/api/v1/**', async (route) => {
   if (url.includes('/recommendations/inbox')) return route.fulfill(json([]));
   if (url.includes('/recommendations/scan-activity')) return route.fulfill(json({ items: [], totals: {} }));
   if (url.match(/\/recommendations\/?(\?|$)/)) return route.fulfill(json(recs));
+  if (url.includes('/auth/admin/user-stats')) return route.fulfill(json({
+    total: 37, pro: 3, following: 21, telegram: 6, push: 18,
+    signups: { today: 2, week: 11, month: 37 }, active: { today: 9, week: 19, month: 30 },
+    providers: { apple: 19, email: 12, google: 6 }, languages: { he: 22, en: 13, de: 2 },
+    signups_by_day: Array.from({ length: 30 }, (_, i) => [new Date(Date.UTC(2026, 10, 7) + i * 86400000).toISOString().slice(0, 10), [0,1,0,2,1,0,3,1,2,0][i % 10]]),
+  }));
   if (url.includes('/watchlist')) return route.fulfill(json([
     { id: 7, symbol: 'NVDA', asset_name: 'NVIDIA Corporation', current_price: 216.0, technical_signal: 'STRONG_BUY',
       last_technical_analysis: { timing_signal: 'STRONG_BUY', technical_score: 74 }, alert_on_technical_signal: true },

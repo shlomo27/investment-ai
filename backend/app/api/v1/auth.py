@@ -2,8 +2,8 @@
 Authentication API routes
 POST /register, POST /login, POST /logout, GET /me, PUT /profile
 """
-from datetime import datetime, timezone
-from typing import List, Optional
+from datetime import datetime, timedelta, timezone
+from typing import Dict, List, Optional
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
@@ -568,9 +568,90 @@ async def logout(current_user: User = Depends(get_current_active_user)):
 
 
 @router.get("/me", response_model=UserResponse)
-async def get_me(current_user: User = Depends(get_current_active_user)):
-    """Get current user profile."""
+async def get_me(
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get current user profile. The app loads it on every start, which makes
+    it the place to note that the account is in use (at most hourly)."""
+    now = datetime.now(timezone.utc)
+    seen = current_user.last_seen_at
+    if seen is not None and seen.tzinfo is None:
+        seen = seen.replace(tzinfo=timezone.utc)
+    if seen is None or now - seen > timedelta(hours=1):
+        current_user.last_seen_at = now
+        await db.flush()
     return UserResponse.from_user(current_user)
+
+
+@router.get("/admin/user-stats")
+async def admin_user_stats(
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Who is using the product: sign-ups, activity, subscribers, how they
+    signed up and what they do. Demo and admin accounts are left out, so the
+    numbers are real users only."""
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+    from sqlalchemy import select as _select
+    from app.db.models.watchlist import Watchlist
+
+    real = (User.is_admin == False, ~User.email.like(f"%@{DEMO_EMAIL_DOMAIN}"))  # noqa: E712
+    users = (await db.execute(_select(User).where(*real))).scalars().all()
+    following = set((await db.execute(
+        _select(Watchlist.user_id).distinct())).scalars().all())
+
+    now = datetime.now(timezone.utc)
+
+    def _utc(d):
+        return None if d is None else (d if d.tzinfo else d.replace(tzinfo=timezone.utc))
+
+    def _since(days):
+        return now - timedelta(days=days)
+
+    def _active_at(u):
+        a, b = _utc(u.last_seen_at), _utc(u.last_login_at)
+        return max([x for x in (a, b) if x is not None], default=None)
+
+    signups_by_day: Dict[str, int] = {}
+    for u in users:
+        c = _utc(u.created_at)
+        if c and c >= _since(30):
+            k = c.strftime("%Y-%m-%d")
+            signups_by_day[k] = signups_by_day.get(k, 0) + 1
+    days = [(now - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(29, -1, -1)]
+
+    def _count(pred):
+        return sum(1 for u in users if pred(u))
+
+    providers: Dict[str, int] = {}
+    languages: Dict[str, int] = {}
+    for u in users:
+        p_ = u.auth_provider or "email"
+        providers[p_] = providers.get(p_, 0) + 1
+        languages[u.preferred_language or "he"] = languages.get(u.preferred_language or "he", 0) + 1
+
+    return {
+        "total": len(users),
+        "signups": {
+            "today": _count(lambda u: _utc(u.created_at) and _utc(u.created_at) >= _since(1)),
+            "week": _count(lambda u: _utc(u.created_at) and _utc(u.created_at) >= _since(7)),
+            "month": _count(lambda u: _utc(u.created_at) and _utc(u.created_at) >= _since(30)),
+        },
+        "active": {
+            "today": _count(lambda u: _active_at(u) and _active_at(u) >= _since(1)),
+            "week": _count(lambda u: _active_at(u) and _active_at(u) >= _since(7)),
+            "month": _count(lambda u: _active_at(u) and _active_at(u) >= _since(30)),
+        },
+        "pro": _count(lambda u: u.is_pro),
+        "following": _count(lambda u: u.id in following),
+        "telegram": _count(lambda u: bool(u.telegram_chat_id)),
+        "push": _count(lambda u: bool(u.push_token)),
+        "providers": providers,
+        "languages": dict(sorted(languages.items(), key=lambda x: -x[1])),
+        "signups_by_day": [[d, signups_by_day.get(d, 0)] for d in days],
+    }
 
 
 @router.put("/profile", response_model=UserResponse)

@@ -165,6 +165,23 @@ export const authApi = {
     return response.data;
   },
 
+  /** Admin only: sign-ups, activity, subscribers (real users, no demo/admin). */
+  userStats: async (): Promise<{
+    total: number;
+    signups: { today: number; week: number; month: number };
+    active: { today: number; week: number; month: number };
+    pro: number;
+    following: number;
+    telegram: number;
+    push: number;
+    providers: Record<string, number>;
+    languages: Record<string, number>;
+    signups_by_day: [string, number][];
+  }> => {
+    const response = await api.get("/auth/admin/user-stats");
+    return response.data;
+  },
+
   revokeDemoAccount: async (id: number): Promise<any> => {
     const response = await api.post(`/auth/demo-accounts/${id}/revoke`);
     return response.data;
