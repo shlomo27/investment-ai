@@ -208,6 +208,14 @@ async def register(
     # a free tier that consumes rows and push deliveries.
     await _rate_limit("register", _client_ip(http_request), limit=5, window_sec=3600)
 
+    # The demo domain grants full access (see entitlements_for), so only the
+    # admin's demo-account tool may create addresses on it.
+    if request.email.lower().endswith(f"@{DEMO_EMAIL_DOMAIN}"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This email domain cannot be used to sign up",
+        )
+
     # Check if email already exists
     result = await db.execute(select(User).where(User.email == request.email.lower()))
     existing = result.scalar_one_or_none()

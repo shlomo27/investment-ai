@@ -73,4 +73,10 @@ def entitlements_for(user: "User") -> Entitlements:
     """
     if getattr(user, "is_admin", False):
         return PRO
+    # Demo accounts (store reviewers, prospects) see the full product. Store
+    # reviewers cannot buy a subscription, and Google Play requires review
+    # credentials that reach all paid content. The domain is ours, so no one
+    # can sign up with it.
+    if (getattr(user, "email", "") or "").lower().endswith("@demo.investment-ai.app"):
+        return PRO
     return PRO if user.is_pro else FREE
