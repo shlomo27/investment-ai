@@ -1,0 +1,37 @@
+Google Play listing — Investment AI (English, en-US)
+=====================================================
+
+APP NAME (max 30)
+Investment AI
+
+SHORT DESCRIPTION (max 80)
+AI research on US stocks, technical signals and alerts on the stocks you follow.
+
+FULL DESCRIPTION (max 4000)
+Investment AI researches US stocks for you and tells you, in plain language, what the analysis found and when it changes.
+
+AI RESEARCH
+Each recommendation comes from a team of AI analysts covering fundamentals, valuation, news, insider activity and risk. You get a bottom line, a target price, a stop loss and the reasoning behind them, plus a confidence level that is explained rather than just shown.
+
+TECHNICAL SIGNALS
+Candlestick charts with moving averages, Bollinger Bands, support and resistance, Fibonacci levels, RSI and MACD. Each stock gets a clear signal (Buy, Wait or Sell) and the price level that would change it.
+
+MARKET VIEW
+A plain-language summary of the overall market: trend, stress indicators, breadth and global markets, with an alert when the market condition changes.
+
+FOLLOW AND GET ALERTED
+Follow the stocks you care about. You get an alert when a signal changes, when a stock reaches an entry point, or when a price nears its stop loss or target, in the app and optionally on Telegram.
+
+AN HONEST TRACK RECORD
+Every past recommendation is tracked against the S&P 500, wins and losses alike.
+
+IN YOUR LANGUAGE
+English, Hebrew, German, Spanish, Portuguese, French, Arabic, Italian, Korean and Japanese.
+
+SUBSCRIPTION
+The app is free to download and includes the top signals, the market view and alerts. Investment AI Pro is an optional auto-renewing monthly subscription that unlocks all signals and a larger watchlist. Payment is charged to your Google Play account. The subscription renews automatically unless cancelled before the end of the current period. You can manage or cancel it at any time in Google Play > Payments & subscriptions.
+
+Privacy Policy: https://eloquent-optimism-production-52cd.up.railway.app/privacy.html
+Terms of Use: https://eloquent-optimism-production-52cd.up.railway.app/terms.html
+
+Investment AI provides information and analysis only. It is not investment advice and does not execute trades. Investing involves risk, including the loss of capital. Past performance does not guarantee future results.
