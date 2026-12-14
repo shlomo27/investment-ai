@@ -116,6 +116,22 @@ async function initWebPushNotifications(
 // The native module is imported dynamically so its plugin code never lands
 // in the browser bundle.
 
+/** Whether this device may show notifications right now. */
+export async function getPushPermission(): Promise<"granted" | "denied" | "prompt"> {
+  try {
+    if (isNative()) {
+      const { FirebaseMessaging } = await import("@capacitor-firebase/messaging");
+      const { receive } = await FirebaseMessaging.checkPermissions();
+      return receive === "granted" ? "granted" : receive === "denied" ? "denied" : "prompt";
+    }
+    if (typeof Notification === "undefined") return "denied";
+    return Notification.permission === "granted" ? "granted"
+      : Notification.permission === "denied" ? "denied" : "prompt";
+  } catch {
+    return "prompt";
+  }
+}
+
 /** Ask for permission and return an FCM token, on whichever platform. */
 export async function requestPushPermission(): Promise<string | null> {
   if (isNative()) {

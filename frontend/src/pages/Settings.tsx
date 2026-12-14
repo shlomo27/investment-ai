@@ -4,7 +4,7 @@ import { useT, useDir , useLocale} from "../i18n/t";
 import { useAppDispatch, useAppSelector } from "../store";
 import { updateUserProfile, fetchCurrentUser } from "../store/slices/authSlice";
 import { authApi } from "../api/client";
-import { requestPushPermission } from "../services/pushNotifications";
+import { getPushPermission, requestPushPermission } from "../services/pushNotifications";
 import { isNative } from "../platform";
 import { LANGUAGES, applyDocumentLanguage } from "../i18n/languages";
 import Paywall from "../components/Paywall";
@@ -40,6 +40,14 @@ const Settings: React.FC = () => {
 
   const [saved, setSaved] = useState(false);
   const [pushStatus, setPushStatus] = useState<"idle" | "requesting" | "done" | "denied">("idle");
+  // The Push switch is only a preference stored on the account. It could be
+  // on while this device had never been asked for permission — then no token
+  // was ever registered and no push ever arrived, with nothing on screen to
+  // say why. The device's own permission decides whether the button shows.
+  const [devicePush, setDevicePush] = useState<"granted" | "denied" | "prompt">("granted");
+  useEffect(() => {
+    getPushPermission().then(setDevicePush).catch(() => {});
+  }, []);
 
   // Personal Telegram linking
   const [tgLinked, setTgLinked] = useState<boolean>((user as any)?.telegram_linked ?? false);
@@ -180,6 +188,7 @@ const Settings: React.FC = () => {
     if (token) {
       await authApi.updateProfile({ push_token: token, notification_push: true });
       setNotifPush(true);
+      setDevicePush("granted");
       setPushStatus("done");
     } else {
       setPushStatus("denied");
@@ -314,7 +323,10 @@ const Settings: React.FC = () => {
         {[
           { key: "email" as const, icon: "📧", label: t("Email notifications", "התרעות אימייל"), val: notifEmail, set: setNotifEmail },
           { key: "sms"   as const, icon: "📱", label: t("SMS messages", "הודעות SMS"),          val: notifSms,   set: setNotifSms },
-          { key: "push"  as const, icon: "🔔", label: t("Push (browser)", "Push (דפדפן)"),      val: notifPush,  set: setNotifPush },
+          { key: "push"  as const, icon: "🔔", label: t("Push notifications", "התראות לטלפון"), val: notifPush,
+            // Turning it on must also ask this device for permission —
+            // otherwise the switch is on and nothing ever arrives.
+            set: (v: boolean) => (v && devicePush !== "granted" ? handleEnablePush() : setNotifPush(v)) },
           { key: "market" as const, icon: "🌡️", label: t("Market condition alerts", "התראות על מצב השוק"), val: notifMarket, set: setNotifMarket },
           { key: "morning" as const, icon: "☀️", label: t("Morning market update", "עדכון בוקר על השוק"), val: notifMorning, set: setNotifMorning },
         ].map((item) => (
@@ -360,7 +372,7 @@ const Settings: React.FC = () => {
         </div>
 
         {/* Push activation helper */}
-        {!notifPush && (
+        {(!notifPush || devicePush !== "granted") && (
           <button
             onClick={handleEnablePush}
             disabled={pushStatus === "requesting"}
