@@ -364,6 +364,7 @@ const Recommendations: React.FC = () => {
     if (triggerType === "PRICE_ALERT") return { label: t("Price", "מחיר"), cls: "bg-orange-900/40 text-orange-300" };
     if (triggerType === "NEWS_ALERT") return { label: t("News", "חדשות"), cls: "bg-purple-900/40 text-purple-300" };
     if (triggerType === "EARNINGS") return { label: t("Earnings", "דוח"), cls: "bg-blue-900/40 text-blue-300" };
+    if (triggerType === "MORNING_BRIEF") return { label: t("Morning update", "עדכון בוקר"), cls: "bg-amber-900/40 text-amber-300" };
     return null;
   };
 
@@ -624,7 +625,7 @@ const Recommendations: React.FC = () => {
                           </span>
                         )}
                       </div>
-                      <p className={`text-sm text-gray-300 ${expandedNotif === notif.id ? "" : "truncate"}`}>
+                      <p className={`text-sm text-gray-300 ${expandedNotif === notif.id ? "whitespace-pre-line" : "truncate"}`}>
                         {notif.title || notif.external_message}
                       </p>
                       {notif.internal_detail?.confidence_score && (

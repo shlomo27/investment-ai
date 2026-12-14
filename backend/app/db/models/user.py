@@ -143,6 +143,10 @@ class User(Base):
     # they are rare, and they are the one alert about everything a user holds.
     notify_market_regime: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true")
+    # The morning brief: yesterday's US session and the user's followed
+    # stocks, once per session. On by default; off in Settings.
+    notify_morning_brief: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true")
     last_digest_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(

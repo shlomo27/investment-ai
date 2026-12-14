@@ -371,6 +371,19 @@ async def build_daily_status() -> str:
     else:
         lines.append("🌡️ מצב השוק: אין קריאה")
 
+    r = _redis()
+    try:
+        for back in range(0, 6):
+            d = (_now() - timedelta(days=back)).strftime("%Y-%m-%d")
+            v = await r.get(f"investment_ai:morning_brief:sent:{d}")
+            if v:
+                lines.append(f"☀️ עדכון בוקר למשתמשים (מסחר {d[8:]}/{d[5:7]}): נשלח ל-{int(v)}")
+                break
+    except Exception:
+        pass
+    finally:
+        await r.aclose()
+
     sent, failed = delivery["sent"], delivery["failed"]
     lines.append(f"📨 נשלחו ב-24 שעות: {sent}" + (f" · נכשלו {failed}" if failed else ""))
 

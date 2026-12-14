@@ -94,6 +94,7 @@ class ProfileUpdateRequest(BaseModel):
     allows_volatile: Optional[bool] = None
     alert_frequency: Optional[str] = None  # REALTIME | EVERY_4_HOURS | DAILY
     notify_market_regime: Optional[bool] = None
+    notify_morning_brief: Optional[bool] = None
 
     @validator("alert_frequency")
     def _validate_alert_frequency(cls, v):
@@ -139,6 +140,7 @@ class UserResponse(BaseModel):
     investment_horizon_months: Optional[int] = None
     alert_frequency: str = "REALTIME"
     notify_market_regime: bool = True
+    notify_morning_brief: bool = True
     totp_enabled: bool = False
     telegram_linked: bool = False
     #: "apple" / "google" when the account was created by social sign-in.
@@ -705,6 +707,8 @@ async def update_profile(
         current_user.alert_frequency = request.alert_frequency
     if request.notify_market_regime is not None:
         current_user.notify_market_regime = request.notify_market_regime
+    if request.notify_morning_brief is not None:
+        current_user.notify_morning_brief = request.notify_morning_brief
 
     await db.flush()
     logger.info("Profile updated", user_id=current_user.id)

@@ -1,0 +1,376 @@
+"""The morning brief: what Wall Street did in its last session, and how the
+stocks the user follows moved.
+
+Sent once per US session, at 08:00 in the reader's part of the world, Tuesday
+to Saturday (the mornings after Monday–Friday sessions). A Monday holiday
+produces no Tuesday brief: the newest session is then Friday's, which was
+already reported on Saturday.
+
+No paid calls. Prices are one batched Alpaca request for the index ETFs and
+every followed stock; the signal and stop levels are what the free technical
+scan and the stored recommendations already hold. The text is composed from
+fixed templates in each supported language, not machine-translated, so it
+costs nothing per user and reads the same every day.
+
+There is no stored time zone per user, so the language stands in for it:
+Hebrew readers get it at 08:00 in Israel, German at 08:00 in Berlin, and so
+on. English goes to New York, where 08:00 is before the open.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from typing import Dict, List, Optional
+from zoneinfo import ZoneInfo
+
+import structlog
+
+logger = structlog.get_logger()
+
+SEND_HOUR = 8
+INDEXES = [("SPY", "S&P 500"), ("QQQ", "Nasdaq 100"), ("DIA", "Dow")]
+MAX_STOCKS = 8
+NEAR_STOP_PCT = 3.0
+
+ZONES: Dict[str, str] = {
+    "he": "Asia/Jerusalem",
+    "ar": "Asia/Jerusalem",
+    "en": "America/New_York",
+    "de": "Europe/Berlin",
+    "fr": "Europe/Paris",
+    "it": "Europe/Rome",
+    "es": "Europe/Madrid",
+    "pt-BR": "America/Sao_Paulo",
+    "ko": "Asia/Seoul",
+    "ja": "Asia/Tokyo",
+}
+
+T: Dict[str, Dict[str, str]] = {
+    "en": {
+        "head": "☀️ Wall Street, {date}",
+        "regime": "Market condition: {label}",
+        "HEALTHY": "🟢 healthy", "CORRECTION": "🟡 correction", "STRESS": "🔴 stress",
+        "yours": "Your stocks:",
+        "BUY": "Buy", "WAIT": "Wait", "SELL": "Sell",
+        "near": "⚠️ {sym}: {pct}% above its stop",
+        "below": "⚠️ {sym}: below its stop",
+        "more": "+{n} more in the app",
+        "none": "Follow stocks in the app to see them here every morning.",
+        "push": "☀️ Your morning market update is ready",
+    },
+    "he": {
+        "head": "☀️ וול סטריט, {date}",
+        "regime": "מצב השוק: {label}",
+        "HEALTHY": "🟢 בריא", "CORRECTION": "🟡 תיקון", "STRESS": "🔴 לחץ",
+        "yours": "המניות שלך:",
+        "BUY": "קנייה", "WAIT": "המתנה", "SELL": "מכירה",
+        "near": "⚠️ {sym}: {pct}% מעל הסטופ",
+        "below": "⚠️ {sym}: מתחת לסטופ",
+        "more": "ועוד {n} באפליקציה",
+        "none": "עקוב אחרי מניות באפליקציה כדי לראות אותן כאן בכל בוקר.",
+        "push": "☀️ עדכון הבוקר על השוק מוכן",
+    },
+    "de": {
+        "head": "☀️ Wall Street, {date}",
+        "regime": "Marktlage: {label}",
+        "HEALTHY": "🟢 gesund", "CORRECTION": "🟡 Korrektur", "STRESS": "🔴 Stress",
+        "yours": "Ihre Aktien:",
+        "BUY": "Kaufen", "WAIT": "Abwarten", "SELL": "Verkaufen",
+        "near": "⚠️ {sym}: {pct}% über dem Stop",
+        "below": "⚠️ {sym}: unter dem Stop",
+        "more": "+{n} weitere in der App",
+        "none": "Folgen Sie Aktien in der App, um sie hier jeden Morgen zu sehen.",
+        "push": "☀️ Ihr Markt-Update für heute Morgen ist da",
+    },
+    "es": {
+        "head": "☀️ Wall Street, {date}",
+        "regime": "Estado del mercado: {label}",
+        "HEALTHY": "🟢 sano", "CORRECTION": "🟡 corrección", "STRESS": "🔴 tensión",
+        "yours": "Tus acciones:",
+        "BUY": "Comprar", "WAIT": "Esperar", "SELL": "Vender",
+        "near": "⚠️ {sym}: {pct}% por encima del stop",
+        "below": "⚠️ {sym}: por debajo del stop",
+        "more": "+{n} más en la app",
+        "none": "Sigue acciones en la app para verlas aquí cada mañana.",
+        "push": "☀️ Tu resumen matinal del mercado está listo",
+    },
+    "pt-BR": {
+        "head": "☀️ Wall Street, {date}",
+        "regime": "Condição do mercado: {label}",
+        "HEALTHY": "🟢 saudável", "CORRECTION": "🟡 correção", "STRESS": "🔴 estresse",
+        "yours": "Suas ações:",
+        "BUY": "Comprar", "WAIT": "Aguardar", "SELL": "Vender",
+        "near": "⚠️ {sym}: {pct}% acima do stop",
+        "below": "⚠️ {sym}: abaixo do stop",
+        "more": "+{n} no app",
+        "none": "Siga ações no app para vê-las aqui todas as manhãs.",
+        "push": "☀️ Seu resumo matinal do mercado está pronto",
+    },
+    "fr": {
+        "head": "☀️ Wall Street, {date}",
+        "regime": "État du marché : {label}",
+        "HEALTHY": "🟢 sain", "CORRECTION": "🟡 correction", "STRESS": "🔴 tension",
+        "yours": "Vos actions :",
+        "BUY": "Achat", "WAIT": "Attente", "SELL": "Vente",
+        "near": "⚠️ {sym} : {pct}% au-dessus du stop",
+        "below": "⚠️ {sym} : sous le stop",
+        "more": "+{n} autres dans l'app",
+        "none": "Suivez des actions dans l'app pour les voir ici chaque matin.",
+        "push": "☀️ Votre point marché du matin est prêt",
+    },
+    "ar": {
+        "head": "☀️ وول ستريت، {date}",
+        "regime": "حالة السوق: {label}",
+        "HEALTHY": "🟢 سليم", "CORRECTION": "🟡 تصحيح", "STRESS": "🔴 ضغط",
+        "yours": "أسهمك:",
+        "BUY": "شراء", "WAIT": "انتظار", "SELL": "بيع",
+        "near": "⚠️ {sym}: أعلى من وقف الخسارة بـ {pct}%",
+        "below": "⚠️ {sym}: أدنى من وقف الخسارة",
+        "more": "و{n} أخرى في التطبيق",
+        "none": "تابع الأسهم في التطبيق لتراها هنا كل صباح.",
+        "push": "☀️ ملخص السوق الصباحي جاهز",
+    },
+    "it": {
+        "head": "☀️ Wall Street, {date}",
+        "regime": "Stato del mercato: {label}",
+        "HEALTHY": "🟢 sano", "CORRECTION": "🟡 correzione", "STRESS": "🔴 tensione",
+        "yours": "I tuoi titoli:",
+        "BUY": "Acquista", "WAIT": "Attendi", "SELL": "Vendi",
+        "near": "⚠️ {sym}: {pct}% sopra lo stop",
+        "below": "⚠️ {sym}: sotto lo stop",
+        "more": "+{n} altri nell'app",
+        "none": "Segui dei titoli nell'app per vederli qui ogni mattina.",
+        "push": "☀️ Il tuo aggiornamento di mercato del mattino è pronto",
+    },
+    "ko": {
+        "head": "☀️ 월스트리트, {date}",
+        "regime": "시장 상황: {label}",
+        "HEALTHY": "🟢 양호", "CORRECTION": "🟡 조정", "STRESS": "🔴 위기",
+        "yours": "내 종목:",
+        "BUY": "매수", "WAIT": "관망", "SELL": "매도",
+        "near": "⚠️ {sym}: 손절가보다 {pct}% 위",
+        "below": "⚠️ {sym}: 손절가 아래",
+        "more": "앱에서 {n}개 더 보기",
+        "none": "앱에서 종목을 팔로우하면 매일 아침 여기에서 볼 수 있습니다.",
+        "push": "☀️ 오늘 아침 시장 요약이 준비되었습니다",
+    },
+    "ja": {
+        "head": "☀️ ウォール街、{date}",
+        "regime": "市場の状況: {label}",
+        "HEALTHY": "🟢 良好", "CORRECTION": "🟡 調整", "STRESS": "🔴 警戒",
+        "yours": "あなたの銘柄:",
+        "BUY": "買い", "WAIT": "様子見", "SELL": "売り",
+        "near": "⚠️ {sym}: 損切りラインまで {pct}%",
+        "below": "⚠️ {sym}: 損切りラインを下回っています",
+        "more": "ほか{n}銘柄はアプリで",
+        "none": "アプリで銘柄をフォローすると、毎朝ここに表示されます。",
+        "push": "☀️ 今朝のマーケット概況が届きました",
+    },
+}
+
+
+def _lang(code: Optional[str]) -> str:
+    from app.core.languages import normalize
+
+    c = normalize(code)
+    return c if c in T else "en"
+
+
+def _date(d: str, lang: str) -> str:
+    y, m, day = d.split("-")
+    return f"{int(m)}/{int(day)}" if lang in ("en", "ko", "ja") else f"{int(day)}/{int(m)}"
+
+
+def _pct(v: float) -> str:
+    arrow = "▲" if v > 0 else "▼" if v < 0 else "•"
+    return f"{arrow} {v:+.1f}%"
+
+
+def _side(signal: Optional[str]) -> Optional[str]:
+    if not signal:
+        return None
+    if signal in ("BUY_NOW", "STRONG_BUY"):
+        return "BUY"
+    if signal in ("SELL_NOW", "STRONG_SELL"):
+        return "SELL"
+    return "WAIT"
+
+
+def session_moves(bars: Dict[str, List[dict]], now: datetime) -> tuple[Optional[str], Dict[str, dict]]:
+    """The newest COMPLETED US session and each symbol's move in it.
+
+    A bar dated today (New York) is dropped until 16:15 there: before the
+    close it is a partial day, and pre-market prints can create it early.
+    """
+    ny = now.astimezone(ZoneInfo("America/New_York"))
+    today = ny.strftime("%Y-%m-%d")
+    partial = (ny.hour, ny.minute) < (16, 15)
+
+    def done(series):
+        return [b for b in series if not (partial and b["date"] == today)]
+
+    spy = done(bars.get("SPY") or [])
+    if len(spy) < 2:
+        return None, {}
+    session = spy[-1]["date"]
+    out: Dict[str, dict] = {}
+    for sym, series in bars.items():
+        s = done(series)
+        if len(s) < 2 or s[-1]["date"] != session or not s[-2]["close"]:
+            continue
+        out[sym] = {"close": s[-1]["close"],
+                    "pct": (s[-1]["close"] / s[-2]["close"] - 1) * 100}
+    return session, out
+
+
+def compose(lang: str, session: str, moves: Dict[str, dict], regime: Optional[str],
+            stocks: List[dict]) -> str:
+    """One user's brief. `stocks`: [{"symbol", "signal", "stop"}] for what they follow."""
+    t = T[lang]
+    head = t["head"].format(date=_date(session, lang))
+    idx = " · ".join(f"{name} {_pct(moves[sym]['pct'])}" for sym, name in INDEXES if sym in moves)
+    lines = [head, idx]
+    if regime in ("HEALTHY", "CORRECTION", "STRESS"):
+        lines.append(t["regime"].format(label=t[regime]))
+
+    rows, warnings = [], []
+    for s in stocks:
+        m = moves.get(s["symbol"])
+        if not m:
+            continue
+        side = _side(s.get("signal"))
+        rows.append((abs(m["pct"]),
+                     f"{s['symbol']} {_pct(m['pct'])} ${m['close']:,.2f}"
+                     + (f" · {t[side]}" if side else "")))
+        stop = s.get("stop")
+        if stop and m["close"]:
+            gap = (m["close"] - stop) / m["close"] * 100
+            if gap < 0:
+                warnings.append(t["below"].format(sym=s["symbol"]))
+            elif gap < NEAR_STOP_PCT:
+                warnings.append(t["near"].format(sym=s["symbol"], pct=f"{gap:.1f}"))
+
+    lines.append("")
+    if rows:
+        rows.sort(key=lambda r: -r[0])
+        lines.append(t["yours"])
+        lines += [r[1] for r in rows[:MAX_STOCKS]]
+        if len(rows) > MAX_STOCKS:
+            lines.append(t["more"].format(n=len(rows) - MAX_STOCKS))
+        lines += warnings
+    else:
+        lines.append(t["none"])
+    return "\n".join(lines)
+
+
+def due_languages(now: datetime) -> List[str]:
+    """Languages whose zone is at SEND_HOUR on a Tuesday-to-Saturday morning."""
+    out = []
+    for lang, zone in ZONES.items():
+        local = now.astimezone(ZoneInfo(zone))
+        if local.hour == SEND_HOUR and 2 <= local.isoweekday() <= 6:
+            out.append(lang)
+    return out
+
+
+async def send_morning_briefs(now: Optional[datetime] = None, only_user: Optional[int] = None) -> dict:
+    import json
+
+    import redis.asyncio as aioredis
+    from sqlalchemy import select
+
+    from app.core.config import settings
+    from app.core.database import AsyncSessionLocal
+    from app.db.models.notification import NotificationType
+    from app.db.models.recommendation import Recommendation, RecommendationStatus
+    from app.db.models.user import User
+    from app.db.models.watchlist import Watchlist
+    from app.services.market_data.alpaca_service import get_alpaca_service
+    from app.services.market_regime import REDIS_KEY
+    from app.services.notifications.service import NotificationService
+
+    now = now or datetime.now(timezone.utc)
+    langs = due_languages(now)
+    if not langs and only_user is None:
+        return {"sent": 0, "reason": "no zone due"}
+
+    async with AsyncSessionLocal() as db:
+        q = select(User).where(User.is_active == True, User.notify_morning_brief == True)  # noqa: E712
+        if only_user is not None:
+            q = select(User).where(User.id == only_user)
+        users = [u for u in (await db.execute(q)).scalars().all()
+                 if only_user is not None or _lang(u.preferred_language) in langs]
+        if not users:
+            return {"sent": 0, "reason": "no users due"}
+        ids = [u.id for u in users]
+        follows = (await db.execute(
+            select(Watchlist.user_id, Watchlist.symbol, Watchlist.last_technical_analysis)
+            .where(Watchlist.user_id.in_(ids)))).all()
+        symbols = sorted({s for _, s, _ in follows})
+        stops = {sym: stop for sym, stop in (await db.execute(
+            select(Recommendation.symbol, Recommendation.stop_loss).where(
+                Recommendation.symbol.in_(symbols),
+                Recommendation.status.in_([RecommendationStatus.APPROVED,
+                                           RecommendationStatus.PRESENTED_TO_USER,
+                                           RecommendationStatus.ACTIONED])))).all()
+                 if stop} if symbols else {}
+
+    bars = await get_alpaca_service().get_bars_multi([s for s, _ in INDEXES] + symbols, days=12)
+    session, moves = session_moves(bars, now)
+    if not session or "SPY" not in moves:
+        logger.warning("[brief] no completed session in the data — skipping")
+        return {"sent": 0, "reason": "no data"}
+    if (now.date() - datetime.fromisoformat(session).date()).days > 5:
+        logger.warning(f"[brief] newest session {session} is stale — skipping")
+        return {"sent": 0, "reason": "stale"}
+
+    r = aioredis.from_url(settings.REDIS_URL)
+    regime = None
+    try:
+        raw = await r.get(REDIS_KEY)
+        regime = json.loads(raw).get("regime") if raw else None
+    except Exception:
+        pass
+
+    by_user: Dict[int, List[dict]] = {}
+    for uid, sym, ta in follows:
+        by_user.setdefault(uid, []).append({
+            "symbol": sym, "stop": stops.get(sym),
+            "signal": (ta or {}).get("timing_signal") if isinstance(ta, dict) else None})
+
+    svc = NotificationService()
+    sent = 0
+    try:
+        async with AsyncSessionLocal() as db:
+            for u in users:
+                # Once per user per session, however often the job fires.
+                if only_user is None and not await r.set(
+                        f"investment_ai:morning_brief:{session}:{u.id}", "1",
+                        ex=5 * 86400, nx=True):
+                    continue
+                lang = _lang(u.preferred_language)
+                text = compose(lang, session, moves, regime, by_user.get(u.id, []))
+                try:
+                    await svc.send_notification(
+                        user_id=u.id, recommendation_id=None,
+                        internal_detail={"trigger": "MORNING_BRIEF", "trigger_type": "MORNING_BRIEF",
+                                         "session": session,
+                                         "localized": True},
+                        db=db, notification_type=NotificationType.ALERT,
+                        title=text, localized=True, external_message=T[lang]["push"],
+                    )
+                    sent += 1
+                except Exception as exc:
+                    logger.warning(f"[brief] user {u.id} failed: {exc}")
+        await r.incrby(f"investment_ai:morning_brief:sent:{session}", sent)
+        await r.expire(f"investment_ai:morning_brief:sent:{session}", 7 * 86400)
+    finally:
+        await r.aclose()
+    logger.info(f"[brief] session {session} → {sent} users ({','.join(langs)})")
+    return {"sent": sent, "session": session}
+
+
+async def job_morning_brief():
+    try:
+        await send_morning_briefs()
+    except Exception as exc:
+        logger.error(f"[brief] failed: {exc}")

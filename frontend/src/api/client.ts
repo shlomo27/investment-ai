@@ -735,6 +735,16 @@ export const marketApi = {
     return response.data;
   },
 
+  simulateMorningBrief: async (): Promise<any> => {
+    const response = await api.post("/market/simulate/morning-brief");
+    return response.data;
+  },
+
+  simulateDailyStatus: async (): Promise<any> => {
+    const response = await api.post("/market/simulate/daily-status");
+    return response.data;
+  },
+
   simulateTaScan: async (): Promise<any> => {
     const response = await api.post("/market/simulate/ta-scan-now");
     return response.data;

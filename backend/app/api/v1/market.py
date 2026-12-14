@@ -675,6 +675,31 @@ async def universe_stats(
 
 # ─── Simulation / Testing ────────────────────────────────────────────────────
 
+@router.post("/simulate/morning-brief")
+async def simulate_morning_brief(
+    current_user: User = Depends(get_current_active_user),
+):
+    """Admin: send yourself today's morning brief now, in your language."""
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+    from app.workers.morning_brief import send_morning_briefs
+    return await send_morning_briefs(only_user=current_user.id)
+
+
+@router.post("/simulate/daily-status")
+async def simulate_daily_status(
+    current_user: User = Depends(get_current_active_user),
+):
+    """Admin: send the admin morning status message now."""
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+    from app.workers.system_health import job_daily_status
+    await job_daily_status()
+    return {"sent": True}
+
+
 @router.post("/simulate/ta-scan-now")
 async def simulate_ta_scan(
     current_user: User = Depends(get_current_active_user),

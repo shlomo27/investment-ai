@@ -25,6 +25,7 @@ const Settings: React.FC = () => {
   const [notifSms, setNotifSms] = useState(user?.notification_sms ?? false);
   const [notifPush, setNotifPush] = useState(user?.notification_push ?? false);
   const [notifMarket, setNotifMarket] = useState<boolean>(user?.notify_market_regime ?? true);
+  const [notifMorning, setNotifMorning] = useState<boolean>(user?.notify_morning_brief ?? true);
   const [alertFreq, setAlertFreq] = useState<"REALTIME" | "EVERY_4_HOURS" | "DAILY">(user?.alert_frequency ?? "REALTIME");
   const [allowsShort, setAllowsShort] = useState<boolean>(user?.allows_short ?? false);
   const [allowsVolatile, setAllowsVolatile] = useState<boolean>(user?.allows_volatile ?? false);
@@ -116,6 +117,7 @@ const Settings: React.FC = () => {
         notification_push: notifPush,
         alert_frequency: alertFreq,
         notify_market_regime: notifMarket,
+        notify_morning_brief: notifMorning,
         allows_short: allowsShort,
         allows_volatile: allowsVolatile,
       } as any)
@@ -314,6 +316,7 @@ const Settings: React.FC = () => {
           { key: "sms"   as const, icon: "📱", label: t("SMS messages", "הודעות SMS"),          val: notifSms,   set: setNotifSms },
           { key: "push"  as const, icon: "🔔", label: t("Push (browser)", "Push (דפדפן)"),      val: notifPush,  set: setNotifPush },
           { key: "market" as const, icon: "🌡️", label: t("Market condition alerts", "התראות על מצב השוק"), val: notifMarket, set: setNotifMarket },
+          { key: "morning" as const, icon: "☀️", label: t("Morning market update", "עדכון בוקר על השוק"), val: notifMorning, set: setNotifMorning },
         ].map((item) => (
           <div key={item.key} className="flex items-center justify-between">
             <div className="flex items-center gap-3">

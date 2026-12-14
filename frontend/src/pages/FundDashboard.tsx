@@ -2039,6 +2039,22 @@ const FundDashboard: React.FC = () => {
                       { symbol: simSymbol }),
               action: async () => marketApi.checkEarningsForSymbol(simSymbol),
             },
+            {
+              step: 11,
+              icon: "☀️",
+              title: t("Send Me the Morning Brief", "שלח לי את עדכון הבוקר"),
+              desc: t("Sends you, now, the morning update users receive: the last US session and the stocks you follow. Free — no AI.",
+                      "שולח לך עכשיו את עדכון הבוקר שמשתמשים מקבלים: יום המסחר האחרון בארה\"ב והמניות שאתה עוקב אחריהן. חינם — בלי AI."),
+              action: async () => marketApi.simulateMorningBrief(),
+            },
+            {
+              step: 12,
+              icon: "🩺",
+              title: t("Send the Admin Status Report", "שלח את דוח המערכת"),
+              desc: t("Sends the daily system status message to the admin channel now. Free.",
+                      "שולח עכשיו לערוץ האדמין את דוח מצב המערכת היומי. חינם."),
+              action: async () => marketApi.simulateDailyStatus(),
+            },
           ].map(({ step, icon, title, desc, action, removeAction }: any) => (
             <div key={step} className="flex items-start gap-4 bg-gray-800/40 rounded-xl p-4 border border-gray-700/40">
               <div className="flex flex-col items-center gap-1 shrink-0">

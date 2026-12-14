@@ -835,6 +835,9 @@ async def get_inbox(
     titles: Dict[int, str] = {}
     warm_jobs = []
     for n in notifications:
+        # Composed in the reader's own language already (the morning brief).
+        if isinstance(n.internal_detail, dict) and n.internal_detail.get("localized"):
+            continue
         if not _needs_translation(n.title, target_lang):
             continue
         symbol = (n.internal_detail or {}).get("symbol") if isinstance(n.internal_detail, dict) else None

@@ -2143,6 +2143,15 @@ def create_scheduler(sync_db_url: str) -> AsyncIOScheduler:
         id="scheduled_system_watchdog",
         replace_existing=True,
     )
+    # Morning brief — hourly; each run sends to the languages whose zone is
+    # at 08:00 on a Tuesday-to-Saturday morning (see morning_brief.py).
+    from app.workers.morning_brief import job_morning_brief
+    scheduler.add_job(
+        job_morning_brief,
+        CronTrigger(minute=2),
+        id="scheduled_morning_brief",
+        replace_existing=True,
+    )
     scheduler.add_job(
         job_daily_status,
         CronTrigger(hour=8, minute=13, timezone="Asia/Jerusalem"),
@@ -2204,6 +2213,7 @@ KNOWN_JOB_IDS = {
     "scheduled_engine_health",
     "scheduled_system_watchdog",
     "scheduled_daily_status",
+    "scheduled_morning_brief",
 }
 
 

@@ -62,6 +62,8 @@ class NotificationService:
         db: AsyncSession,
         notification_type: NotificationType = NotificationType.RECOMMENDATION,
         title: Optional[str] = None,
+        localized: bool = False,
+        external_message: Optional[str] = None,
     ) -> Optional[Notification]:
         """
         Main method: creates notification record and sends via all enabled channels.
@@ -75,7 +77,7 @@ class NotificationService:
                 return None
 
             # Use language preference for external message
-            external_msg = (
+            external_msg = external_message or (
                 EXTERNAL_MESSAGE_HE if user.preferred_language == "he"
                 else EXTERNAL_MESSAGE_EN
             )
@@ -185,20 +187,28 @@ class NotificationService:
                 tg_title = full_title
                 tg_footer = "כנס למערכת לצפייה בניתוח המלא"
                 lang = (user.preferred_language or "he")
+                if localized:
+                    # Already written in the reader's language — only the
+                    # fixed footer needs it, and HTML mode needs "&" escaped.
+                    import html as _html
+                    tg_title = _html.escape(full_title, quote=False)
                 if lang != "he":
                     try:
                         import asyncio as _asyncio
                         from app.core.languages import normalize as _norm
                         from app.services.translation.service import translate_texts
                         got = await _asyncio.wait_for(
-                            translate_texts({"t": full_title, "f": tg_footer}, _norm(lang), db,
+                            translate_texts({"f": tg_footer} if localized
+                                            else {"t": full_title, "f": tg_footer}, _norm(lang), db,
                                             symbol=(internal_detail or {}).get("symbol")),
                             timeout=10,
                         )
-                        tg_title = got.get("t") or full_title
+                        if not localized:
+                            tg_title = got.get("t") or full_title
                         tg_footer = got.get("f") or tg_footer
                     except Exception:
-                        tg_title = full_title
+                        if not localized:
+                            tg_title = full_title
                 sent_personal = await tg.send_message(
                     f"🤖 <b>InvestAI</b>\n\n{tg_title}\n\n"
                     f"⚠️ {tg_footer}",

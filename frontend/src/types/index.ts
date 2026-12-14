@@ -103,6 +103,7 @@ export interface User {
   notification_push: boolean;
   alert_frequency?: "REALTIME" | "EVERY_4_HOURS" | "DAILY";
   notify_market_regime?: boolean;
+  notify_morning_brief?: boolean;
   totp_enabled: boolean;
   telegram_linked?: boolean;
   /** "apple" / "google" when the account was created by social sign-in. */
