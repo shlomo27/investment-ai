@@ -41,6 +41,22 @@ def _push_data(
     return data
 
 
+def _sms_configured() -> bool:
+    sid, token = settings.TWILIO_ACCOUNT_SID or "", settings.TWILIO_AUTH_TOKEN or ""
+    return bool(sid and token and not sid.startswith("your_") and not token.startswith("your_"))
+
+
+def _email_configured() -> bool:
+    key = settings.SENDGRID_API_KEY or ""
+    return bool(key and not key.startswith("SG.xxx") and len(key) >= 20)
+
+
+# A channel with no provider configured is not a failed delivery — it is a
+# channel that does not exist yet. Counting those as failures (SMS and email
+# are both unconfigured, and email is on by default) made the delivery check
+# report "alerts are failing" after the very first alert of the day.
+
+
 class NotificationService:
     """
     Sends multi-channel notifications to users.
@@ -152,7 +168,8 @@ class NotificationService:
                         phone=user.phone,
                         message=external_msg,
                     )
-                    await record_delivery("sms", bool(success))
+                    if _sms_configured():
+                        await record_delivery("sms", bool(success))
                     if success:
                         channels_sent.append("sms")
                 else:
@@ -167,7 +184,8 @@ class NotificationService:
                         subject="Investment Update" if user.preferred_language != "he" else "עדכון השקעות",
                         body=external_msg,
                     )
-                    await record_delivery("email", bool(success))
+                    if _email_configured():
+                        await record_delivery("email", bool(success))
                     if success:
                         channels_sent.append("email")
                 else:
