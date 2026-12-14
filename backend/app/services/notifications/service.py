@@ -41,6 +41,14 @@ def _push_data(
     return data
 
 
+def push_tokens_of(user) -> List[str]:
+    """Every device token for the user, newest first."""
+    tokens = list(getattr(user, "push_tokens", None) or [])
+    if user.push_token and user.push_token not in tokens:
+        tokens.insert(0, user.push_token)
+    return tokens
+
+
 def _sms_configured() -> bool:
     sid, token = settings.TWILIO_ACCOUNT_SID or "", settings.TWILIO_AUTH_TOKEN or ""
     return bool(sid and token and not sid.startswith("your_") and not token.startswith("your_"))
@@ -147,11 +155,16 @@ class NotificationService:
 
             # Send push notification
             if realtime and user.notification_push:
-                if user.push_token:
-                    success = await self._send_push(
-                        push_token=user.push_token,
-                        title=notification.title,
-                        body=external_msg,
+                if push_tokens_of(user):
+                    if localized:
+                        # A long self-contained text (the morning brief): a
+                        # short headline, and its first lines as the body.
+                        p_title = external_msg
+                        p_body = "\n".join((notification.title or "").split("\n")[:2])
+                    else:
+                        p_title, p_body = notification.title, external_msg
+                    success = await self._push_to_user(
+                        user, db, title=p_title, body=p_body,
                         recommendation_id=recommendation_id,
                         notification_id=notification.id,
                     )
@@ -335,6 +348,32 @@ class NotificationService:
             logger.error("mark_as_read failed", notification_id=notification_id, error=str(e))
             return False
 
+    async def _push_to_user(self, user: User, db: Optional[AsyncSession], title: str, body: str,
+                            recommendation_id: Optional[int] = None,
+                            notification_id: Optional[int] = None) -> bool:
+        """Send to every device the user is signed in on. Devices FCM no
+        longer knows (app removed, signed out) are dropped from the list."""
+        tokens = push_tokens_of(user)
+        dead: List[str] = []
+        ok = False
+        for tok in tokens:
+            res = await self._send_push(push_token=tok, title=title, body=body,
+                                        recommendation_id=recommendation_id,
+                                        notification_id=notification_id, dead=dead)
+            ok = ok or res
+        if dead:
+            alive = [t for t in tokens if t not in dead]
+            user.push_tokens = alive
+            if user.push_token in dead:
+                user.push_token = alive[0] if alive else None
+            logger.info("Pruned dead push tokens", user_id=user.id, removed=len(dead))
+            if db is not None:
+                try:
+                    await db.flush()
+                except Exception:
+                    pass
+        return ok
+
     async def _send_push(
         self,
         push_token: str,
@@ -342,6 +381,7 @@ class NotificationService:
         body: str,
         recommendation_id: Optional[int] = None,
         notification_id: Optional[int] = None,
+        dead: Optional[List[str]] = None,
     ) -> bool:
         """Send Firebase Cloud Messaging push notification.
 
@@ -387,7 +427,12 @@ class NotificationService:
             return True
 
         except Exception as e:
-            logger.warning("Push notification failed", error=str(e))
+            name = type(e).__name__
+            if dead is not None and (name in ("UnregisteredError", "SenderIdMismatchError")
+                                     or "registration-token-not-registered" in str(e)
+                                     or "Requested entity was not found" in str(e)):
+                dead.append(push_token)
+            logger.warning("Push notification failed", error=str(e), kind=name)
             return False
 
     async def _send_sms(self, phone: str, message: str) -> bool:
@@ -493,8 +538,8 @@ class NotificationService:
             body = f"You have {pending_count} new investment updates. Log in to view details."
 
         channels_sent: List[str] = []
-        if user.notification_push and user.push_token:
-            if await self._send_push(push_token=user.push_token, title=title, body=body):
+        if user.notification_push and push_tokens_of(user):
+            if await self._push_to_user(user, None, title=title, body=body):
                 channels_sent.append("push")
         if user.notification_sms and user.phone:
             if await self._send_sms(phone=user.phone, message=body):

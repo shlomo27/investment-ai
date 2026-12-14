@@ -1,6 +1,6 @@
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import String, Float, Integer, Boolean, DateTime, Enum as SAEnum, Text
+from sqlalchemy import String, Float, Integer, Boolean, DateTime, Enum as SAEnum, Text, JSON
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
@@ -119,6 +119,10 @@ class User(Base):
 
     preferred_language: Mapped[str] = mapped_column(String(10), default="he", nullable=False)
     push_token: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    # Every device the user is signed in on (newest first). A single token
+    # meant the last device to open the app silently took the alerts from
+    # all the others — opening the website on a computer stopped the phone.
+    push_tokens: Mapped[list | None] = mapped_column(JSON, nullable=True)
     # Personal Telegram chat (private bot conversation) — linked from Settings;
     # personal alerts go here with full detail, unlike generic email/push/SMS
     telegram_chat_id: Mapped[str | None] = mapped_column(String(32), nullable=True)

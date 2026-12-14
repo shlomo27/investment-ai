@@ -657,7 +657,7 @@ async def admin_user_stats(
         "pro": _count(lambda u: u.is_pro),
         "following": _count(lambda u: u.id in following),
         "telegram": _count(lambda u: bool(u.telegram_chat_id)),
-        "push": _count(lambda u: bool(u.push_token)),
+        "push": _count(lambda u: bool(u.push_token or u.push_tokens)),
         "providers": providers,
         "languages": dict(sorted(languages.items(), key=lambda x: -x[1])),
         "signups_by_day": [[d, signups_by_day.get(d, 0)] for d in days],
@@ -694,7 +694,23 @@ async def update_profile(
     if request.max_single_asset_exposure is not None:
         current_user.max_single_asset_exposure = request.max_single_asset_exposure
     if request.push_token is not None:
-        current_user.push_token = request.push_token
+        current_user.push_token = request.push_token or None
+        if request.push_token:
+            tokens = [t for t in (current_user.push_tokens or []) if t != request.push_token]
+            current_user.push_tokens = ([request.push_token] + tokens)[:MAX_PUSH_DEVICES]
+            # A device belongs to whoever signed in on it last. Without this,
+            # a phone handed to someone else kept receiving the first
+            # account's alerts as well.
+            from sqlalchemy import String as _Str, cast as _cast, or_ as _or, select as _sel
+            others = (await db.execute(_sel(User).where(
+                User.id != current_user.id,
+                _or(User.push_token == request.push_token,
+                    _cast(User.push_tokens, _Str).like(f'%"{request.push_token}"%')),
+            ))).scalars().all()
+            for o in others:
+                o.push_tokens = [t for t in (o.push_tokens or []) if t != request.push_token]
+                if o.push_token == request.push_token:
+                    o.push_token = o.push_tokens[0] if o.push_tokens else None
     if request.age_group is not None:
         current_user.age_group = request.age_group
     if request.investment_horizon_months is not None:
@@ -907,6 +923,8 @@ async def telegram_unlink(
 # ─── Demo accounts for prospects ──────────────────────────────────────────────
 
 DEMO_EMAIL_DOMAIN = "demo.investment-ai.app"
+#: Devices kept per user for push. Dead ones are pruned when FCM rejects them.
+MAX_PUSH_DEVICES = 5
 
 
 class DemoAccountRequest(BaseModel):
