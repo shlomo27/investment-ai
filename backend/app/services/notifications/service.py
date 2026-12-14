@@ -12,6 +12,7 @@ from sqlalchemy import select
 from app.core.config import settings
 from app.db.models.notification import Notification, NotificationType
 from app.db.models.user import User
+from app.workers.system_health import record_delivery
 
 logger = structlog.get_logger(__name__)
 
@@ -136,6 +137,7 @@ class NotificationService:
                         recommendation_id=recommendation_id,
                         notification_id=notification.id,
                     )
+                    await record_delivery("push", bool(success))
                     if success:
                         channels_sent.append("push")
                 else:
@@ -148,6 +150,7 @@ class NotificationService:
                         phone=user.phone,
                         message=external_msg,
                     )
+                    await record_delivery("sms", bool(success))
                     if success:
                         channels_sent.append("sms")
                 else:
@@ -162,6 +165,7 @@ class NotificationService:
                         subject="Investment Update" if user.preferred_language != "he" else "עדכון השקעות",
                         body=external_msg,
                     )
+                    await record_delivery("email", bool(success))
                     if success:
                         channels_sent.append("email")
                 else:
@@ -200,6 +204,7 @@ class NotificationService:
                     f"⚠️ {tg_footer}",
                     chat_id=personal_chat,
                 )
+                await record_delivery("telegram_personal", bool(sent_personal))
                 if sent_personal:
                     channels_sent.append("telegram_personal")
 

@@ -2131,6 +2131,25 @@ def create_scheduler(sync_db_url: str) -> AsyncIOScheduler:
         replace_existing=True,
     )
 
+    # Free system checks — no paid calls. The watchdog alerts the admin when
+    # the technical scan, the market regime or alert delivery stops working,
+    # and before the analysis pause expires; the morning status message means
+    # a quiet admin channel is never the only signal that all is well.
+    from app.workers.system_health import job_daily_status, job_system_watchdog
+    scheduler.add_job(
+        job_system_watchdog,
+        "interval",
+        minutes=30,
+        id="scheduled_system_watchdog",
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        job_daily_status,
+        CronTrigger(hour=8, minute=13, timezone="Asia/Jerusalem"),
+        id="scheduled_daily_status",
+        replace_existing=True,
+    )
+
     return scheduler
 
 async def job_backfill_ciks():
@@ -2183,6 +2202,8 @@ KNOWN_JOB_IDS = {
     "scheduled_portfolio_snapshot",
     "scheduled_telegram_link_poll",
     "scheduled_engine_health",
+    "scheduled_system_watchdog",
+    "scheduled_daily_status",
 }
 
 
