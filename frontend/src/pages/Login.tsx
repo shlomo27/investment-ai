@@ -76,17 +76,23 @@ const Login: React.FC = () => {
   };
 
   const [socialError, setSocialError] = useState("");
+  // The provider's own reason, shown small under the message. Without it a
+  // failed sign-in on a phone cannot be diagnosed: "did not complete" is the
+  // same text for a missing app registration, a network error and a bug.
+  const [socialDetail, setSocialDetail] = useState("");
   const [socialBusy, setSocialBusy] = useState<"apple" | "google" | null>(null);
   const showApple = appleAvailable();
   const showGoogle = googleAvailable();
 
   const handleSocial = async (provider: "apple" | "google") => {
     setSocialError("");
+    setSocialDetail("");
     setSocialBusy(provider);
     try {
       const r = provider === "apple" ? await signInWithApple() : await signInWithGoogle();
       if (r.status === "cancelled") return;
       if (r.status === "error") {
+        setSocialDetail(r.message);
         setSocialError(t(
           "Sign-in with {provider} did not complete. Try again, or use your email.",
           "הכניסה עם {provider} לא הושלמה. נסה שוב, או היכנס עם אימייל.",
@@ -401,6 +407,9 @@ const Login: React.FC = () => {
               {socialError && (
                 <div className="bg-red-900/30 border border-red-700 rounded-lg p-3 mb-3 text-red-300 text-sm">
                   {socialError}
+                  {socialDetail && (
+                    <p dir="ltr" className="mt-1.5 text-[11px] text-red-400/70 break-words">{socialDetail}</p>
+                  )}
                 </div>
               )}
               <div className="space-y-2.5">
