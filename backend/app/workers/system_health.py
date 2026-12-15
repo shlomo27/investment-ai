@@ -151,7 +151,12 @@ def _delivery_status(counts: dict) -> dict:
     ok = sum(c["ok"] for c in counts.values())
     fail = sum(c["fail"] for c in counts.values())
     total = ok + fail
-    bad = total >= DELIVERY_MIN_ATTEMPTS and fail / total >= DELIVERY_FAIL_RATIO
+    # Too few sends to judge says nothing either way. Treating it as "fine"
+    # made the check flap: quiet hours reported a recovery, the next alert
+    # reported the same failure again.
+    if total < DELIVERY_MIN_ATTEMPTS:
+        return {"ok": None, "sent": ok, "failed": fail, "by_channel": counts}
+    bad = fail / total >= DELIVERY_FAIL_RATIO
     return {"ok": not bad, "sent": ok, "failed": fail, "by_channel": counts}
 
 
@@ -169,6 +174,8 @@ async def _transition(r, name: str, ok: bool, down_text: str, up_text: str) -> N
     """Alert only when a check changes state, like the engine health check."""
     from app.services.notifications.telegram_service import get_telegram_service
 
+    if ok is None:
+        return  # not enough evidence to change the recorded state
     key = f"{_STATE_PREFIX}{name}"
     prev_raw = await r.get(key)
     prev = prev_raw.decode() if prev_raw else None
@@ -340,7 +347,7 @@ async def build_daily_status() -> str:
         users = None
 
     problems = [n for n, ok in (("הסריקה הטכנית", ta["ok"]), ("מצב השוק", regime["ok"]),
-                                ("שליחת התראות", delivery["ok"])) if not ok]
+                                ("שליחת התראות", delivery["ok"])) if ok is False]
     head = ("✅ <b>המערכת תקינה</b>" if not problems
             else "⚠️ <b>יש בעיה ב: " + ", ".join(problems) + "</b>")
     lines = [f"☀️ <b>דוח בוקר</b>\n{head}", ""]
