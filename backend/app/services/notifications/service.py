@@ -12,7 +12,7 @@ from sqlalchemy import select
 from app.core.config import settings
 from app.db.models.notification import Notification, NotificationType
 from app.db.models.user import User
-from app.workers.system_health import record_delivery
+from app.workers.system_health import record_delivery, record_delivery_error
 
 logger = structlog.get_logger(__name__)
 
@@ -433,6 +433,8 @@ class NotificationService:
                                      or "Requested entity was not found" in str(e)):
                 dead.append(push_token)
             logger.warning("Push notification failed", error=str(e), kind=name)
+            if push_token not in (dead or []):
+                await record_delivery_error("push", f"{name}: {e}")
             return False
 
     async def _send_sms(self, phone: str, message: str) -> bool:
@@ -461,6 +463,7 @@ class NotificationService:
 
         except Exception as e:
             logger.warning("SMS notification failed", error=str(e))
+            await record_delivery_error("sms", str(e))
             return False
 
     async def _send_email(
@@ -518,10 +521,17 @@ class NotificationService:
 
             response = await asyncio.get_event_loop().run_in_executor(None, _send)
             logger.debug("Email sent", status=response.status_code, to=email)
-            return response.status_code in (200, 201, 202)
+            if response.status_code not in (200, 201, 202):
+                await record_delivery_error(
+                    "email", f"SendGrid HTTP {response.status_code}: {getattr(response, 'body', b'')!r}")
+                return False
+            return True
 
         except Exception as e:
-            logger.warning("Email notification failed", error=str(e))
+            # SendGrid's HTTPError keeps the reason in .body, not in str(e).
+            detail = getattr(e, "body", None)
+            logger.warning("Email notification failed", error=str(e), detail=str(detail)[:300])
+            await record_delivery_error("email", f"{e} {detail or ''}")
             return False
 
     async def send_digest(self, user: User, pending_count: int) -> List[str]:

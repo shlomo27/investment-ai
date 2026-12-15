@@ -71,6 +71,31 @@ async def record_delivery(channel: str, ok: bool) -> None:
         pass
 
 
+async def record_delivery_error(channel: str, error: str) -> None:
+    """Keep the latest error per channel, so an alert can say WHY sending
+    failed — the deploy log only covers the current deployment, and the
+    failure is usually in an earlier one."""
+    try:
+        r = _redis()
+        try:
+            text = " ".join(str(error).split())[:240]
+            await r.set(f"{_DELIVERY_PREFIX}last_error:{channel}",
+                        f"{_now():%d/%m %H:%M} UTC · {text}", ex=3 * 86400)
+        finally:
+            await r.aclose()
+    except Exception:
+        pass
+
+
+async def last_errors(r, channels) -> dict:
+    out = {}
+    for ch in channels:
+        v = await r.get(f"{_DELIVERY_PREFIX}last_error:{ch}")
+        if v:
+            out[ch] = v.decode() if isinstance(v, bytes) else str(v)
+    return out
+
+
 async def delivery_counts(r, hours: int) -> dict:
     """{channel: {"ok": n, "fail": n}} over the last `hours` hours."""
     now = _now()
@@ -264,13 +289,15 @@ async def run_watchdog() -> dict:
         )
 
         delivery = _delivery_status(await delivery_counts(r, DELIVERY_WINDOW_HOURS))
+        failing = [ch for ch, c in delivery["by_channel"].items() if c["fail"]]
+        errors = await last_errors(r, failing)
         await _transition(
             r, "delivery", delivery["ok"],
             f"🔴 <b>שליחת התראות למשתמשים נכשלת</b>\n\n"
             f"ב-{DELIVERY_WINDOW_HOURS} השעות האחרונות: {delivery['failed']} נכשלו, "
             f"{delivery['sent']} הצליחו.\n"
             + _channel_lines(delivery["by_channel"])
-            + "\n\nבדוק את הלוגים ב-Railway, ואת הבוט בטלגרם / Firebase.",
+            + _error_lines(errors),
             "🟢 <b>שליחת ההתראות חזרה לעבוד</b>",
         )
 
@@ -282,6 +309,16 @@ async def run_watchdog() -> dict:
 
 _CHANNEL_NAMES = {"push": "התראות לטלפון", "telegram_personal": "טלגרם אישי",
                   "sms": "SMS", "email": "אימייל"}
+
+
+def _error_lines(errors: dict) -> str:
+    import html as _html
+
+    if not errors:
+        return ""
+    return "\n\n<b>השגיאה האחרונה:</b>\n" + "\n".join(
+        f"• {_CHANNEL_NAMES.get(ch, ch)}: <code>{_html.escape(e, quote=False)}</code>"
+        for ch, e in errors.items())
 
 
 def _channel_lines(by_channel: dict) -> str:
@@ -393,6 +430,14 @@ async def build_daily_status() -> str:
 
     sent, failed = delivery["sent"], delivery["failed"]
     lines.append(f"📨 נשלחו ב-24 שעות: {sent}" + (f" · נכשלו {failed}" if failed else ""))
+    if failed:
+        lines.append(_channel_lines(delivery["by_channel"]))
+        r = _redis()
+        try:
+            lines.append(_error_lines(await last_errors(
+                r, [ch for ch, c in delivery["by_channel"].items() if c["fail"]])).strip())
+        finally:
+            await r.aclose()
 
     if users:
         lines += ["",
