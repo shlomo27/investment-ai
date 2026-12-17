@@ -1006,7 +1006,33 @@ export const watchlistApi = {
 
 // ─── Performance API ──────────────────────────────────────────────────────────
 
+export type BacktestStat = { n: number; hit_pct: number; avg: number; median: number;
+  avg_vs_spy: number | null; beat_spy_pct: number | null };
+export type BacktestBlock = { n: number; h5?: BacktestStat; h20?: BacktestStat; h60?: BacktestStat;
+  drawdown20?: Record<string, number>; stopped_then_recovered?: Record<string, number> };
+export type BacktestSide = { all: BacktestBlock; by_strength: Record<string, BacktestBlock>;
+  by_trend: Record<string, BacktestBlock>; by_market: Record<string, BacktestBlock>;
+  by_year: Record<string, BacktestBlock> };
+export type BacktestReport = {
+  meta: { years: number; symbols: string[]; skipped: string[]; from: string | null; to: string | null;
+    finished_at: string; entry: string; horizons: number[] };
+  baseline: { n: number; h20_avg: number | null; h20_up_pct: number | null; h20_vs_spy: number | null };
+  buy: BacktestSide; sell: BacktestSide;
+  buy_by_symbol: { best: { symbol: string; n: number; avg_vs_spy_20d: number }[];
+    worst: { symbol: string; n: number; avg_vs_spy_20d: number }[] };
+};
+
 export const performanceApi = {
+  signalBacktest: async (): Promise<{ status: any; result: BacktestReport | null }> => {
+    const response = await api.get("/performance/signal-backtest");
+    return response.data;
+  },
+
+  runSignalBacktest: async (body: { years?: number; max_symbols?: number; symbols?: string[] }): Promise<any> => {
+    const response = await api.post("/performance/signal-backtest/run", body);
+    return response.data;
+  },
+
   getSummary: async (): Promise<any> => {
     const response = await api.get("/performance/summary");
     return response.data;

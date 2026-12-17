@@ -148,12 +148,7 @@ class TechnicalAnalystAgent:
 
             # Adjust signal score based on candlestick patterns
             try:
-                for c in candlestick_data:
-                    if c["signal"] == "BULLISH":
-                        signal["score"] += 8 if c["strength"] == "STRONG" else 5
-                    elif c["signal"] == "BEARISH":
-                        signal["score"] -= 8 if c["strength"] == "STRONG" else 5
-                signal["score"] = max(0, min(100, signal["score"]))
+                signal["score"] = self.candlestick_adjusted(signal["score"], candlestick_data)
             except Exception:
                 pass
 
@@ -187,11 +182,7 @@ class TechnicalAnalystAgent:
             # Keep the signal LABEL consistent with the final score after the
             # candlestick + ex-dividend adjustments (both mutate the score).
             _s = signal["score"]
-            if _s >= 72:   signal["signal"], signal["strength"] = "STRONG_BUY",  "STRONG"
-            elif _s >= 60: signal["signal"], signal["strength"] = "BUY_NOW",     "MODERATE"
-            elif _s <= 28: signal["signal"], signal["strength"] = "STRONG_SELL", "STRONG"
-            elif _s <= 40: signal["signal"], signal["strength"] = "SELL_NOW",    "MODERATE"
-            else:          signal["signal"], signal["strength"] = "WAIT",        "WEAK"
+            signal["signal"], signal["strength"] = self.label_for_score(_s)
 
             # Hysteresis and the trend gate (see gates.py). Applied here, in
             # the analysis itself, so the research page and the alerts read
@@ -743,6 +734,62 @@ class TechnicalAnalystAgent:
             "entry_price": entry_price,
             "reasoning": "; ".join(reasons) if reasons else "No strong technical signals",
         }
+
+    # ── Shared by the live analysis and the historical backtest ─────────────
+    # (app/services/signal_backtest.py). One implementation, so a change to
+    # how the signal is scored is also what the backtest measures.
+
+    @staticmethod
+    def candlestick_adjusted(score: float, candlestick_data: List[Dict]) -> float:
+        for c in candlestick_data:
+            if c["signal"] == "BULLISH":
+                score += 8 if c["strength"] == "STRONG" else 5
+            elif c["signal"] == "BEARISH":
+                score -= 8 if c["strength"] == "STRONG" else 5
+        return max(0, min(100, score))
+
+    @staticmethod
+    def label_for_score(score: float) -> Tuple[str, str]:
+        if score >= 72:
+            return "STRONG_BUY", "STRONG"
+        if score >= 60:
+            return "BUY_NOW", "MODERATE"
+        if score <= 28:
+            return "STRONG_SELL", "STRONG"
+        if score <= 40:
+            return "SELL_NOW", "MODERATE"
+        return "WAIT", "WEAK"
+
+    def signal_for_window(self, df: pd.DataFrame, prev_confirmed: Optional[str]) -> Dict[str, Any]:
+        """The signal the live analysis would give on the last bar of `df`,
+        from bars alone (no dividend or short data, which have no history).
+        Only what moves the signal is computed — patterns, Fibonacci and
+        Elliott feed the explanation, not the score."""
+        from app.agents.technical.gates import apply_signal_gates
+
+        indicators = self._calculate_indicators(df)
+        support, resistance = self._find_support_resistance(df)
+        sig = self._determine_signal(indicators, support, resistance, df)
+        try:
+            candles = self._detect_candlestick_patterns(df)
+        except Exception:
+            candles = []
+        score = self.candlestick_adjusted(sig["score"], candles)
+        label, strength = self.label_for_score(score)
+        try:
+            wyckoff = self._wyckoff_phase(df, indicators)
+        except Exception:
+            wyckoff = "UNKNOWN"
+        label, strength, gate, warning = apply_signal_gates(
+            score=score, signal=label, strength=strength,
+            price=float(df["Close"].iloc[-1]),
+            ma_20=indicators.get("ma_20"), ma_50=indicators.get("ma_50"),
+            ma_200=indicators.get("ma_200"), wyckoff=wyckoff,
+            prev_confirmed=prev_confirmed,
+        )
+        return {"signal": label, "strength": strength, "score": score,
+                "gate": (gate or {}).get("rule"), "trend_warning": (warning or {}).get("rule"),
+                "wyckoff": wyckoff, "atr_pct": indicators.get("atr_pct")}
 
     def _rsi_signal(self, rsi: Optional[float]) -> str:
         if rsi is None:

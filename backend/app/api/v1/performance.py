@@ -165,3 +165,62 @@ async def trigger_outcome_tracking(
     if not current_user.is_admin:
         raise HTTPException(status_code=403, detail="Admin only")
     return await get_performance_service().track_pending_outcomes(db)
+
+
+# ── Historical signal test ("time machine") ──────────────────────────────────
+
+@router.post("/signal-backtest/run")
+async def start_signal_backtest(
+    payload: Dict[str, Any] | None = None,
+    current_user: User = Depends(get_current_active_user),
+) -> Dict[str, Any]:
+    """Admin: replay the technical signals over past prices in the background.
+    Body (all optional): {"years": 5, "max_symbols": 60, "symbols": ["NVDA", ...]}."""
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin only")
+    import json as _json
+    import redis.asyncio as aioredis
+    from app.core.background import detach
+    from app.core.config import settings
+    from app.services import signal_backtest as bt
+
+    payload = payload or {}
+    r = aioredis.from_url(settings.REDIS_URL)
+    try:
+        raw = await r.get(bt.REDIS_STATUS)
+        st = _json.loads(raw) if raw else {}
+        if st.get("state") == "running":
+            at = datetime.fromisoformat(st["at"]) if st.get("at") else None
+            if at and datetime.now(timezone.utc) - at < timedelta(minutes=20):
+                return {"started": False, "reason": "already running", "status": st}
+        await r.set(bt.REDIS_STATUS, _json.dumps({"state": "running", "step": "starting",
+                                                  "at": datetime.now(timezone.utc).isoformat()}))
+    finally:
+        await r.aclose()
+    detach(bt.run_backtest(
+        years=int(payload.get("years") or 5),
+        symbols=payload.get("symbols") or None,
+        max_symbols=max(5, min(int(payload.get("max_symbols") or 60), 150)),
+    ))
+    return {"started": True}
+
+
+@router.get("/signal-backtest")
+async def get_signal_backtest(
+    current_user: User = Depends(get_current_active_user),
+) -> Dict[str, Any]:
+    """Admin: the latest historical signal test and the run status."""
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin only")
+    import json as _json
+    import redis.asyncio as aioredis
+    from app.core.config import settings
+    from app.services import signal_backtest as bt
+
+    r = aioredis.from_url(settings.REDIS_URL)
+    try:
+        st, res = await r.get(bt.REDIS_STATUS), await r.get(bt.REDIS_RESULT)
+    finally:
+        await r.aclose()
+    return {"status": _json.loads(st) if st else None, "result": _json.loads(res) if res else None}
+
