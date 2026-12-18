@@ -1277,7 +1277,9 @@ async def simulate_test_notification(
     from app.core.config import settings
 
     # Diagnostic check
-    sg_key = settings.SENDGRID_API_KEY or ""
+    from app.services.notifications.service import _brevo_configured, _sendgrid_configured
+    _brevo_ok, _sg_ok = _brevo_configured(), _sendgrid_configured()
+    _email_ok = _brevo_ok or _sg_ok
     twilio_sid = settings.TWILIO_ACCOUNT_SID or ""
     twilio_token = settings.TWILIO_AUTH_TOKEN or ""
     firebase_ok = bool(settings.FIREBASE_CREDENTIALS_JSON or settings.FIREBASE_CREDENTIALS_PATH)
@@ -1305,9 +1307,8 @@ async def simulate_test_notification(
         "email": {
             "enabled": current_user.notification_email,
             "has_email": bool(current_user.email),
-            "sendgrid_configured": bool(sg_key) and not sg_key.startswith("SG.xxx") and len(sg_key) >= 20,
-            "will_send": (current_user.notification_email and bool(current_user.email)
-                          and bool(sg_key) and not sg_key.startswith("SG.xxx") and len(sg_key) >= 20),
+            "provider": "brevo" if _brevo_ok else "sendgrid" if _sg_ok else None,
+            "will_send": current_user.notification_email and bool(current_user.email) and _email_ok,
         },
         "telegram": {
             "configured": tg_ok,

@@ -148,7 +148,13 @@ class Settings(BaseSettings):
     TWILIO_AUTH_TOKEN: str = ""
     TWILIO_FROM_NUMBER: str = ""
 
-    # SendGrid (Email)
+    # Brevo (Email) — used when set; free up to 300 emails a day. The sender
+    # address must be verified in Brevo (Senders, Domains & Dedicated IPs).
+    BREVO_API_KEY: str = ""
+    BREVO_FROM_EMAIL: str = ""
+    BREVO_FROM_NAME: str = "Investment AI"
+
+    # SendGrid (Email) — fallback when Brevo is not set
     SENDGRID_API_KEY: str = ""
     SENDGRID_FROM_EMAIL: str = "noreply@investment-ai.com"
     SENDGRID_FROM_NAME: str = "Investment AI"

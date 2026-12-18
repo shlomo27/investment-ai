@@ -54,9 +54,62 @@ def _sms_configured() -> bool:
     return bool(sid and token and not sid.startswith("your_") and not token.startswith("your_"))
 
 
-def _email_configured() -> bool:
+def _brevo_configured() -> bool:
+    return bool((settings.BREVO_API_KEY or "").strip() and (settings.BREVO_FROM_EMAIL or "").strip())
+
+
+def _sendgrid_configured() -> bool:
     key = settings.SENDGRID_API_KEY or ""
     return bool(key and not key.startswith("SG.xxx") and len(key) >= 20)
+
+
+def _email_configured() -> bool:
+    return _brevo_configured() or _sendgrid_configured()
+
+
+async def deliver_email(to: str, name: str, subject: str, html: str) -> tuple[bool, str]:
+    """Send one email through whichever provider is configured — Brevo first,
+    SendGrid as the fallback. Returns (sent, error)."""
+    import asyncio
+
+    if _brevo_configured():
+        import httpx
+        try:
+            async with httpx.AsyncClient(timeout=20) as client:
+                resp = await client.post(
+                    "https://api.brevo.com/v3/smtp/email",
+                    headers={"api-key": settings.BREVO_API_KEY.strip(), "accept": "application/json"},
+                    json={
+                        "sender": {"name": settings.BREVO_FROM_NAME or "Investment AI",
+                                   "email": settings.BREVO_FROM_EMAIL.strip()},
+                        "to": [{"email": to, **({"name": name} if name else {})}],
+                        "subject": subject,
+                        "htmlContent": html,
+                    },
+                )
+            if resp.status_code in (200, 201, 202):
+                return True, ""
+            return False, f"Brevo HTTP {resp.status_code}: {resp.text[:200]}"
+        except Exception as e:
+            return False, f"Brevo: {e}"
+
+    if _sendgrid_configured():
+        try:
+            from sendgrid import SendGridAPIClient
+            from sendgrid.helpers.mail import Mail
+
+            message = Mail(from_email=(settings.SENDGRID_FROM_EMAIL, settings.SENDGRID_FROM_NAME),
+                           to_emails=to, subject=subject, html_content=html)
+            response = await asyncio.get_event_loop().run_in_executor(
+                None, lambda: SendGridAPIClient(settings.SENDGRID_API_KEY).send(message))
+            if response.status_code in (200, 201, 202):
+                return True, ""
+            return False, f"SendGrid HTTP {response.status_code}: {getattr(response, 'body', b'')!r}"
+        except Exception as e:
+            # SendGrid's HTTPError keeps the reason in .body, not in str(e).
+            return False, f"SendGrid: {e} {getattr(e, 'body', '') or ''}"
+
+    return False, "no email provider configured"
 
 
 # A channel with no provider configured is not a failed delivery — it is a
@@ -473,23 +526,12 @@ class NotificationService:
         subject: str,
         body: str,
     ) -> bool:
-        """Send email via SendGrid."""
-        try:
-            api_key = settings.SENDGRID_API_KEY
-            if not api_key or api_key.startswith("SG.xxx") or len(api_key) < 20:
-                logger.debug("Email skipped — SendGrid API key not configured")
-                return False
-
-            from sendgrid import SendGridAPIClient
-            from sendgrid.helpers.mail import Mail
-            import asyncio
-
-            frontend_url = settings.FRONTEND_URL or "https://investment-ai.up.railway.app"
-            message = Mail(
-                from_email=(settings.SENDGRID_FROM_EMAIL, settings.SENDGRID_FROM_NAME),
-                to_emails=email,
-                subject=subject,
-                html_content=f"""
+        """Send an alert email through the configured provider."""
+        if not _email_configured():
+            logger.debug("Email skipped — no email provider configured")
+            return False
+        frontend_url = settings.FRONTEND_URL or "https://investment-ai.up.railway.app"
+        html = f"""
                 <html>
                 <body dir="auto">
                 <p>שלום {name},</p>
@@ -512,27 +554,12 @@ class NotificationService:
                 </p>
                 </body>
                 </html>
-                """,
-            )
-
-            def _send():
-                sg = SendGridAPIClient(settings.SENDGRID_API_KEY)
-                return sg.send(message)
-
-            response = await asyncio.get_event_loop().run_in_executor(None, _send)
-            logger.debug("Email sent", status=response.status_code, to=email)
-            if response.status_code not in (200, 201, 202):
-                await record_delivery_error(
-                    "email", f"SendGrid HTTP {response.status_code}: {getattr(response, 'body', b'')!r}")
-                return False
-            return True
-
-        except Exception as e:
-            # SendGrid's HTTPError keeps the reason in .body, not in str(e).
-            detail = getattr(e, "body", None)
-            logger.warning("Email notification failed", error=str(e), detail=str(detail)[:300])
-            await record_delivery_error("email", f"{e} {detail or ''}")
-            return False
+                """
+        ok, err = await deliver_email(email, name, subject, html)
+        if not ok:
+            logger.warning("Email notification failed", error=err)
+            await record_delivery_error("email", err)
+        return ok
 
     async def send_digest(self, user: User, pending_count: int) -> List[str]:
         """
@@ -607,21 +634,12 @@ async def send_password_reset_email(email: str, name: str, reset_url: str) -> bo
     oracle.
     """
     try:
-        api_key = settings.SENDGRID_API_KEY
-        if not api_key or api_key.startswith("SG.xxx") or len(api_key) < 20:
-            logger.warning("Password reset email skipped — SendGrid not configured")
+        if not _email_configured():
+            logger.warning("Password reset email skipped — no email provider configured")
             return False
 
-        import asyncio
-
-        from sendgrid import SendGridAPIClient
-        from sendgrid.helpers.mail import Mail
-
-        message = Mail(
-            from_email=(settings.SENDGRID_FROM_EMAIL, settings.SENDGRID_FROM_NAME),
-            to_emails=email,
-            subject="איפוס סיסמה / Password reset — Investment AI",
-            html_content=f"""
+        subject = "איפוס סיסמה / Password reset — Investment AI"
+        html = f"""
             <html><body dir="auto" style="font-family:system-ui,Arial,sans-serif">
             <p>שלום {name},</p>
             <p>קיבלנו בקשה לאיפוס הסיסמה שלך. הקישור תקף ל־30 דקות וניתן לשימוש פעם אחת.</p>
@@ -644,15 +662,13 @@ async def send_password_reset_email(email: str, name: str, reset_url: str) -> bo
             </p>
             <p style="color:#888;font-size:12px">Investment AI | אל תגיב להודעה זו</p>
             </body></html>
-            """,
-        )
-
-        def _send():
-            sg = SendGridAPIClient(settings.SENDGRID_API_KEY)
-            return sg.send(message)
-
-        response = await asyncio.get_event_loop().run_in_executor(None, _send)
-        return response.status_code in (200, 201, 202)
+            """
+        ok, err = await deliver_email(email, name, subject, html)
+        if not ok:
+            logger.warning("Password reset email failed", error=err)
+            from app.workers.system_health import record_delivery_error as _rde
+            await _rde("email", f"password reset: {err}")
+        return ok
     except Exception as e:
         logger.warning("Password reset email failed", error=str(e))
         return False
