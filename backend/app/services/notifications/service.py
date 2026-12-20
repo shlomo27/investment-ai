@@ -340,20 +340,14 @@ class NotificationService:
                     (internal_detail or {}).get("signal")
                     or (internal_detail or {}).get("type") == "NEWS_PLUS_TA"
                 ):
-                    # Holder-targeted alerts (signal changes AND news alerts —
-                    # the latter carry ta_signal/type, not "signal"). Personal
-                    # by nature; fall back to the shared channel only for
-                    # holders who have not linked a private chat yet.
-                    if not personal_chat:
-                        header = (
-                            "שינוי מגמה"
-                            if (internal_detail or {}).get("signal")
-                            else "עדכון חדשות"
-                        )
-                        tg_success = await tg.send_message(
-                            f"🤖 <b>InvestAI — {header}</b>\n\n{full_title}\n\n"
-                            f"⚠️ כנס למערכת לצפייה בניתוח המלא"
-                        )
+                    # Holder-targeted alerts (signal changes AND news alerts)
+                    # are about ONE user's watchlist, so they go to that
+                    # user's private chat or nowhere on Telegram. They used to
+                    # fall back to the shared channel for users without a
+                    # linked chat, which showed every subscriber of the
+                    # channel what a stranger was following. Those users
+                    # still get the alert in the app and by push.
+                    pass
                 if tg_success:
                     channels_sent.append("telegram")
 
