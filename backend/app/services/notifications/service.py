@@ -161,6 +161,33 @@ class NotificationService:
 
             full_title = title or ("עדכון השקעות" if user.preferred_language == "he" else "Investment Update")
 
+            # Alerts are composed in Hebrew. For a reader in another language,
+            # translate once here and store the translation as the inbox
+            # title, so the first view is already in their language. The
+            # inbox used to translate lazily on view — the first view showed
+            # Hebrew, and every alert's title is unique (prices, scores), so
+            # the cache almost never helped. Bounded: on failure or timeout
+            # the Hebrew is stored and the inbox's lazy path still applies.
+            reader_lang = (user.preferred_language or "he")
+            if not localized and reader_lang != "he" and title:
+                try:
+                    import asyncio as _asyncio
+                    from app.core.languages import normalize as _norm
+                    from app.services.translation.service import translate_texts
+                    got = await _asyncio.wait_for(
+                        translate_texts({"t": full_title}, _norm(reader_lang), db,
+                                        symbol=(internal_detail or {}).get("symbol")),
+                        timeout=12,
+                    )
+                    translated = got.get("t")
+                    if translated and translated != full_title:
+                        internal_detail = {**(internal_detail or {}), "title_original": full_title,
+                                           "localized": True}
+                        full_title = translated
+                        localized = True
+                except Exception as exc:
+                    logger.info("Alert title not translated at send", error=str(exc)[:120])
+
             def _row(t: str) -> Notification:
                 return Notification(
                     user_id=user_id,
@@ -209,7 +236,7 @@ class NotificationService:
             # Send push notification
             if realtime and user.notification_push:
                 if push_tokens_of(user):
-                    if localized:
+                    if localized and "\n" in (notification.title or ""):
                         # A long self-contained text (the morning brief): a
                         # short headline, and its first lines as the body.
                         p_title = external_msg
@@ -271,30 +298,33 @@ class NotificationService:
                 tg_title = full_title
                 tg_footer = "כנס למערכת לצפייה בניתוח המלא"
                 lang = (user.preferred_language or "he")
+                # The morning brief is self-contained: no "open the full
+                # analysis" footer, whose ⚠️ read as a warning.
+                self_contained = (internal_detail or {}).get("trigger") == "MORNING_BRIEF"
                 if localized:
-                    # Already written in the reader's language: nothing to
-                    # translate, but HTML mode needs "&" (S&P) escaped.
+                    # Already in the reader's language (written so, or
+                    # translated at send above); HTML mode needs "&" escaped.
                     import html as _html
                     tg_title = _html.escape(full_title, quote=False)
-                if lang != "he" and not localized:
+                if lang != "he" and not self_contained:
                     try:
                         import asyncio as _asyncio
                         from app.core.languages import normalize as _norm
                         from app.services.translation.service import translate_texts
+                        want = {"f": tg_footer} if localized else {"t": full_title, "f": tg_footer}
                         got = await _asyncio.wait_for(
-                            translate_texts({"t": full_title, "f": tg_footer}, _norm(lang), db,
+                            translate_texts(want, _norm(lang), db,
                                             symbol=(internal_detail or {}).get("symbol")),
                             timeout=10,
                         )
-                        tg_title = got.get("t") or full_title
+                        if not localized:
+                            tg_title = got.get("t") or full_title
                         tg_footer = got.get("f") or tg_footer
                     except Exception:
-                        tg_title = full_title
+                        pass
                 sent_personal = await tg.send_message(
                     f"🤖 <b>InvestAI</b>\n\n{tg_title}"
-                    # A self-contained message (the morning brief) has no
-                    # "full analysis" to open, and the ⚠️ read as a warning.
-                    + ("" if localized else f"\n\n⚠️ {tg_footer}"),
+                    + ("" if self_contained else f"\n\n⚠️ {tg_footer}"),
                     chat_id=personal_chat,
                 )
                 await record_delivery("telegram_personal", bool(sent_personal))
