@@ -206,7 +206,7 @@ export const authApi = {
     accepted_terms: boolean;
     accepted_terms_version?: string;
   }): Promise<AuthResponse | { requires_verification: true; email: string }> => {
-    const response = await api.post("/auth/register", data);
+    const response = await api.post("/auth/register", { ...data, supports_verification: true });
     // A password sign-up gets no session until the emailed link is opened.
     if (response.data.requires_verification) return response.data;
     const { tokens } = response.data as AuthResponse;

@@ -53,6 +53,11 @@ class RegisterRequest(BaseModel):
     accepted_terms: bool = False
     accepted_terms_version: str = TERMS_VERSION
 
+    # Sent by clients that have the "check your email" screen. The apps in
+    # the stores before 1.1 do not: they read tokens from the reply and show
+    # "Registration failed" when there are none.
+    supports_verification: bool = False
+
     @validator("password")
     def validate_password(cls, v):
         if not any(c.isdigit() for c in v):
@@ -253,8 +258,10 @@ async def register(
     # nobody holds is a free tier no one can be reached on, and it inflates
     # every sign-up count. If no email provider is configured the link could
     # never arrive, so the account is opened as before rather than locked.
+    # The same for app versions from before verification existed. Drop that
+    # exception once 1.1 is the oldest version in use.
     from app.services.notifications.service import _email_configured
-    if not _email_configured():
+    if not _email_configured() or not request.supports_verification:
         user.email_verified = True
         await db.flush()
         return AuthResponse(user=UserResponse.from_user(user),
