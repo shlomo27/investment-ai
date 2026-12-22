@@ -554,7 +554,8 @@ class NotificationService:
         if not _email_configured():
             logger.debug("Email skipped — no email provider configured")
             return False
-        frontend_url = settings.FRONTEND_URL or "https://investment-ai.up.railway.app"
+        from app.core.config import public_site_url
+        frontend_url = public_site_url()
         html = f"""
                 <html>
                 <body dir="auto">

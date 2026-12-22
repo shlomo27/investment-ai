@@ -208,3 +208,22 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+
+#: The public site. Links in emails (password reset, email confirmation)
+#: are built on it.
+PUBLIC_SITE_URL = "https://eloquent-optimism-production-52cd.up.railway.app"
+
+
+def public_site_url() -> str:
+    """FRONTEND_URL when it is set to a real address, else the public site.
+
+    The setting defaults to http://localhost:3000 for local development, and
+    it was never set on the server — so every reset link sent pointed at
+    localhost and opened "This site can't be reached" on the reader's own
+    computer."""
+    url = (settings.FRONTEND_URL or "").strip().rstrip("/")
+    if not url or "localhost" in url or "127.0.0.1" in url:
+        return PUBLIC_SITE_URL
+    return url
+

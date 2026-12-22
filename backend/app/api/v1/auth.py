@@ -291,7 +291,8 @@ async def _send_verification(user: "User") -> None:
     except Exception as e:
         logger.error("Verification token storage failed", error=str(e))
         return
-    base = (_settings.FRONTEND_URL or "").rstrip("/")
+    from app.core.config import public_site_url as _site
+    base = _site()
     from app.services.notifications.service import send_verification_email
 
     await send_verification_email(user.email, user.full_name, f"{base}/verify-email?token={token}",
@@ -1364,7 +1365,8 @@ async def request_password_reset(
         logger.error("Password reset token storage failed", error=str(e))
         return _RESET_ACK
 
-    base = (_settings.FRONTEND_URL or "").rstrip("/")
+    from app.core.config import public_site_url as _site
+    base = _site()
     reset_url = f"{base}/reset-password?token={token}"
 
     from app.services.notifications.service import send_password_reset_email
