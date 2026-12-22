@@ -76,6 +76,16 @@ const RecommendationCard: React.FC<Props> = ({
     livePx !== null && !!rec.target_price && (isBuy ? livePx >= rec.target_price : isSell ? livePx <= rec.target_price : false)
   );
 
+  // The label is about an event, so it carries its date: FDS was marked
+  // "target reached" at $302.80 under a $310 target — it had touched $310
+  // weeks earlier, and nothing on the card said so.
+  const hitWhen = rec.level_hit_at
+    ? new Date(rec.level_hit_at).toLocaleDateString(undefined, { day: "numeric", month: "numeric" })
+    : "";
+  const hitPx = typeof rec.level_hit_price === "number"
+    ? `${rec.symbol.endsWith(".TA") ? "₪" : "$"}${rec.level_hit_price.toFixed(2)}`
+    : "";
+
   const recColor = isBuy ? "text-green-400 border-green-700/50" : isSell ? "text-red-400 border-red-700/50" : "text-yellow-400 border-yellow-700/50";
   const recBg = isBuy ? "bg-green-900/10" : isSell ? "bg-red-900/10" : "bg-yellow-900/10";
 
@@ -117,12 +127,18 @@ const RecommendationCard: React.FC<Props> = ({
                 once the stop has broken, nothing else on the card is current. */}
             {stopHit && (
               <span className="inline-block mt-1 mr-1 text-xs px-2 py-0.5 rounded-full bg-red-900/50 text-red-300 border border-red-600/50">
-                🛑 {t("Stop broken — not valid until re-analysed", "הסטופ נשבר — ההמלצה לא בתוקף עד ניתוח חדש")}
+                🛑 {hitWhen
+                  ? t("Stop broken on {d} (close {p}) — not valid until re-analysed",
+                      "הסטופ נשבר ב־{d} (סגירה {p}) — ההמלצה לא בתוקף עד ניתוח חדש", { d: hitWhen, p: hitPx })
+                  : t("Stop broken — not valid until re-analysed", "הסטופ נשבר — ההמלצה לא בתוקף עד ניתוח חדש")}
               </span>
             )}
             {targetHit && !stopHit && (
               <span className="inline-block mt-1 mr-1 text-xs px-2 py-0.5 rounded-full bg-green-900/50 text-green-300 border border-green-600/50">
-                🎯 {t("Target reached — consider taking profit", "היעד הושג — שקול לממש רווח")}
+                🎯 {rec.level_hit === "TARGET" && hitWhen
+                  ? t("Reached the target on {d} ({p}) — consider taking profit",
+                      "נגע ביעד ב־{d} ({p}) — שקול לממש רווח", { d: hitWhen, p: hitPx })
+                  : t("Target reached — consider taking profit", "היעד הושג — שקול לממש רווח")}
               </span>
             )}
             {(() => {

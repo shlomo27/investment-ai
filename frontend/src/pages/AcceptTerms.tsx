@@ -6,6 +6,7 @@ import { useT, useDir } from "../i18n/t";
 import { useAppDispatch, useAppSelector } from "../store";
 import { setUser, logoutUser } from "../store/slices/authSlice";
 import { authApi } from "../api/client";
+import { SMS_ENABLED } from "../features";
 
 // Must match TERMS_VERSION in backend/app/api/v1/auth.py (and Login.tsx).
 const TERMS_VERSION = "2026-09-14";
@@ -70,7 +71,7 @@ const AcceptTerms: React.FC = () => {
             <div className="bg-red-900/30 border border-red-700 rounded-lg p-3 text-red-300 text-sm">{error}</div>
           )}
 
-          <div>
+          {SMS_ENABLED && (<div>
             <label className="block text-sm text-gray-400 mb-1">
               {t("Phone (optional)", "טלפון (לא חובה)")}
             </label>
@@ -85,7 +86,7 @@ const AcceptTerms: React.FC = () => {
             <p className="text-xs text-gray-500 mt-1">
               {t("For SMS alerts. You can add it later in Settings.", "לקבלת התראות ב-SMS. אפשר להוסיף גם אחר כך בהגדרות.")}
             </p>
-          </div>
+          </div>)}
 
           <div className="bg-amber-500/5 border border-amber-500/30 rounded-lg p-3 space-y-2">
             <p className="text-[11px] text-amber-300/90 leading-relaxed">

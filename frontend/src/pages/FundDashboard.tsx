@@ -109,7 +109,7 @@ const FundDashboard: React.FC = () => {
   const [outcomes, setOutcomes] = useState<any>(null);
   const [tgDiag, setTgDiag] = useState<any>(null);
   useEffect(() => {
-    marketApi.getAlertOutcomes().then(setOutcomes).catch(() => { /* admin only */ });
+    marketApi.getAlertOutcomes().then(setOutcomes).catch(() => setOutcomes({ load_error: true }));
   }, []);
   const checkSignalState = async () => {
     if (!sigSymbol.trim()) return;
@@ -1055,7 +1055,12 @@ const FundDashboard: React.FC = () => {
                 {t("Right = the price then moved the way the alert implied. Measured a week and a month after each alert.",
                    "צדקה = המחיר זז אחר כך בכיוון שההתראה אמרה. נמדד שבוע וחודש אחרי כל התראה.")}
               </p>
-              {!outcomes || !outcomes.total_alerts ? (
+              {outcomes?.load_error ? (
+                <p className="text-xs text-amber-400 mt-2">
+                  {t("The report could not be loaded. Try again in a minute.",
+                     "לא ניתן היה לטעון את הדוח. נסה שוב בעוד דקה.")}
+                </p>
+              ) : !outcomes || !outcomes.total_alerts ? (
                 <p className="text-xs text-gray-500 mt-2">
                   {t("No alerts recorded yet — results appear a week after the first alerts.",
                      "עוד אין התראות רשומות — תוצאות יופיעו שבוע אחרי ההתראות הראשונות.")}

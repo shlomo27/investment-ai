@@ -61,6 +61,41 @@ SIGNAL_LABELS = {
 }
 
 
+def _last_bar_date(ta: dict) -> str | None:
+    hist = (ta or {}).get("price_history") or []
+    try:
+        return str(hist[-1]["date"])[:10] if hist else None
+    except (KeyError, TypeError, IndexError):
+        return None
+
+
+async def is_stale_analysis(r, symbol: str, ta: dict) -> bool:
+    """True when this analysis is built on older bars than one already seen.
+
+    Price sources lag unevenly after the close: a scan at 01:30 UTC sometimes
+    got bars ending at the session BEFORE the last one, and the scan at 03:00
+    the full set. The older read produced a signal from a stale price ("buy
+    GOOGL at $282.49", Thursday's close) and the next scan reversed it — a
+    pair of opposite alerts every few nights, BMRN seven in two days. The
+    newest bar date seen per symbol is kept, and an analysis ending earlier is
+    ignored entirely: no alert, no baseline change, nothing persisted."""
+    bar = _last_bar_date(ta)
+    if not bar:
+        return False
+    key = f"investment_ai:ta_last_bar:{symbol}"
+    try:
+        raw = await r.get(key)
+        seen = raw.decode() if isinstance(raw, bytes) else raw
+        if seen and bar < seen:
+            logger.info(f"[ta] {symbol}: analysis ends {bar}, already saw {seen} — stale, ignored")
+            return True
+        if not seen or bar > seen:
+            await r.set(key, bar, ex=30 * 24 * 3600)
+    except Exception:
+        return False
+    return False
+
+
 async def process_signal_transition(symbol: str, ta: dict, redis_client=None) -> bool:
     """
     Shared alerting core for technical signals — fed by BOTH the 30-min scan
@@ -111,6 +146,8 @@ async def process_signal_transition(symbol: str, ta: dict, redis_client=None) ->
     own_client = redis_client is None
     r = redis_client or aioredis.from_url(settings.REDIS_URL)
     try:
+        if await is_stale_analysis(r, symbol, ta):
+            return False
         last_signal_key = f"investment_ai:ta_last_signal:{symbol}"
         pending_key = f"investment_ai:ta_pending_signal:{symbol}"
         prev_raw = await r.get(last_signal_key)
@@ -750,6 +787,12 @@ async def job_daily_ta_scan():
                 else:
                     errors += 1
                     logger.warning(f"[ta_scan] {symbol}: no analysis after retry")
+
+                # A read built on older bars than one already seen is ignored
+                # whole: persisting it would put a stale price on the cards.
+                if ta and await is_stale_analysis(redis_client, symbol, ta):
+                    await asyncio.sleep(0.5)
+                    continue
 
                 # Persist the fresh TA onto any live recommendation for this
                 # symbol so the feed card + technical page reflect the latest

@@ -92,7 +92,13 @@ api.interceptors.response.use(
       _retry?: boolean;
     };
 
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    // A 401 from a sign-in request means wrong credentials, not an expired
+    // session. Treating it as one cleared storage and reloaded /login, so a
+    // wrong password left an empty form with no message at all.
+    const url = String(originalRequest?.url || "");
+    const isAuthAttempt = /\/auth\/(login|register|social|2fa\/login|password-reset|refresh)/.test(url);
+
+    if (error.response?.status === 401 && !originalRequest._retry && !isAuthAttempt) {
       if (isRefreshing) {
         return new Promise((resolve, reject) => {
           failedQueue.push({ resolve, reject });

@@ -82,6 +82,10 @@ class RecommendationResponse(BaseModel):
     #: target was reached; None otherwise. Set by the daily level check, which
     #: also alerts holders and watchers.
     level_hit: Optional[str] = None
+    #: When the level was reached, and at what close — so the card can say
+    #: "target reached on 12/11 at $310" rather than imply it is there now.
+    level_hit_at: Optional[str] = None
+    level_hit_price: Optional[float] = None
     #: How recommendations at this confidence level have done, once enough of
     #: them have been measured: {"band", "measured", "win_rate_pct"}.
     #: win_rate_pct is None until MIN_TRACK_RECORD calls in the band have a
@@ -478,7 +482,20 @@ async def _levels_hit(rec_ids: List[int]) -> Dict[int, str]:
             out[rid] = "STOP"
         elif target:
             out[rid] = "TARGET"
+        raw = stop or target
+        if raw:
+            try:
+                import json as _json
+                info = _json.loads(raw)
+                _LEVEL_DETAIL[rid] = (info.get("at"), info.get("price"))
+            except (ValueError, TypeError):
+                pass
     return out
+
+
+#: rec id -> (when, close) of the level hit, filled by _levels_hit for the
+#: response builders on the same request.
+_LEVEL_DETAIL: Dict[int, tuple] = {}
 
 
 @router.get("/", response_model=List[RecommendationResponse])
@@ -662,6 +679,8 @@ async def get_recommendations(
             sibling_listings=siblings_by_symbol.get(rec.symbol, []),
             current_price=asset.last_price if asset else None,
             level_hit=levels.get(rec.id),
+            level_hit_at=(_LEVEL_DETAIL.get(rec.id) or (None, None))[0] if levels.get(rec.id) else None,
+            level_hit_price=(_LEVEL_DETAIL.get(rec.id) or (None, None))[1] if levels.get(rec.id) else None,
             confidence_track_record=_track_record_for(rec, records),
             **_apply_localized(
                 _lock_reasoning(rec, locked),
@@ -1054,7 +1073,9 @@ async def get_recommendation(
         reasoning_locked=reasoning_locked,
         sibling_listings=await siblings_for(db, rec.symbol),
         current_price=asset.last_price if asset else None,
-        level_hit=(await _levels_hit([rec.id])).get(rec.id),
+        level_hit=(_lh := (await _levels_hit([rec.id])).get(rec.id)),
+        level_hit_at=(_LEVEL_DETAIL.get(rec.id) or (None, None))[0] if _lh else None,
+        level_hit_price=(_LEVEL_DETAIL.get(rec.id) or (None, None))[1] if _lh else None,
         confidence_track_record=_track_record_for(rec, await _track_records(db)),
         **_apply_localized(_lock_reasoning(rec, reasoning_locked), rec, localized),
         # Technical analysis stays visible: it is computed locally with no LLM

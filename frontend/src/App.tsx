@@ -256,11 +256,13 @@ const App: React.FC = () => {
         <Route
           path="/portfolio"
           element={
-            <ProtectedRoute>
+            // Admin only: these pages show simulated trades, and the app
+            // does not execute trades — the store listings say so.
+            <AdminRoute>
               <AppLayout>
                 <Portfolio />
               </AppLayout>
-            </ProtectedRoute>
+            </AdminRoute>
           }
         />
         <Route
@@ -276,11 +278,13 @@ const App: React.FC = () => {
         <Route
           path="/orders"
           element={
-            <ProtectedRoute>
+            // Admin only: these pages show simulated trades, and the app
+            // does not execute trades — the store listings say so.
+            <AdminRoute>
               <AppLayout>
                 <Orders />
               </AppLayout>
-            </ProtectedRoute>
+            </AdminRoute>
           }
         />
         <Route

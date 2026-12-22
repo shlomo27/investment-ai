@@ -356,7 +356,9 @@ const Recommendations: React.FC = () => {
   // row to SORTERS, and no ordering can silently fall through to "unsorted".
   const filteredRecs = [..._filtered].sort(SORTERS[sortBy]);
 
-  const unreadCount = notifications.filter((n) => !n.is_read).length;
+  // The server's count, not this page's: only the first page of the inbox is
+  // loaded, so counting it capped the badge at the page size ("50").
+  const unreadCount = useAppSelector((st) => st.notifications.unreadCount);
   const longCount = topBuys.length;
   const shortCount = topSells.length;
 

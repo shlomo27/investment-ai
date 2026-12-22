@@ -20,7 +20,53 @@ LOSS_THRESHOLD_PCT = -5.0  # -5% = LOSS
 SPY_ANNUAL_RETURN = 0.10  # fallback only — when SPY's actual closes are unavailable
 
 
+_SPY_MEMO: Dict[str, Any] = {"at": 0.0, "data": {}}
+_SPY_KEY = "investment_ai:spy_closes"
+
+
 async def spy_closes() -> Dict[str, float]:
+    """SPY's daily closes, cached: an hour in Redis, ten minutes in memory.
+
+    It is called per symbol by the technical scan and on every admin report.
+    Uncached, each call went to Yahoo first — which answers slowly or not at
+    all from Railway — before Alpaca, so the alert-outcome report took longer
+    than the app's 30-second timeout and the panel said "no alerts recorded".
+    """
+    import json as _json
+    import time as _time
+
+    if _SPY_MEMO["data"] and _time.time() - _SPY_MEMO["at"] < 600:
+        return _SPY_MEMO["data"]
+    r = None
+    try:
+        import redis.asyncio as aioredis
+        from app.core.config import settings as _settings
+        r = aioredis.from_url(_settings.REDIS_URL)
+        raw = await r.get(_SPY_KEY)
+        if raw:
+            data = _json.loads(raw)
+            _SPY_MEMO.update(at=_time.time(), data=data)
+            await r.aclose()
+            return data
+    except Exception:
+        pass
+    data = await _spy_closes_uncached()
+    if data:
+        _SPY_MEMO.update(at=_time.time(), data=data)
+        try:
+            if r is not None:
+                await r.set(_SPY_KEY, _json.dumps(data), ex=3600)
+        except Exception:
+            pass
+    try:
+        if r is not None:
+            await r.aclose()
+    except Exception:
+        pass
+    return data
+
+
+async def _spy_closes_uncached() -> Dict[str, float]:
     """SPY's daily closes for about the last two years, as {"YYYY-MM-DD": close}.
 
     "vs S&P 500" used to subtract an ASSUMED 10% a year, prorated by day, from
@@ -29,13 +75,6 @@ async def spy_closes() -> Dict[str, float]:
     beat the market by 3% and was reported as losing to it. This is what the
     index really did.
     """
-    try:
-        from app.services.market_data.yahoo_service import YahooFinanceService
-        df = await YahooFinanceService().get_historical_prices("SPY", "2y")
-        if df is not None and not df.empty:
-            return {idx.strftime("%Y-%m-%d"): float(v) for idx, v in df["Close"].items()}
-    except Exception as exc:
-        logger.warning("SPY history from Yahoo failed", error=str(exc))
     try:
         import httpx
         from app.services.market_data.alpaca_service import DATA_BASE, get_alpaca_service
@@ -50,7 +89,40 @@ async def spy_closes() -> Dict[str, float]:
                 return {b["t"][:10]: float(b["c"]) for b in bars}
     except Exception as exc:
         logger.warning("SPY history from Alpaca failed", error=str(exc))
+    try:
+        from app.services.market_data.yahoo_service import YahooFinanceService
+        df = await YahooFinanceService().get_historical_prices("SPY", "2y")
+        if df is not None and not df.empty:
+            return {idx.strftime("%Y-%m-%d"): float(v) for idx, v in df["Close"].items()}
+    except Exception as exc:
+        logger.warning("SPY history from Yahoo failed", error=str(exc))
     return {}
+
+
+def _traded_types():
+    from app.db.models.recommendation import RecommendationType as _RT
+    return (_RT.BUY, _RT.STRONG_BUY, _RT.SELL, _RT.STRONG_SELL)
+
+
+def _scored_filter():
+    """The one set every performance number is computed over: buy and sell
+    calls with a measured outcome. HOLD is not a position. Each screen used
+    its own filter before — the summary counted 352 trades, the backtest 486
+    — so the same page said +2.11% per trade and -4.6% cumulative."""
+    return and_(
+        Recommendation.recommendation_type.in_(_traded_types()),
+        Recommendation.outcome_result.isnot(None),
+        Recommendation.outcome_result != "PENDING",
+        Recommendation.outcome_return_pct.isnot(None),
+        Recommendation.approved_at.isnot(None),
+    )
+
+
+def directional_return(rec) -> float:
+    """Return in the call's direction: a short that fell 6% earned 6%."""
+    from app.db.models.recommendation import RecommendationType as _RT
+    r = rec.outcome_return_pct or 0.0
+    return -r if rec.recommendation_type in (_RT.SELL, _RT.STRONG_SELL) else r
 
 
 def close_on_or_before(closes: Dict[str, float], when: datetime) -> Optional[float]:
@@ -177,13 +249,7 @@ class PerformanceService:
         # no entry, so there is no return to attribute to a decision.
         from app.db.models.recommendation import RecommendationType as _RT
 
-        _TRADED = (_RT.BUY, _RT.STRONG_BUY, _RT.SELL, _RT.STRONG_SELL)
-        result = await db.execute(
-            select(Recommendation).where(
-                Recommendation.outcome_result.isnot(None),
-                Recommendation.recommendation_type.in_(_TRADED),
-            )
-        )
+        result = await db.execute(select(Recommendation).where(_scored_filter()))
         tracked = result.scalars().all()
 
         if not tracked:
@@ -207,14 +273,11 @@ class PerformanceService:
         # In the recommendation's direction: a short that fell 6% earned 6%.
         # Averaging the raw stock move counted every successful short as a loss.
         _SELLS = (_RT.SELL, _RT.STRONG_SELL)
-        returns = [
-            (-r.outcome_return_pct if r.recommendation_type in _SELLS else r.outcome_return_pct)
-            for r in tracked if r.outcome_return_pct is not None
-        ]
+        returns = [directional_return(r) for r in tracked]
         vs_market = [r.outcome_vs_market_pct for r in tracked if r.outcome_vs_market_pct is not None]
 
-        best = max(tracked, key=lambda r: r.outcome_return_pct or -999)
-        worst = min(tracked, key=lambda r: r.outcome_return_pct or 999)
+        best = max(tracked, key=directional_return)
+        worst = min(tracked, key=directional_return)
 
         recent = sorted(tracked, key=lambda r: r.outcome_date or datetime.min, reverse=True)[:10]
 
@@ -238,13 +301,13 @@ class PerformanceService:
             "avg_vs_market_pct": round(sum(vs_market) / len(vs_market), 2) if vs_market else 0.0,
             "best_trade": {
                 "symbol": best.symbol,
-                "return_pct": best.outcome_return_pct,
+                "return_pct": round(directional_return(best), 2),
                 "type": best.recommendation_type.value,
                 "date": best.approved_at.isoformat() if best.approved_at else None,
             } if best else None,
             "worst_trade": {
                 "symbol": worst.symbol,
-                "return_pct": worst.outcome_return_pct,
+                "return_pct": round(directional_return(worst), 2),
                 "type": worst.recommendation_type.value,
                 "date": worst.approved_at.isoformat() if worst.approved_at else None,
             } if worst else None,
@@ -273,14 +336,7 @@ class PerformanceService:
         from collections import defaultdict
 
         result = await db.execute(
-            select(Recommendation).where(
-                and_(
-                    Recommendation.outcome_result.isnot(None),
-                    Recommendation.outcome_result != "PENDING",
-                    Recommendation.outcome_return_pct.isnot(None),
-                    Recommendation.approved_at.isnot(None),
-                )
-            ).order_by(Recommendation.approved_at)
+            select(Recommendation).where(_scored_filter()).order_by(Recommendation.approved_at)
         )
         recs = result.scalars().all()
 
@@ -297,15 +353,12 @@ class PerformanceService:
         monthly: Dict[str, list] = defaultdict(list)
         for rec in recs:
             month_key = rec.approved_at.strftime("%Y-%m")
-            ai_return = rec.outcome_return_pct or 0.0
+            ai_return = directional_return(rec)
+            # The market over the same days, implied by the stored
+            # comparison, so the chart and the summary agree.
             spy_est = ai_return - (rec.outcome_vs_market_pct or 0.0)
             monthly[month_key].append({"ai": ai_return, "spy_est": spy_est})
 
-        # Fetch real SPY monthly returns
-        spy_real = await self._fetch_spy_monthly_returns(
-            start=recs[0].approved_at.date(),
-            end=recs[-1].approved_at.date(),
-        )
 
         ai_cum = 100.0
         spy_cum = 100.0
@@ -314,10 +367,10 @@ class PerformanceService:
         for month in sorted(monthly.keys()):
             trades = monthly[month]
             avg_ai = sum(t["ai"] for t in trades) / len(trades)
-            real_spy = spy_real.get(month)
-            avg_spy = real_spy if real_spy is not None else (
-                sum(t["spy_est"] for t in trades) / len(trades)
-            )
+            # Same trades, same days: the market the summary compares with.
+            # A calendar month of SPY is a different window from the trades
+            # opened in it, and the two disagreed in sign.
+            avg_spy = sum(t["spy_est"] for t in trades) / len(trades)
 
             ai_cum *= (1 + avg_ai / 100)
             spy_cum *= (1 + avg_spy / 100)
@@ -342,7 +395,8 @@ class PerformanceService:
             "start_value": 100,
             "end_ai_value": round(ai_cum, 2),
             "end_spy_value": round(spy_cum, 2),
-            "using_real_spy": bool(spy_real),
+            "using_real_spy": True,
+            "total_trades": len(recs),
         }
 
     async def _fetch_spy_monthly_returns(self, start, end) -> Dict[str, float]:
@@ -376,13 +430,7 @@ class PerformanceService:
         from collections import defaultdict
 
         result = await db.execute(
-            select(Recommendation).where(
-                and_(
-                    Recommendation.outcome_result.isnot(None),
-                    Recommendation.outcome_result != "PENDING",
-                    Recommendation.approved_at.isnot(None),
-                )
-            ).order_by(Recommendation.approved_at)
+            select(Recommendation).where(_scored_filter()).order_by(Recommendation.approved_at)
         )
         recs = result.scalars().all()
 
@@ -399,8 +447,7 @@ class PerformanceService:
                 m["losses"] += 1
             else:
                 m["neutral"] += 1
-            if rec.outcome_return_pct is not None:
-                m["returns"].append(rec.outcome_return_pct)
+            m["returns"].append(directional_return(rec))
             if rec.outcome_vs_market_pct is not None:
                 m["vs_market"].append(rec.outcome_vs_market_pct)
 
@@ -408,7 +455,9 @@ class PerformanceService:
         for month in sorted(monthly.keys()):
             m = monthly[month]
             total = m["wins"] + m["losses"] + m["neutral"]
-            win_rate = round(m["wins"] / total * 100, 1) if total else 0.0
+            decided = m["wins"] + m["losses"]
+            # Same definition as the summary: among calls that moved.
+            win_rate = round(m["wins"] / decided * 100, 1) if decided else 0.0
             avg_ret = round(sum(m["returns"]) / len(m["returns"]), 2) if m["returns"] else 0.0
             avg_vs = round(sum(m["vs_market"]) / len(m["vs_market"]), 2) if m["vs_market"] else 0.0
             timeline.append({
@@ -488,13 +537,9 @@ class PerformanceService:
 
         result = await db.execute(
             select(Recommendation).where(
-                and_(
-                    Recommendation.outcome_result.isnot(None),
-                    Recommendation.outcome_return_pct.isnot(None),
-                    Recommendation.current_price_at_recommendation.isnot(None),
-                    Recommendation.approved_at.isnot(None),
-                    Recommendation.outcome_date.isnot(None),
-                )
+                _scored_filter(),
+                Recommendation.current_price_at_recommendation.isnot(None),
+                Recommendation.outcome_date.isnot(None),
             ).order_by(Recommendation.approved_at)
         )
         recs = result.scalars().all()
@@ -526,7 +571,7 @@ class PerformanceService:
                 "type": "entry",
                 "amount": position_size,
             })
-            pnl = position_size * (rec.outcome_return_pct / 100)
+            pnl = position_size * (directional_return(rec) / 100)
             events.append({
                 "date": rec.outcome_date.date(),
                 "type": "exit",
@@ -588,6 +633,7 @@ class PerformanceService:
                 sharpe = round((avg / std) * (12 ** 0.5), 2)
 
         wins = sum(1 for r in recs if r.outcome_result == "WIN")
+        decided = sum(1 for r in recs if r.outcome_result in ("WIN", "LOSS"))
 
         return {
             "initial_capital": initial_capital,
@@ -595,7 +641,7 @@ class PerformanceService:
             "total_return_pct": round(total_return, 2),
             "max_drawdown_pct": round(max_drawdown, 2),
             "sharpe_ratio": sharpe,
-            "win_rate_pct": round(wins / n_trades * 100, 1),
+            "win_rate_pct": round(wins / decided * 100, 1) if decided else 0.0,
             "total_trades": n_trades,
             "data_points": data_points,
         }

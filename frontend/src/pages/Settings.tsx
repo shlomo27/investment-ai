@@ -8,6 +8,7 @@ import { getPushPermission, requestPushPermission } from "../services/pushNotifi
 import { isNative } from "../platform";
 import { LANGUAGES, applyDocumentLanguage } from "../i18n/languages";
 import Paywall from "../components/Paywall";
+import { SMS_ENABLED } from "../features";
 
 
 const Settings: React.FC = () => {
@@ -322,7 +323,7 @@ const Settings: React.FC = () => {
             t(), and `isHe ? he : en` showed English to every other language. */}
         {[
           { key: "email" as const, icon: "📧", label: t("Email notifications", "התרעות אימייל"), val: notifEmail, set: setNotifEmail },
-          { key: "sms"   as const, icon: "📱", label: t("SMS messages", "הודעות SMS"),          val: notifSms,   set: setNotifSms },
+          ...(SMS_ENABLED ? [{ key: "sms"   as const, icon: "📱", label: t("SMS messages", "הודעות SMS"),          val: notifSms,   set: setNotifSms }] : []),
           { key: "push"  as const, icon: "🔔", label: t("Push notifications", "התראות לטלפון"), val: notifPush,
             // Turning it on must also ask this device for permission —
             // otherwise the switch is on and nothing ever arrives.

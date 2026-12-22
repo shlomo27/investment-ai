@@ -9,6 +9,7 @@ import { RiskProfile } from "../types";
 import { requestPushPermission } from "../services/pushNotifications";
 import { authApi } from "../api/client";
 import { LANGUAGES, detectLanguage, rememberLanguage, applyDocumentLanguage } from "../i18n/languages";
+import { SMS_ENABLED } from "../features";
 
 const STEPS = ["welcome", "language", "notifications"] as const;
 
@@ -197,7 +198,7 @@ const Onboarding: React.FC = () => {
             <div className="space-y-2">
               {[
                 { key: "email" as const, icon: "📧", he: "התרעות אימייל", en: "Email notifications" },
-                { key: "sms"   as const, icon: "📱", he: "הודעות SMS",    en: "SMS messages" },
+                ...(SMS_ENABLED ? [{ key: "sms"   as const, icon: "📱", he: "הודעות SMS",    en: "SMS messages" }] : []),
                 { key: "push"  as const, icon: "🔔", he: "Push (דפדפן)",  en: "Push (browser)" },
               ].map((item) => (
                 <div key={item.key} className="flex items-center justify-between bg-gray-900 border border-gray-800 rounded-xl px-4 py-3">

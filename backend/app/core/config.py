@@ -9,7 +9,7 @@ class Settings(BaseSettings):
 
     # Application
     APP_NAME: str = "InvestmentAI"
-    APP_VERSION: str = "1.0.0"
+    APP_VERSION: str = "1.1.0"
     DEBUG: bool = False
     ENVIRONMENT: str = "production"
     # The two localhost entries are the Vite dev server. The capacitor://

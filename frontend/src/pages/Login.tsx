@@ -12,6 +12,7 @@ import { appleAvailable, googleAvailable, signInWithApple, signInWithGoogle } fr
 // whenever the substance of /terms.html changes.
 const TERMS_VERSION = "2026-09-14";
 import { authApi } from "../api/client";
+import { SMS_ENABLED } from "../features";
 
 const Login: React.FC = () => {
   const t = useT();
@@ -316,7 +317,7 @@ const Login: React.FC = () => {
                   required
                 />
               </div>
-              <div>
+              {SMS_ENABLED && (<div>
                 {/* Optional, as on the Apple/Google sign-up screen. Alerts
                     reach the app, push and Telegram without it; it is only for
                     SMS. App Review rejected it as required (guideline 5.1.1(v):
@@ -335,7 +336,7 @@ const Login: React.FC = () => {
                 <p className="text-xs text-gray-500 mt-1">
                   {t("For SMS alerts. You can add it later in Settings.", "לקבלת התראות ב-SMS. אפשר להוסיף גם אחר כך בהגדרות.")}
                 </p>
-              </div>
+              </div>)}
               <div>
                 <label className="block text-sm text-gray-400 mb-1">
                   {t("Password", "סיסמה")}

@@ -4,7 +4,6 @@ import { useAppSelector } from "../store";
 import { performanceApi } from "../api/client";
 import PerformanceComparisonChart from "../components/Charts/PerformanceComparisonChart";
 import PerformanceTimelineChart from "../components/Charts/PerformanceTimelineChart";
-import PortfolioHistoryChart from "../components/Charts/PortfolioHistoryChart";
 import BacktestChart from "../components/Charts/BacktestChart";
 
 const Performance: React.FC = () => {
@@ -123,8 +122,6 @@ const Performance: React.FC = () => {
       {/* Backtest Simulation */}
       <BacktestChart isHe={isHe} />
 
-      {/* Portfolio History */}
-      <PortfolioHistoryChart isHe={isHe} days={90} />
 
       {/* Best / Worst Trade */}
       {summary?.best_trade && (

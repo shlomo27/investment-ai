@@ -149,9 +149,9 @@ const notificationsSlice = createSlice({
         // offset 0 is a fresh load or a filter change; anything else appends.
         state.notifications = offset === 0 ? items : [...state.notifications, ...items];
         state.hasMoreInbox = hasMore;
-        if (offset === 0) {
-          state.unreadCount = items.filter((n) => !n.is_read).length;
-        }
+        // The unread count comes from the server (fetchUnreadCount). Counting
+        // the unread items on this page replaced it with at most the page
+        // size — the badge read "50" while the bell said "9+".
         state.lastFetched = new Date().toISOString();
       })
       .addCase(fetchInbox.rejected, (state, action) => {
