@@ -176,7 +176,7 @@ const Login: React.FC = () => {
             {t("Investment AI Platform", "מערכת ניתוח השקעות AI")}
           </h1>
           <p className="text-gray-400 mt-1 text-sm">
-            {t("AI-powered portfolio management", "ניהול תיק השקעות מבוסס בינה מלאכותית")}
+            {t("AI stock research and alerts", "מחקר מניות והתראות מבוססי בינה מלאכותית")}
           </p>
         </div>
 

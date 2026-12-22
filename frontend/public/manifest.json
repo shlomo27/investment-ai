@@ -1,7 +1,7 @@
 {
   "name": "Investment AI",
   "short_name": "InvestAI",
-  "description": "AI-powered investment platform with real-time signals",
+  "description": "AI stock research and alerts",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#030712",
