@@ -47,6 +47,11 @@ async function plugin() {
               // which is one of the audiences the server accepts.
               iOSServerClientId: WEB_CLIENT_ID,
               mode: "online" as const,
+              // Web only: one fixed return address, registered in Google
+              // Cloud. The plugin's default is the current page's path, so
+              // signing in from /login and from /register were two different
+              // addresses and Google refused both (redirect_uri_mismatch).
+              ...(isNative() ? {} : { redirectUrl: `${window.location.origin}/` }),
             },
           }
         : {}),

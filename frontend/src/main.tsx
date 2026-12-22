@@ -44,7 +44,26 @@ window.addEventListener("load", () => {
 });
 (window as any).__reloadForNewBuild = reloadForNewBuild;
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
+// The Google sign-in popup comes back to the site root with the token in the
+// URL. Only the sign-in plugin can hand it to the window that opened the
+// popup, and the app loads that plugin on demand — so in the popup, load it
+// now and render nothing else (the router would otherwise redirect and drop
+// the token). The plugin closes the popup itself.
+const isOAuthReturn = (() => {
+  if (isNative()) return false;
+  try {
+    const h = window.location.hash;
+    return /(^|[#&])(id_token|access_token|error)=/.test(h)
+      && !!localStorage.getItem("social_login_oauth_pending");
+  } catch {
+    return false;
+  }
+})();
+
+if (isOAuthReturn) {
+  document.getElementById("root")!.textContent = "…";
+  import("@capgo/capacitor-social-login").catch(() => window.close());
+} else ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <Provider store={store}>
       <App />
