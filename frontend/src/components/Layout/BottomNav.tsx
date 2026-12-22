@@ -121,7 +121,7 @@ const BottomNav: React.FC = () => {
             <span className="text-[10px] leading-none">{t(tab.en, tab.he)}</span>
             {tab.to === "/recommendations" && unreadCount > 0 && (
               <span className="absolute top-1 end-[22%] bg-red-500 text-white text-[9px] rounded-full min-w-[15px] h-[15px] px-1 flex items-center justify-center">
-                {unreadCount > 9 ? "9+" : unreadCount}
+                {unreadCount > 99 ? "99+" : unreadCount}
               </span>
             )}
           </NavLink>

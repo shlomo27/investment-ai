@@ -198,7 +198,7 @@ class AuthResponse(BaseModel):
 
 # ─── Routes ────────────────────────────────────────────────────────────────────
 
-@router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/register", status_code=status.HTTP_201_CREATED)
 async def register(
     request: RegisterRequest,
     http_request: Request,
@@ -243,18 +243,122 @@ async def register(
         # reported seeing, so the evidence does not depend on a device's clock.
         accepted_terms_at=datetime.now(timezone.utc),
         accepted_terms_version=request.accepted_terms_version or TERMS_VERSION,
+        email_verified=False,
     )
     db.add(user)
     await db.flush()
-
-    tokens = create_token_pair(user.id, user.email)
-
     logger.info("New user registered", user_id=user.id, email=user.email)
 
-    return AuthResponse(
-        user=UserResponse.from_user(user),
-        tokens=tokens,
-    )
+    # No session until the address is confirmed: an account under an address
+    # nobody holds is a free tier no one can be reached on, and it inflates
+    # every sign-up count. If no email provider is configured the link could
+    # never arrive, so the account is opened as before rather than locked.
+    from app.services.notifications.service import _email_configured
+    if not _email_configured():
+        user.email_verified = True
+        await db.flush()
+        return AuthResponse(user=UserResponse.from_user(user),
+                            tokens=create_token_pair(user.id, user.email))
+
+    await _send_verification(user)
+    return {"requires_verification": True, "email": user.email}
+
+
+VERIFY_TOKEN_TTL_SEC = 48 * 3600
+
+
+def _verify_key(token: str) -> str:
+    import hashlib
+
+    return "investment_ai:verify:" + hashlib.sha256(token.encode()).hexdigest()
+
+
+async def _send_verification(user: "User") -> None:
+    """Store a single-use token (hashed, like the reset token) and email it."""
+    import secrets as _secrets
+
+    from app.core.config import settings as _settings
+
+    token = _secrets.token_urlsafe(32)
+    try:
+        import redis.asyncio as aioredis
+
+        r = aioredis.from_url(_settings.REDIS_URL)
+        try:
+            await r.set(_verify_key(token), str(user.id), ex=VERIFY_TOKEN_TTL_SEC)
+        finally:
+            await r.aclose()
+    except Exception as e:
+        logger.error("Verification token storage failed", error=str(e))
+        return
+    base = (_settings.FRONTEND_URL or "").rstrip("/")
+    from app.services.notifications.service import send_verification_email
+
+    await send_verification_email(user.email, user.full_name, f"{base}/verify-email?token={token}",
+                                  user.preferred_language or "he")
+
+
+class VerifyEmailRequest(BaseModel):
+    token: str = Field(min_length=16, max_length=256)
+
+
+class ResendVerificationRequest(BaseModel):
+    email: EmailStr
+
+
+@router.post("/verify-email")
+async def verify_email(
+    request: VerifyEmailRequest,
+    http_request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """Confirm the address from the emailed link, and sign the user in."""
+    await _rate_limit("verify", _client_ip(http_request), limit=20, window_sec=3600)
+    from app.core.config import settings as _settings
+
+    user_id = None
+    try:
+        import redis.asyncio as aioredis
+
+        r = aioredis.from_url(_settings.REDIS_URL)
+        try:
+            raw = await r.get(_verify_key(request.token))
+            if raw:
+                user_id = int(raw)
+                await r.delete(_verify_key(request.token))
+        finally:
+            await r.aclose()
+    except Exception as e:
+        logger.error("Verification lookup failed", error=str(e))
+
+    user = None
+    if user_id is not None:
+        user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="VERIFY_LINK_INVALID")
+
+    user.email_verified = True
+    user.last_login_at = datetime.now(timezone.utc)
+    user.login_count = (user.login_count or 0) + 1
+    await db.flush()
+    logger.info("Email verified", user_id=user.id)
+    return AuthResponse(user=UserResponse.from_user(user),
+                        tokens=create_token_pair(user.id, user.email))
+
+
+@router.post("/verify-email/resend")
+async def resend_verification(
+    request: ResendVerificationRequest,
+    http_request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """Send the link again. Same answer whether or not the account exists."""
+    await _rate_limit("verify_resend", _client_ip(http_request), limit=5, window_sec=3600)
+    user = (await db.execute(
+        select(User).where(User.email == request.email.lower()))).scalar_one_or_none()
+    if user is not None and user.is_active and not user.email_verified:
+        await _send_verification(user)
+    return {"ok": True}
 
 
 async def _rate_limit(bucket: str, key: str, limit: int, window_sec: int):
@@ -387,6 +491,11 @@ async def login(
             detail="Account is deactivated",
         )
 
+    # The password was right, so saying the address is unconfirmed reveals
+    # nothing a caller did not already know.
+    if not getattr(user, "email_verified", True):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="EMAIL_NOT_VERIFIED")
+
     # If 2FA is enabled, return a pre-auth token instead of full tokens
     if getattr(user, "totp_enabled", False):
         pre_auth = create_pre_auth_token(user.id)
@@ -456,6 +565,8 @@ async def social_login(
                     detail="An account with this email already exists — sign in with your password",
                 )
             setattr(existing, f"{ident.provider}_sub", ident.sub)
+            # The provider attests the address, so it is confirmed now.
+            existing.email_verified = True
             user = existing
             logger.info("Social identity linked", user_id=user.id, provider=ident.provider)
 
@@ -1306,6 +1417,8 @@ async def confirm_password_reset(
         )
 
     user.hashed_password = get_password_hash(request.new_password)
+    # The reset link reached this address, which confirms it.
+    user.email_verified = True
     await db.commit()
 
     # Clear the brute-force lockout. Whoever just proved control of the mailbox

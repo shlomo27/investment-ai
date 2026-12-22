@@ -81,12 +81,24 @@ const Watchlist: React.FC = () => {
   // symbols carry the .TA suffix; everything else is dollars.
   const cur = (symbol: string) => (symbol.endsWith(".TA") ? "₪" : "$");
 
+  // A short confirmation after adding: the list refreshes below the fold,
+  // so without it nothing on screen said the tap had worked.
+  const [flash, setFlash] = useState<string | null>(null);
+  const showFlash = (msg: string) => {
+    setFlash(msg);
+    window.setTimeout(() => setFlash(null), 3500);
+  };
+  // Removal asks in place (tap × then "Remove?"): window.confirm is blocked
+  // or invisible in some embedded browsers, which left the × doing nothing.
+  const [confirmRemove, setConfirmRemove] = useState<number | null>(null);
+
   const handleAdd = async (symbol: string, exchange: string) => {
     try {
       await watchlistApi.addToWatchlist({ symbol, exchange });
       setSearchQuery("");
       setSearchResults([]);
       fetchWatchlist();
+      showFlash(t("✓ {symbol} added — you'll get alerts on it", "✓ {symbol} נוספה למעקב — נעדכן אותך בהתראות", { symbol }));
     } catch (e: any) {
       // 402 is the tier limit, not a fault. The detail is an object, so the
       // old alert(detail) would have rendered "[object Object]".
@@ -100,12 +112,15 @@ const Watchlist: React.FC = () => {
   };
 
   const handleRemove = async (id: number) => {
-    if (!window.confirm(t("Remove from watchlist?", "להסיר מרשימת המעקב?"))) return;
+    setConfirmRemove(null);
     try {
       await watchlistApi.removeFromWatchlist(id);
+      const sym = items.find((i) => i.id === id)?.symbol || "";
       setItems(items.filter((i) => i.id !== id));
+      showFlash(t("{symbol} removed from your watchlist", "{symbol} הוסרה מהמעקב", { symbol: sym }));
     } catch (e: any) {
-      alert(e.response?.data?.detail || "Failed to remove");
+      const detail = e.response?.data?.detail;
+      showFlash(typeof detail === "string" ? detail : t("Failed to remove", "ההסרה נכשלה"));
     }
   };
 
@@ -162,6 +177,12 @@ const Watchlist: React.FC = () => {
 
   return (
     <div dir={dir} className="space-y-6">
+      {flash && (
+        <div className="fixed left-1/2 -translate-x-1/2 z-50 bg-gray-800 border border-gray-600 text-white text-sm rounded-xl px-4 py-2.5 shadow-lg"
+             style={{ bottom: "calc(env(safe-area-inset-bottom) + 5.5rem)" }} role="status">
+          {flash}
+        </div>
+      )}
       {paywallOpen && (
         <Paywall
           isHe={isHe}
@@ -295,12 +316,26 @@ const Watchlist: React.FC = () => {
                       >
                         {isExpanded ? "▲" : "▼"}
                       </button>
-                      <button
-                        onClick={() => handleRemove(item.id)}
-                        className="text-red-500 hover:text-red-400 text-sm"
-                      >
-                        ×
-                      </button>
+                      {confirmRemove === item.id ? (
+                        <span className="flex items-center gap-1">
+                          <button onClick={() => handleRemove(item.id)}
+                                  className="text-xs bg-red-700 hover:bg-red-600 text-white rounded px-2 py-0.5">
+                            {t("Remove", "הסר")}
+                          </button>
+                          <button onClick={() => setConfirmRemove(null)}
+                                  className="text-xs text-gray-400 hover:text-white px-1">
+                            {t("Cancel", "ביטול")}
+                          </button>
+                        </span>
+                      ) : (
+                        <button
+                          onClick={() => setConfirmRemove(item.id)}
+                          aria-label={t("Remove from watchlist?", "להסיר מרשימת המעקב?")}
+                          className="text-red-500 hover:text-red-400 text-sm"
+                        >
+                          ×
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>

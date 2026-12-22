@@ -276,6 +276,9 @@ const TechnicalAnalysisPage: React.FC = () => {
   const [rec, setRec]         = useState<Recommendation | null>(null);
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
+  // Both attempts failed: say so and offer a retry, instead of leaving the
+  // old snapshot on screen with nothing to say it could not be refreshed.
+  const [runFailed, setRunFailed] = useState(false);
 
   // Refresh bookkeeping lives in refs, not state, because every path that
   // refreshes — the 5-minute tick, returning to the tab, the bfcache restore —
@@ -287,10 +290,12 @@ const TechnicalAnalysisPage: React.FC = () => {
   const runAnalysis = async (r: Recommendation, attempt = 1) => {
     inFlightSince.current = Date.now();
     setRunning(true);
+    setRunFailed(false);
     try {
       const result = await recommendationsApi.requestTechnicalAnalysis(r.id);
       setRec(prev => prev ? { ...prev, technical_analysis: result.technical_analysis } : prev);
     } catch {
+      if (attempt > 1) setRunFailed(true);
       // Coming back to a phone that slept, the network is often not up yet
       // for the first request. One retry a few seconds later instead of
       // leaving the old snapshot on screen until the next 5-minute tick.
@@ -540,13 +545,20 @@ const TechnicalAnalysisPage: React.FC = () => {
       {running && (
         <div className="bg-blue-950/30 border border-blue-800/30 rounded-xl px-5 py-3 text-xs text-blue-400 tracking-wider flex items-center gap-3">
           <div className="animate-spin w-3 h-3 border border-blue-400 border-t-transparent rounded-full" />
-          RUNNING FULL TECHNICAL ANALYSIS — CANDLESTICKS · FIBONACCI · WYCKOFF · INDICATORS…
+          {t("Updating the technical analysis…", "מעדכן את הניתוח הטכני…")}
+        </div>
+      )}
+
+      {!running && runFailed && (
+        <div className="bg-amber-950/30 border border-amber-800/40 rounded-xl px-5 py-3 text-xs text-amber-300 flex items-center justify-between gap-3">
+          <span>{t("Could not refresh the analysis. What is shown may be out of date.", "לא ניתן היה לעדכן את הניתוח. ייתכן שהמוצג אינו עדכני.")}</span>
+          <button onClick={() => rec && runAnalysis(rec)} className="text-amber-200 hover:text-white underline shrink-0">{t("Try again", "נסה שוב")}</button>
         </div>
       )}
 
       {!running && ta?.error && (
         <div className="bg-red-950/20 border border-red-800/30 rounded-xl px-5 py-3 text-xs text-red-400 tracking-wider flex items-center justify-between">
-          <span>⚠ PREVIOUS ANALYSIS FAILED: {ta.error} — click RE-RUN ANALYSIS to retry</span>
+          <span>⚠ {t("The previous analysis failed: {error}", "הניתוח הקודם נכשל: {error}", { error: ta.error })}</span>
           <button onClick={() => rec && runAnalysis(rec)} className="ml-4 text-red-300 hover:text-white underline">{t("RE-RUN", "הרץ שוב")}</button>
         </div>
       )}

@@ -29,6 +29,30 @@ const Login: React.FC = () => {
 
   const [loginForm, setLoginForm] = useState({ email: "", password: "" });
   const [twoFARequired, setTwoFARequired] = useState(false);
+  // Set after a password sign-up: the account exists but has no session
+  // until the emailed link is opened.
+  const [verifyEmailFor, setVerifyEmailFor] = useState<string | null>(null);
+  const [resent, setResent] = useState(false);
+  const resend = async (email: string) => {
+    try { await authApi.resendVerification(email); } catch { /* same answer either way */ }
+    setResent(true);
+  };
+
+  // The server's messages are English codes; say them in the reader's language.
+  const errorText = (e: string | null): string | null => {
+    if (!e) return null;
+    if (e === "EMAIL_NOT_VERIFIED")
+      return t("Confirm your email address first: open the link we sent you.", "קודם צריך לאמת את כתובת האימייל: פתח את הקישור ששלחנו אליך.");
+    if (/invalid email or password|incorrect email or password/i.test(e))
+      return t("Wrong email or password.", "אימייל או סיסמה שגויים.");
+    if (/account with this email already exists/i.test(e))
+      return t("An account with this email already exists. Sign in instead.", "כבר קיים חשבון עם האימייל הזה. היכנס במקום להירשם.");
+    if (/account is deactivated/i.test(e))
+      return t("This account is not active.", "החשבון הזה אינו פעיל.");
+    if (/^(login|registration) failed$/i.test(e) || /network error/i.test(e))
+      return t("Something went wrong. Check your connection and try again.", "משהו השתבש. בדוק את החיבור ונסה שוב.");
+    return e;
+  };
   const [preAuthToken, setPreAuthToken] = useState("");
   const [twoFACode, setTwoFACode] = useState("");
   const [twoFAError, setTwoFAError] = useState("");
@@ -126,6 +150,11 @@ const Login: React.FC = () => {
     // An empty phone is "no phone", not an empty string on the account.
     const result = await dispatch(registerUser({ ...registerForm, phone: registerForm.phone.trim() || undefined }));
     if (registerUser.fulfilled.match(result)) {
+      if ("requires_verification" in (result.payload as any)) {
+        setResent(false);
+        setVerifyEmailFor(registerForm.email.trim());
+        return;
+      }
       navigate("/onboarding");
     }
   };
@@ -206,13 +235,41 @@ const Login: React.FC = () => {
         </div>
 
         <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800">
-          {error && (
+          {error && !verifyEmailFor && (
             <div className="bg-red-900/30 border border-red-700 rounded-lg p-3 mb-4 text-red-300 text-sm">
-              {error}
+              {errorText(error)}
+              {error === "EMAIL_NOT_VERIFIED" && loginForm.email && (
+                <button type="button" onClick={() => resend(loginForm.email.trim())}
+                        disabled={resent}
+                        className="block mt-2 underline text-red-200 hover:text-white disabled:opacity-60">
+                  {resent ? t("Sent — check your inbox", "נשלח — בדוק את תיבת הדואר")
+                          : t("Send the link again", "שלח את הקישור שוב")}
+                </button>
+              )}
             </div>
           )}
 
-          {twoFARequired ? (
+          {verifyEmailFor ? (
+            <div className="text-center space-y-3 py-2">
+              <div className="text-3xl">📧</div>
+              <p className="text-white font-medium">{t("Check your email", "בדוק את תיבת הדואר")}</p>
+              <p className="text-sm text-gray-400 leading-relaxed">
+                {t("We sent a confirmation link to {email}. Open it to activate the account, then sign in.",
+                   "שלחנו קישור אימות אל {email}. פתח אותו כדי להפעיל את החשבון, ואז היכנס.", { email: verifyEmailFor })}
+              </p>
+              <p className="text-xs text-gray-500">{t("Didn't arrive? Check your spam folder.", "לא הגיע? בדוק בתיקיית הספאם.")}</p>
+              <button type="button" onClick={() => resend(verifyEmailFor)} disabled={resent}
+                      className="text-sm text-blue-400 hover:text-blue-300 disabled:opacity-60">
+                {resent ? t("Sent — check your inbox", "נשלח — בדוק את תיבת הדואר")
+                        : t("Send the link again", "שלח את הקישור שוב")}
+              </button>
+              <button type="button"
+                      onClick={() => { setLoginForm({ ...loginForm, email: verifyEmailFor }); setVerifyEmailFor(null); setMode("login"); }}
+                      className="block w-full bg-blue-600 hover:bg-blue-700 text-white rounded-lg py-2.5 font-medium">
+                {t("I confirmed — sign in", "אימתתי — כניסה")}
+              </button>
+            </div>
+          ) : twoFARequired ? (
             <form onSubmit={handle2FASubmit} className="space-y-4">
               <div className="text-center mb-2">
                 <div className="text-3xl mb-2">🔐</div>

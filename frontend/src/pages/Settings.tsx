@@ -296,6 +296,10 @@ const Settings: React.FC = () => {
                 // leaves the layout left-to-right until the user saves, which
                 // reads as the choice not having worked.
                 applyDocumentLanguage(l.code);
+                // And save it now. The interface text follows the saved
+                // language, so until Save the screen stayed in the old one
+                // and the choice looked ignored.
+                dispatch(updateUserProfile({ preferred_language: l.code } as any));
               }}
               dir={l.rtl ? "rtl" : "ltr"}
               className={`py-2.5 px-3 rounded-xl text-sm font-medium border transition-colors text-center ${

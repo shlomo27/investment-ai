@@ -151,6 +151,12 @@ class User(Base):
     # stocks, once per session. On by default; off in Settings.
     notify_morning_brief: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true")
+    # Whether the owner has shown they hold the address. A password sign-up
+    # starts False and gets no session until the emailed link is opened;
+    # Apple/Google sign-ins come verified. True for every account that
+    # existed before verification was introduced, and for admin-made ones.
+    email_verified: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true")
     last_digest_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(

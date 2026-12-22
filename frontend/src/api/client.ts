@@ -96,7 +96,7 @@ api.interceptors.response.use(
     // session. Treating it as one cleared storage and reloaded /login, so a
     // wrong password left an empty form with no message at all.
     const url = String(originalRequest?.url || "");
-    const isAuthAttempt = /\/auth\/(login|register|social|2fa\/login|password-reset|refresh)/.test(url);
+    const isAuthAttempt = /\/auth\/(login|register|social|2fa\/login|password-reset|refresh|verify-email)/.test(url);
 
     if (error.response?.status === 401 && !originalRequest._retry && !isAuthAttempt) {
       if (isRefreshing) {
@@ -205,12 +205,26 @@ export const authApi = {
     // inferred from the fact that an account exists.
     accepted_terms: boolean;
     accepted_terms_version?: string;
-  }): Promise<AuthResponse> => {
-    const response = await api.post<AuthResponse>("/auth/register", data);
+  }): Promise<AuthResponse | { requires_verification: true; email: string }> => {
+    const response = await api.post("/auth/register", data);
+    // A password sign-up gets no session until the emailed link is opened.
+    if (response.data.requires_verification) return response.data;
+    const { tokens } = response.data as AuthResponse;
+    localStorage.setItem("access_token", tokens.access_token);
+    localStorage.setItem("refresh_token", tokens.refresh_token);
+    return response.data;
+  },
+
+  verifyEmail: async (token: string): Promise<AuthResponse> => {
+    const response = await api.post<AuthResponse>("/auth/verify-email", { token });
     const { tokens } = response.data;
     localStorage.setItem("access_token", tokens.access_token);
     localStorage.setItem("refresh_token", tokens.refresh_token);
     return response.data;
+  },
+
+  resendVerification: async (email: string): Promise<void> => {
+    await api.post("/auth/verify-email/resend", { email });
   },
 
   /**
@@ -803,6 +817,12 @@ export const marketApi = {
     } | null;
   }> => {
     const response = await api.get("/market/diagnostics/ta-scan");
+    return response.data;
+  },
+
+  /** Any user: are new AI analyses paused right now? */
+  getAnalysesStatus: async (): Promise<{ paused: boolean }> => {
+    const response = await api.get("/market/analyses/status");
     return response.data;
   },
 

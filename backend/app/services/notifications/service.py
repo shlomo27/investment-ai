@@ -644,6 +644,42 @@ def get_notification_service() -> NotificationService:
     return _notification_service
 
 
+async def send_verification_email(email: str, name: str, verify_url: str, lang: str = "he") -> bool:
+    """Email the link that confirms a new account's address."""
+    try:
+        if not _email_configured():
+            logger.warning("Verification email skipped — no email provider configured")
+            return False
+        subject = "אימות כתובת האימייל / Confirm your email — Investment AI"
+        button = f"""<p><a href="{verify_url}" style="background:#2563eb;color:#fff;padding:12px 24px;
+                 text-decoration:none;border-radius:8px;display:inline-block;margin:16px 0">
+                 אימות החשבון / Confirm my email</a></p>"""
+        html = f"""
+            <html><body dir="auto" style="font-family:system-ui,Arial,sans-serif">
+            <p>שלום {name},</p>
+            <p>תודה שנרשמת ל־Investment AI. כדי להפעיל את החשבון, אשר את כתובת האימייל.
+               הקישור תקף ל־48 שעות.</p>
+            {button}
+            <p style="color:#666;font-size:13px">אם לא נרשמת, אפשר להתעלם מהודעה זו.</p>
+            <hr style="border:none;border-top:1px solid #eee;margin:24px 0">
+            <p>Hello {name},</p>
+            <p>Thanks for signing up to Investment AI. Confirm your email address to
+               activate the account. The link is valid for 48 hours.</p>
+            <p style="color:#666;font-size:13px">If you did not sign up, you can ignore this email.</p>
+            <p style="color:#888;font-size:12px">Investment AI | אל תגיב להודעה זו</p>
+            </body></html>
+            """
+        ok, err = await deliver_email(email, name, subject, html)
+        if not ok:
+            logger.warning("Verification email failed", error=err)
+            from app.workers.system_health import record_delivery_error as _rde
+            await _rde("email", f"verification: {err}")
+        return ok
+    except Exception as e:
+        logger.warning("Verification email failed", error=str(e))
+        return False
+
+
 async def send_password_reset_email(email: str, name: str, reset_url: str) -> bool:
     """Email a one-time password reset link.
 

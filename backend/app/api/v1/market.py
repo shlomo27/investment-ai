@@ -2153,6 +2153,22 @@ async def telegram_diagnostics(current_user: User = Depends(get_current_active_u
     return out
 
 
+@router.get("/analyses/status")
+async def get_analyses_status(
+    current_user: User = Depends(get_current_active_user),
+):
+    """For every user: whether new AI analyses are currently paused, so the
+    app can say so rather than leave a feed that looks frozen. The reason and
+    the date stay admin-only."""
+    from app.workers.cost_guard import get_pause_status
+
+    try:
+        st = await get_pause_status()
+        return {"paused": bool(st.get("paused"))}
+    except Exception:
+        return {"paused": False}
+
+
 @router.get("/analyses/pause")
 async def get_analyses_pause(
     current_user: User = Depends(get_current_active_user),

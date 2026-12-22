@@ -12,7 +12,7 @@ import {
   removeReadNotifications,
 } from "../store/slices/notificationsSlice";
 import { fetchPortfolioSummary } from "../store/slices/portfolioSlice";
-import { recommendationsApi, watchlistApi } from "../api/client";
+import { marketApi, recommendationsApi, watchlistApi } from "../api/client";
 import { Recommendation, RecommendationType, TechnicalAnalysis, WatchlistItem } from "../types";
 import RecommendationCard from "../components/Recommendations/RecommendationCard";
 import SortMenu, { SortOption } from "../components/SortMenu";
@@ -179,6 +179,13 @@ const Recommendations: React.FC = () => {
   const [watch, setWatch] = useState<WatchlistItem[] | null>(null);
   useEffect(() => {
     watchlistApi.getWatchlist().then(setWatch).catch(() => setWatch([]));
+  }, []);
+
+  // While new AI analyses are paused the feed holds only older ones; say so
+  // at the top rather than leave it looking frozen.
+  const [analysesPaused, setAnalysesPaused] = useState(false);
+  useEffect(() => {
+    marketApi.getAnalysesStatus().then((s) => setAnalysesPaused(!!s.paused)).catch(() => {});
   }, []);
 
   // Signals first: the recommendations are the product, the inbox is a log
@@ -864,6 +871,13 @@ const Recommendations: React.FC = () => {
             </div>
           )}
 
+          {analysesPaused && (
+            <div className="bg-blue-950/40 border border-blue-800/50 rounded-xl px-4 py-3 text-sm text-blue-200 leading-relaxed">
+              ℹ️ {t("New AI research is paused for now and will return soon. Technical signals, market status and alerts keep updating every day.",
+                    "מחקרי AI חדשים מושהים כרגע ויחזרו בקרוב. הסיגנלים הטכניים, מצב השוק וההתראות ממשיכים להתעדכן כל יום.")}
+            </div>
+          )}
+
           {/* Direction Filter.
               flex-wrap, and the spacer only exists at md: on a phone this row
               is ~600px of content in a 430px viewport, so as a single line it
@@ -979,9 +993,23 @@ const Recommendations: React.FC = () => {
             </div>
           ) : (
             <div className="space-y-3">
-              {filteredRecs.map((rec) => (
+              {filteredRecs.map((rec, i) => (
+                <React.Fragment key={rec.id}>
+                {/* Archived cards come last; a heading marks where the
+                    current recommendations end. */}
+                {rec.archived && !filteredRecs[i - 1]?.archived && (
+                  <div className="pt-4 pb-1 border-t border-gray-800">
+                    <p className="text-sm font-medium text-gray-300">
+                      📁 {t("Archive — {n} older analyses", "ארכיון — {n} ניתוחים ישנים",
+                            { n: filteredRecs.filter((r) => r.archived).length })}
+                    </p>
+                    <p className="text-xs text-gray-500 mt-0.5">
+                      {t("Kept for reference. The technical signal on each is current; the target and stop are hidden until a new analysis.",
+                         "נשמרים לעיון. הסיגנל הטכני בכל כרטיס עדכני; היעד והסטופ מוסתרים עד ניתוח חדש.")}
+                    </p>
+                  </div>
+                )}
                 <RecommendationCard
-                  key={rec.id}
                   recommendation={rec}
                   isHe={isHe}
                   technicalAnalysis={techMap[rec.id]}
@@ -991,6 +1019,7 @@ const Recommendations: React.FC = () => {
                   suggestedPct={getSuggestedPct(rec)}
                   approvedAt={rec.approved_at}
                 />
+                </React.Fragment>
               ))}
             </div>
           )}

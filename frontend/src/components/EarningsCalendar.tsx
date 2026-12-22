@@ -21,6 +21,8 @@ interface Props {
 export default function EarningsCalendar({ symbols, isHebrew = true, daysAhead = 14 }: Props) {
   const [events, setEvents] = useState<EarningsEvent[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   // The i18n t(), not a local Hebrew/English switch. This screen shadowed it
   // with `t(he, en)`, so a French reader got Hebrew: the local helper had no
@@ -29,6 +31,8 @@ export default function EarningsCalendar({ symbols, isHebrew = true, daysAhead =
 
   useEffect(() => {
     (async () => {
+      setLoading(true);
+      setFailed(false);
       try {
         const data = await marketExtApi.getEarningsCalendar(
           symbols ? symbols.join(",") : undefined,
@@ -36,12 +40,23 @@ export default function EarningsCalendar({ symbols, isHebrew = true, daysAhead =
         );
         setEvents(data);
       } catch {
+        // Not "no earnings": a failed load said that, which is a claim.
         setEvents([]);
+        setFailed(true);
       } finally {
         setLoading(false);
       }
     })();
-  }, [symbols?.join(","), daysAhead]);
+  }, [symbols?.join(","), daysAhead, attempt]);
+
+  if (!loading && failed) return (
+    <div style={{ color: "#94a3b8", padding: 16, textAlign: "center" }}>
+      {t("Could not load the earnings calendar.", "לא ניתן היה לטעון את לוח הדוחות.")}{" "}
+      <button onClick={() => setAttempt((a) => a + 1)} style={{ color: "#60a5fa", textDecoration: "underline" }}>
+        {t("Try again", "נסה שוב")}
+      </button>
+    </div>
+  );
 
   if (loading) return <div style={{ color: "#64748b", padding: 16 }}>{t("Loading...", "טוען...")}</div>;
   if (!events.length) return (

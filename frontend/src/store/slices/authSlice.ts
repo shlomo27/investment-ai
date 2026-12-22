@@ -81,6 +81,7 @@ export const registerUser = createAsyncThunk(
   ) => {
     try {
       const response = await authApi.register(data);
+      if ("requires_verification" in response) return response;
       return response.user;
     } catch (error: any) {
       return rejectWithValue(
@@ -223,9 +224,10 @@ const authSlice = createSlice({
       })
       .addCase(registerUser.fulfilled, (state, action) => {
         state.isLoading = false;
-        state.user = action.payload;
-        state.isAuthenticated = true;
         state.error = null;
+        if ("requires_verification" in (action.payload as any)) return;
+        state.user = action.payload as User;
+        state.isAuthenticated = true;
       })
       .addCase(registerUser.rejected, (state, action) => {
         state.isLoading = false;

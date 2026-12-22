@@ -28,6 +28,7 @@ import Performance from "./pages/Performance";
 import MarketPage from "./pages/MarketPage";
 import NotFound from "./pages/NotFound";
 import ResetPassword from "./pages/ResetPassword";
+import VerifyEmail from "./pages/VerifyEmail";
 
 // Layout
 import Navbar from "./components/Layout/Navbar";
@@ -213,6 +214,7 @@ const App: React.FC = () => {
         {/* Password reset — public: the whole point is that the user cannot
             sign in, so this must sit outside ProtectedRoute. */}
         <Route path="/reset-password" element={<ResetPassword />} />
+        <Route path="/verify-email" element={<VerifyEmail />} />
 
         {/* Terms acceptance for Apple/Google sign-ups */}
         <Route

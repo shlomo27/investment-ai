@@ -41,9 +41,14 @@ const Dashboard: React.FC = () => {
   // the app that records a trade, every new account saw zeros and "no
   // holdings yet" on its first screen.
   const [watch, setWatch] = useState<WatchlistItem[] | null>(null);
-  useEffect(() => {
-    watchlistApi.getWatchlist().then(setWatch).catch(() => setWatch([]));
-  }, []);
+  // A failed load is not an empty watchlist: say it failed and offer a retry.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const loadWatch = () => {
+    setLoadFailed(false);
+    setWatch(null);
+    watchlistApi.getWatchlist().then(setWatch).catch(() => { setWatch([]); setLoadFailed(true); });
+  };
+  useEffect(loadWatch, []);
 
   const recBySymbol = new Map<string, Recommendation>();
   for (const r of recommendations) if (!recBySymbol.has(r.symbol)) recBySymbol.set(r.symbol, r);
@@ -89,7 +94,7 @@ const Dashboard: React.FC = () => {
     <div dir={dir} className="space-y-6">
 
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">
             {t("Hello, {name}", "שלום, {name}", { name: user?.full_name ?? "" })}
@@ -100,6 +105,14 @@ const Dashboard: React.FC = () => {
             })}
           </p>
         </div>
+        {loadFailed && (
+          <div className="order-last w-full bg-amber-950/30 border border-amber-800/40 rounded-xl px-4 py-2.5 text-sm text-amber-300 flex items-center justify-between gap-3">
+            <span>{t("Some of this page could not be loaded.", "חלק מהנתונים בעמוד לא נטענו.")}</span>
+            <button onClick={() => { loadWatch(); dispatch(fetchRecommendations({})); }} className="underline shrink-0">
+              {t("Try again", "נסה שוב")}
+            </button>
+          </div>
+        )}
         {unreadCount > 0 && (
           <Link
             to="/recommendations"
