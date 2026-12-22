@@ -524,6 +524,7 @@ export interface Recommendation {
   /** "STOP" once the stop broke at a close, "TARGET" once the target was reached. */
   level_hit?: "STOP" | "TARGET" | null;
   level_hit_at?: string | null;
+  archived?: boolean;
   level_hit_price?: number | null;
   /** How calls at this confidence band have done after 30 days. win_rate_pct
    *  is null until enough of them have been measured. */

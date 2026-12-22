@@ -1,5 +1,5 @@
 import enum
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 from sqlalchemy import String, Float, Integer, ForeignKey, DateTime, Enum as SAEnum, Text, JSON
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -87,3 +87,26 @@ class Recommendation(Base):
 
     def __repr__(self) -> str:
         return f"<Recommendation(id={self.id}, symbol={self.symbol}, type={self.recommendation_type}, status={self.status})>"
+
+
+#: A recommendation older than this is shown as an archive: no target, no
+#: stop, no buy badge, and no entry-point alerts. While paid analyses are
+#: paused nothing replaces them, so the feed kept July's targets and stops
+#: five months and a round of earnings later. Once analyses run again the
+#: usual expiry retires them and fresh ones take their place.
+ARCHIVE_AFTER_DAYS = 60
+
+
+def archive_cutoff():
+    from datetime import timedelta
+    return datetime.now(timezone.utc) - timedelta(days=ARCHIVE_AFTER_DAYS)
+
+
+def is_archived(rec) -> bool:
+    when = getattr(rec, "approved_at", None) or getattr(rec, "created_at", None)
+    if when is None:
+        return False
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return when < archive_cutoff()
+

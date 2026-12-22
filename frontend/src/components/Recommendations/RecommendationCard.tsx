@@ -86,8 +86,16 @@ const RecommendationCard: React.FC<Props> = ({
     ? `${rec.symbol.endsWith(".TA") ? "₪" : "$"}${rec.level_hit_price.toFixed(2)}`
     : "";
 
-  const recColor = isBuy ? "text-green-400 border-green-700/50" : isSell ? "text-red-400 border-red-700/50" : "text-yellow-400 border-yellow-700/50";
-  const recBg = isBuy ? "bg-green-900/10" : isSell ? "bg-red-900/10" : "bg-yellow-900/10";
+  // Older than the archive age (server rule): no target, stop or buy badge —
+  // the numbers are from before at least one round of earnings. A new
+  // analysis replaces the card.
+  const archived = !!rec.archived;
+  const archivedOn = archived && (rec.approved_at || rec.created_at)
+    ? new Date((rec.approved_at || rec.created_at) as string).toLocaleDateString(undefined, { day: "numeric", month: "numeric", year: "2-digit" })
+    : "";
+
+  const recColor = archived ? "text-gray-400 border-gray-700/60" : isBuy ? "text-green-400 border-green-700/50" : isSell ? "text-red-400 border-red-700/50" : "text-yellow-400 border-yellow-700/50";
+  const recBg = archived ? "bg-gray-900" : isBuy ? "bg-green-900/10" : isSell ? "bg-red-900/10" : "bg-yellow-900/10";
 
   // TASE prices are shown in ₪, US-listed stocks in $
   const currency = rec.symbol.endsWith(".TA") ? "₪" : "$";
@@ -102,7 +110,11 @@ const RecommendationCard: React.FC<Props> = ({
           <div>
             <div className="flex items-center gap-3 mb-1">
               <span className="text-2xl font-bold">{rec.symbol}</span>
-              {weakBuy ? (
+              {archived ? (
+                <span className="text-sm font-bold px-2 py-0.5 rounded bg-gray-800 text-gray-400">
+                  📁 {t("Archive", "ארכיון")}
+                </span>
+              ) : weakBuy ? (
                 <span className="text-sm font-bold px-2 py-0.5 rounded bg-amber-800/40 text-amber-300">
                   {t("Weak buy", "קנייה חלשה")}
                 </span>
@@ -113,7 +125,13 @@ const RecommendationCard: React.FC<Props> = ({
               )}
             </div>
             {rec.asset_name && <p className="text-sm text-gray-400">{rec.asset_name}</p>}
-            {weakBuy && (
+            {archived && (
+              <p className="mt-1 text-[11px] text-gray-400 leading-relaxed">
+                {t("Analysis from {d}, before the latest earnings. Target, stop and recommendation are hidden until it is re-analysed.",
+                   "ניתוח מ־{d}, לפני הדוחות האחרונים. היעד, הסטופ וההמלצה מוסתרים עד ניתוח חדש.", { d: archivedOn })}
+              </p>
+            )}
+            {weakBuy && !archived && (
               <p className="mt-1 text-[11px] text-amber-300/90 leading-relaxed">
                 {t(
                   "The analysis leans positive, but not convincingly ({confidence}% confidence). Suited only to a small position, or to waiting for it to strengthen.",
@@ -125,7 +143,7 @@ const RecommendationCard: React.FC<Props> = ({
             {/* A level reached at a close, from the server's daily check — the
                 same event that alerted holders and watchers. Shown first:
                 once the stop has broken, nothing else on the card is current. */}
-            {stopHit && (
+            {stopHit && !archived && (
               <span className="inline-block mt-1 mr-1 text-xs px-2 py-0.5 rounded-full bg-red-900/50 text-red-300 border border-red-600/50">
                 🛑 {hitWhen
                   ? t("Stop broken on {d} (close {p}) — not valid until re-analysed",
@@ -133,7 +151,7 @@ const RecommendationCard: React.FC<Props> = ({
                   : t("Stop broken — not valid until re-analysed", "הסטופ נשבר — ההמלצה לא בתוקף עד ניתוח חדש")}
               </span>
             )}
-            {targetHit && !stopHit && (
+            {targetHit && !stopHit && !archived && (
               <span className="inline-block mt-1 mr-1 text-xs px-2 py-0.5 rounded-full bg-green-900/50 text-green-300 border border-green-600/50">
                 🎯 {rec.level_hit === "TARGET" && hitWhen
                   ? t("Reached the target on {d} ({p}) — consider taking profit",
@@ -146,7 +164,7 @@ const RecommendationCard: React.FC<Props> = ({
               // signal into one timing cue. Only for BUY recommendations, and
               // not once the stop has broken or the target has been reached:
               // either way there is no thesis left to enter.
-              if (!isBuy || stopHit || targetHit) return null;
+              if (archived || !isBuy || stopHit || targetHit) return null;
               const sig = (tech?.timing_signal || rec.technical_analysis?.timing_signal || "").toUpperCase();
               if (!sig) return null;
               if (sig === "BUY_NOW" || sig === "STRONG_BUY") {
@@ -297,10 +315,10 @@ const RecommendationCard: React.FC<Props> = ({
                 "Beta {beta} — moves about {beta}× the market. Measures market-correlated movement only; a calm stock can still gap on its own news.",
                 "בטא {beta} — המניה זזה בערך פי {beta} מהשוק. מודד תנועה מול השוק בלבד; מניה רגועה עדיין יכולה לקפוץ על חדשות שלה.",
                 { beta: beta.toFixed(2) });
-              if (!isSell && !band) return null;
+              if ((!isSell || archived) && !band) return null;
               return (
                 <>
-                  {isSell && (
+                  {isSell && !archived && (
                     <span className="inline-block mt-1 mr-1 text-xs px-2 py-0.5 rounded-full bg-red-950/60 text-red-300 border border-red-800/50"
                           title={t("Betting on a decline — unlimited downside", "הימור על ירידת מחיר — הפסד אפשרי בלתי מוגבל")}>
                       📉 {t("Short position", "פוזיציית שורט")}
@@ -333,7 +351,7 @@ const RecommendationCard: React.FC<Props> = ({
               );
             })()}
             {(() => {
-              if (!approvedAt) return null;
+              if (!approvedAt || archived) return null;
               const ageDays = Math.floor((Date.now() - new Date(approvedAt).getTime()) / 86400000);
               // Thresholds follow the actual refresh policy. The weekly scan
               // only covers the current pre-screener pool, so a stock that left
@@ -452,11 +470,11 @@ const RecommendationCard: React.FC<Props> = ({
           </div>
           <div>
             <p className="text-xs text-gray-400">{t("Target", "יעד מחיר")}</p>
-            <p className="font-bold text-green-400">{fmt(rec.target_price)}</p>
+            <p className="font-bold text-green-400">{archived ? "—" : fmt(rec.target_price)}</p>
           </div>
           <div>
             <p className="text-xs text-gray-400">{t("Stop Loss", "סטופ לוס")}</p>
-            <p className="font-bold text-red-400">{fmt(rec.stop_loss)}</p>
+            <p className="font-bold text-red-400">{archived ? "—" : fmt(rec.stop_loss)}</p>
           </div>
           <div>
             {/* Risk/reward, computed from the committee's own target and stop.
@@ -479,7 +497,7 @@ const RecommendationCard: React.FC<Props> = ({
               const fromLive = typeof rec.current_price === "number";
               const target = rec.target_price;
               const stop = rec.stop_loss;
-              if (!entry || !target || !stop) {
+              if (archived || !entry || !target || !stop) {
                 return (
                   <>
                     <p className="text-xs text-gray-400">{t("Risk / reward", "סיכוי מול סיכון")}</p>

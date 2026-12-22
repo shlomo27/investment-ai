@@ -28,6 +28,7 @@ from app.db.models.recommendation import Recommendation, RecommendationStatus, R
 from app.db.models.notification import Notification, NotificationType
 from app.db.models.asset import Asset, RiskLevel
 from app.db.models.watchlist import Watchlist
+from app.db.models.recommendation import is_archived
 
 logger = structlog.get_logger(__name__)
 router = APIRouter(prefix="/recommendations", tags=["Recommendations"])
@@ -85,6 +86,9 @@ class RecommendationResponse(BaseModel):
     #: When the level was reached, and at what close — so the card can say
     #: "target reached on 12/11 at $310" rather than imply it is there now.
     level_hit_at: Optional[str] = None
+    #: Older than ARCHIVE_AFTER_DAYS: shown as an archive, without target,
+    #: stop or buy badge, until a new analysis replaces it.
+    archived: bool = False
     level_hit_price: Optional[float] = None
     #: How recommendations at this confidence level have done, once enough of
     #: them have been measured: {"band", "measured", "win_rate_pct"}.
@@ -581,8 +585,10 @@ async def get_recommendations(
         )).all() if p}
         _long = (RecommendationType.BUY, RecommendationType.STRONG_BUY)
 
+        from app.db.models.recommendation import is_archived as _is_archived
+
         def _in_force(r) -> bool:
-            if hits.get(r.id):
+            if hits.get(r.id) or _is_archived(r):
                 return False
             px = prices.get(r.symbol)
             if px and r.target_price:
@@ -679,6 +685,7 @@ async def get_recommendations(
             sibling_listings=siblings_by_symbol.get(rec.symbol, []),
             current_price=asset.last_price if asset else None,
             level_hit=levels.get(rec.id),
+            archived=is_archived(rec),
             level_hit_at=(_LEVEL_DETAIL.get(rec.id) or (None, None))[0] if levels.get(rec.id) else None,
             level_hit_price=(_LEVEL_DETAIL.get(rec.id) or (None, None))[1] if levels.get(rec.id) else None,
             confidence_track_record=_track_record_for(rec, records),
@@ -1074,6 +1081,7 @@ async def get_recommendation(
         sibling_listings=await siblings_for(db, rec.symbol),
         current_price=asset.last_price if asset else None,
         level_hit=(_lh := (await _levels_hit([rec.id])).get(rec.id)),
+        archived=is_archived(rec),
         level_hit_at=(_LEVEL_DETAIL.get(rec.id) or (None, None))[0] if _lh else None,
         level_hit_price=(_LEVEL_DETAIL.get(rec.id) or (None, None))[1] if _lh else None,
         confidence_track_record=_track_record_for(rec, await _track_records(db)),

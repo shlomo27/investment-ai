@@ -55,7 +55,7 @@ const Dashboard: React.FC = () => {
   // technical is BUY, stop intact, target not yet reached.
   const isEntry = (w: WatchlistItem) => {
     const r = recBySymbol.get(w.symbol);
-    if (!r || !r.recommendation_type.includes("BUY") || r.confidence_score < 60 || r.level_hit) return false;
+    if (!r || !r.recommendation_type.includes("BUY") || r.confidence_score < 60 || r.level_hit || r.archived) return false;
     const sig = signalOf(w);
     if (sig !== "BUY_NOW" && sig !== "STRONG_BUY") return false;
     const px = typeof r.current_price === "number" ? r.current_price : w.current_price;

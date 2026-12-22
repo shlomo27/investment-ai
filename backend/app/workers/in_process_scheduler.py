@@ -288,7 +288,8 @@ async def process_signal_transition(symbol: str, ta: dict, redis_client=None) ->
         name_str = f" ({company})" if company else ""
 
         # The live recommendation, if any: its call, its confidence, its stop.
-        from app.db.models.recommendation import Recommendation, RecommendationStatus, RecommendationType
+        from app.db.models.recommendation import (
+            Recommendation, RecommendationStatus, RecommendationType, archive_cutoff)
         async with AsyncSessionLocal() as db:
             live_rec = (await db.execute(
                 select(Recommendation.id, Recommendation.recommendation_type,
@@ -301,6 +302,9 @@ async def process_signal_transition(symbol: str, ta: dict, redis_client=None) ->
                         RecommendationStatus.PRESENTED_TO_USER,
                         RecommendationStatus.ACTIONED,
                     ]),
+                    # An archived call (see ARCHIVE_AFTER_DAYS) is not a
+                    # thesis anyone should enter on: the alert is technical.
+                    Recommendation.created_at >= archive_cutoff(),
                 )
                 .order_by(Recommendation.created_at.desc())
                 .limit(1)
@@ -535,7 +539,7 @@ async def notify_entry_state_on_follow(user_id: int, symbol: str) -> bool:
     from app.db.models.notification import NotificationType
     from app.db.models.asset import Asset
     from app.db.models.recommendation import (
-        Recommendation, RecommendationStatus, RecommendationType,
+        Recommendation, RecommendationStatus, RecommendationType, archive_cutoff,
     )
     from app.services.notifications.service import NotificationService
     from app.agents.workflow import run_technical_workflow
@@ -582,6 +586,7 @@ async def notify_entry_state_on_follow(user_id: int, symbol: str) -> bool:
                     # Same bar as the transition alert: a weak buy is never
                     # announced as an entry point.
                     Recommendation.confidence_score >= WEAK_BUY_BELOW,
+                    Recommendation.created_at >= archive_cutoff(),
                 ).limit(1)
             )).first()
         if live_buy is not None:

@@ -98,7 +98,7 @@ const upsideOf = (r: Recommendation): number => {
  * list of only those, with its count on the button.
  */
 const entryRankOf = (r: Recommendation): number => {
-  if (!isLong(r.recommendation_type) || r.level_hit) return 0;
+  if (!isLong(r.recommendation_type) || r.level_hit || r.archived) return 0;
   // Past the target on the live price: the move is over, not an entry.
   if (typeof r.current_price === "number" && r.target_price && r.current_price >= r.target_price) return 0;
   const sig = (r.technical_analysis?.timing_signal || "").toUpperCase();
@@ -354,7 +354,10 @@ const Recommendations: React.FC = () => {
     : _byDir;
   // One lookup rather than a chain of ternaries: adding a sort is adding a
   // row to SORTERS, and no ordering can silently fall through to "unsorted".
-  const filteredRecs = [..._filtered].sort(SORTERS[sortBy]);
+  // Archived cards (no target or stop shown) go after the current ones,
+  // whatever the sort.
+  const filteredRecs = [..._filtered].sort(
+    (a, b) => Number(!!a.archived) - Number(!!b.archived) || SORTERS[sortBy](a, b));
 
   // The server's count, not this page's: only the first page of the inbox is
   // loaded, so counting it capped the badge at the page size ("50").
