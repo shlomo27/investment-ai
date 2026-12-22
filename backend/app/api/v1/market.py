@@ -2434,8 +2434,18 @@ async def compare_stocks(
                "free_cash_flow", "dividend_yield", "beta", "fifty_two_week_high",
                "fifty_two_week_low", "analyst_recommendation", "sector"]
 
+    # The price the rest of the app shows (the scan's last price), so the
+    # comparison and the watchlist quote the same number.
+    from app.db.models.asset import Asset as _Asset
+    stored = {sym: px for sym, px in (await db.execute(
+        select(_Asset.symbol, _Asset.last_price).where(
+            _Asset.symbol.in_([s.upper() for s in request.symbols]))
+    )).all() if px}
+
     for symbol, data in zip(request.symbols, results):
         comparison[symbol.upper()] = {m: data.get(m) for m in metrics}
+        if stored.get(symbol.upper()):
+            comparison[symbol.upper()]["price"] = stored[symbol.upper()]
         comparison[symbol.upper()]["name"] = data.get("name", symbol)
         comparison[symbol.upper()]["error"] = data.get("error")
 

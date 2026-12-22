@@ -50,17 +50,24 @@ export default function StockComparison({ isHebrew = true }: Props) {
     }
   };
 
+  // Which column to mark as the better value. Only for measures where more
+  // (or less) is genuinely better — price and market cap are not — and only
+  // when at least two of the stocks have the figure: with one, a missing
+  // value made the other "best" by default.
   const better = (metric: string, values: (string | number | null)[]) => {
-    const nums = values.map(v => typeof v === "number" ? v : null);
-    if (nums.every(v => v === null)) return null;
-    const goodHigher = ["price", "market_cap", "revenue_growth", "profit_margin", "roe", "dividend_yield"];
+    const nums = values.map(v => (typeof v === "number" && Number.isFinite(v) ? v : null));
+    const goodHigher = ["revenue_growth", "profit_margin", "roe", "dividend_yield"];
     const goodLower = ["pe_ratio", "forward_pe", "debt_to_equity", "beta"];
-    if (goodHigher.some(m => metric.includes(m))) return nums.indexOf(Math.max(...nums.filter(v => v !== null) as number[]));
-    if (goodLower.some(m => metric.includes(m))) {
-      const valid = nums.filter(v => v !== null && v > 0) as number[];
-      if (!valid.length) return null;
-      const minVal = Math.min(...valid);
-      return nums.indexOf(minVal);
+    if (goodHigher.some(m => metric === m)) {
+      const valid = nums.filter((v): v is number => v !== null);
+      if (valid.length < 2) return null;
+      return nums.indexOf(Math.max(...valid));
+    }
+    if (goodLower.some(m => metric === m)) {
+      // A non-positive P/E means losses, not a cheap stock.
+      const valid = nums.filter((v): v is number => v !== null && v > 0);
+      if (valid.length < 2) return null;
+      return nums.indexOf(Math.min(...valid));
     }
     return null;
   };

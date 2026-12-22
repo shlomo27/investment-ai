@@ -39,8 +39,11 @@ class TechnicalAnalystAgent:
             import pandas as pd
             from app.services.market_data.alpaca_service import get_alpaca_service
 
-            bars = await get_alpaca_service().get_historical_bars(symbol, limit=250)
-            if not bars:
+            # get_bars_multi sets a start date. The single-symbol call did
+            # not, and Alpaca's default start is the beginning of TODAY, so
+            # it returned a bar or none and the "fallback" never worked.
+            bars = (await get_alpaca_service().get_bars_multi([symbol], days=400)).get(symbol)
+            if not bars or len(bars) < 30:
                 return None
             df = pd.DataFrame(bars)
             df["Date"] = pd.to_datetime(df["date"])
@@ -82,16 +85,16 @@ class TechnicalAnalystAgent:
             if is_tase:
                 df = await self.tase_service.get_tase_historical(symbol)
             else:
-                df = await self.yahoo_service.get_historical_prices(symbol, period)
-                # Yahoo is the only source of bars this path ever had, and it
-                # answers from a blocked IP range on Railway — so the free,
-                # always-on half of the product failed on exactly the stocks
-                # Yahoo happened to refuse, and the screen showed "Analysis
-                # failed" or span forever. Alpaca already serves bars for the
-                # bulk screener; use it here too rather than degrading to the
-                # info-derived fallback, which produces a far weaker read.
+                # Alpaca first. Yahoo answers slowly or not at all from
+                # Railway's IP range, and its fetch chain tries three Yahoo
+                # methods before giving up — the technical page and every
+                # screen that runs an analysis took 15-20 seconds. Alpaca is
+                # one request. Yahoo remains the fallback. One source first
+                # also stops alternating sources from disagreeing about the
+                # last bar.
+                df = await self._bars_from_alpaca(symbol)
                 if df is None or df.empty:
-                    df = await self._bars_from_alpaca(symbol)
+                    df = await self.yahoo_service.get_historical_prices(symbol, period)
 
             if df is None or df.empty:
                 logger.warning("No historical price bars, falling back to info-derived analysis", symbol=symbol)

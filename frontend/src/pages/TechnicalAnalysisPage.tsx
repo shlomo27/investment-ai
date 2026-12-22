@@ -6,6 +6,7 @@ import {
 } from "recharts";
 import { useAppSelector } from "../store";
 import { useLocale, useT } from "../i18n/t";
+import { timingLabel } from "../i18n/labels";
 import { recommendationsApi } from "../api/client";
 import {
   Recommendation, RecommendationType, TechnicalAnalysis,
@@ -184,6 +185,7 @@ const ModuleCard: React.FC<{ mod: AnalysisModule }> = ({ mod }) => {
 // ─── Price levels ────────────────────────────────────────────────────────────
 
 const PriceLevels: React.FC<{ ta: TechnicalAnalysis }> = ({ ta }) => {
+  const t = useT();
   const current = ta.current_price;
   if (!current) return null;
   const supports = (ta.support_levels ?? []).slice(0, 3);
@@ -204,7 +206,7 @@ const PriceLevels: React.FC<{ ta: TechnicalAnalysis }> = ({ ta }) => {
       <div className="flex items-center gap-3 text-xs py-0.5">
         <span className="text-white font-bold w-20">${current.toFixed(2)}</span>
         <div className="flex-1 h-0.5 bg-white/20 rounded-full" />
-        <span className="text-gray-500 w-16 text-right">CURRENT</span>
+        <span className="text-gray-500 w-16 text-right">{t("CURRENT", "נוכחי")}</span>
       </div>
       {supports.map(s => (
         <div key={s} className="flex items-center gap-3 text-xs">
@@ -451,14 +453,14 @@ const TechnicalAnalysisPage: React.FC = () => {
             TECHNICAL ANALYSIS · {rec.symbol} · {rec.asset_name ?? ""}
           </span>
           <span className={`text-xs px-2 py-0.5 rounded border font-bold ${ss.border} ${ss.text}`}>
-            {signal.replace("_", " ")}
+            {timingLabel(t, signal)}
           </span>
         </div>
         <div className="px-5 py-4 flex flex-wrap items-center gap-6">
           <div className="flex items-center gap-4">
             <div className={`w-1.5 h-12 rounded-full ${ss.bar}`} />
             <div>
-              <p className={`text-4xl font-black tracking-widest ${ss.text}`}>{signal.replace("_", " ")}</p>
+              <p className={`text-4xl font-black tracking-widest ${ss.text}`}>{timingLabel(t, signal)}</p>
               <p className="text-xs text-gray-500 mt-0.5 tracking-wider">
                 {ta?.signal_strength ?? "—"} · {ta?.data_source === "info_derived" ? "STATIC ANALYSIS" : ta?.data_bars ? `${ta.data_bars} BARS` : "PENDING"}
               </p>
@@ -467,7 +469,7 @@ const TechnicalAnalysisPage: React.FC = () => {
           <div className="flex gap-8 ml-auto">
             {rrRatio && (
               <div className="text-center">
-                <p className="text-xs text-gray-600 tracking-widest">RISK / REWARD</p>
+                <p className="text-xs text-gray-600 tracking-widest">{t("RISK / REWARD", "סיכוי מול סיכון")}</p>
                 {rrRatio === "TARGET" || rrRatio === "STOP" || rrRatio === "AT_STOP" ? (
                   <p className="text-sm font-bold text-orange-400 mt-1">
                     {rrRatio === "TARGET" ? "TARGET HIT" : rrRatio === "STOP" ? "PAST STOP" : "NEAR STOP"}
@@ -478,14 +480,14 @@ const TechnicalAnalysisPage: React.FC = () => {
               </div>
             )}
             <div className="text-center">
-              <p className="text-xs text-gray-600 tracking-widest">TECH SCORE</p>
+              <p className="text-xs text-gray-600 tracking-widest">{t("TECH SCORE", "ציון טכני")}</p>
               <p className={`text-2xl font-bold ${score >= 62 ? "text-green-400" : score <= 38 ? "text-red-400" : "text-yellow-400"}`}>
                 {score.toFixed(0)}<span className="text-gray-600 text-sm">/100</span>
               </p>
             </div>
             {analysedPrice > 0 && (
               <div className="text-center">
-                <p className="text-xs text-gray-600 tracking-widest">PRICE AT ANALYSIS</p>
+                <p className="text-xs text-gray-600 tracking-widest">{t("PRICE AT ANALYSIS", "מחיר בעת הניתוח")}</p>
                 <p className="text-2xl font-bold text-white">${analysedPrice.toFixed(2)}</p>
               </div>
             )}
@@ -545,7 +547,7 @@ const TechnicalAnalysisPage: React.FC = () => {
       {!running && ta?.error && (
         <div className="bg-red-950/20 border border-red-800/30 rounded-xl px-5 py-3 text-xs text-red-400 tracking-wider flex items-center justify-between">
           <span>⚠ PREVIOUS ANALYSIS FAILED: {ta.error} — click RE-RUN ANALYSIS to retry</span>
-          <button onClick={() => rec && runAnalysis(rec)} className="ml-4 text-red-300 hover:text-white underline">RE-RUN</button>
+          <button onClick={() => rec && runAnalysis(rec)} className="ml-4 text-red-300 hover:text-white underline">{t("RE-RUN", "הרץ שוב")}</button>
         </div>
       )}
 
@@ -584,7 +586,7 @@ const TechnicalAnalysisPage: React.FC = () => {
             </div>
           ) : ta && (
             <div className="bg-gray-900 rounded-2xl border border-gray-800 p-5">
-              <p className="text-xs text-gray-600 tracking-widest mb-3">REASONING</p>
+              <p className="text-xs text-gray-600 tracking-widest mb-3">{t("REASONING", "נימוק")}</p>
               <p className="text-xs text-gray-400 leading-relaxed">{ta.signal_reasoning || "No reasoning available"}</p>
             </div>
           )}
@@ -596,7 +598,7 @@ const TechnicalAnalysisPage: React.FC = () => {
           {/* Trade parameters */}
           <div className="bg-gray-900 rounded-2xl border border-gray-800 overflow-hidden">
             <div className="px-4 py-2.5 border-b border-gray-800">
-              <p className="text-xs text-gray-600 tracking-widest">TRADE PARAMETERS</p>
+              <p className="text-xs text-gray-600 tracking-widest">{t("TRADE PARAMETERS", "פרמטרי עסקה")}</p>
             </div>
             <div className="divide-y divide-gray-800/50">
               {[
@@ -640,7 +642,7 @@ const TechnicalAnalysisPage: React.FC = () => {
               <div className="grid grid-cols-2 gap-2 text-xs border-t border-white/10 pt-3">
                 {ta.ma_trend && (
                   <div>
-                    <p className="opacity-40 tracking-wider mb-0.5">MA ALIGNMENT</p>
+                    <p className="opacity-40 tracking-wider mb-0.5">{t("MA ALIGNMENT", "מצב הממוצעים הנעים")}</p>
                     <p className={`font-bold ${ta.ma_trend === "BULLISH" ? "text-green-400" : "text-red-400"}`}>{ta.ma_trend}</p>
                   </div>
                 )}
@@ -652,11 +654,11 @@ const TechnicalAnalysisPage: React.FC = () => {
                     </p>
                   </div>
                 )}
-                {ta.golden_cross && <div><p className="opacity-40 tracking-wider mb-0.5">CROSS</p><p className="font-bold text-green-400">GOLDEN ✓</p></div>}
-                {ta.death_cross  && <div><p className="opacity-40 tracking-wider mb-0.5">CROSS</p><p className="font-bold text-red-400">DEATH ✓</p></div>}
+                {ta.golden_cross && <div><p className="opacity-40 tracking-wider mb-0.5">{t("CROSS", "חצייה")}</p><p className="font-bold text-green-400">{t("GOLDEN ✓", "צלב זהב ✓")}</p></div>}
+                {ta.death_cross  && <div><p className="opacity-40 tracking-wider mb-0.5">{t("CROSS", "חצייה")}</p><p className="font-bold text-red-400">{t("DEATH ✓", "צלב מוות ✓")}</p></div>}
                 {ta.volume_ratio != null && (
                   <div>
-                    <p className="opacity-40 tracking-wider mb-0.5">VOLUME RATIO</p>
+                    <p className="opacity-40 tracking-wider mb-0.5">{t("VOLUME RATIO", "יחס מחזור")}</p>
                     <p className={`font-bold ${ta.volume_ratio > 1.2 ? "text-green-400" : ta.volume_ratio < 0.8 ? "text-red-400" : "opacity-70"}`}>
                       {ta.volume_ratio.toFixed(2)}× avg
                     </p>
@@ -708,7 +710,7 @@ const TechnicalAnalysisPage: React.FC = () => {
           {/* Candlestick patterns */}
           {candlesticks.length > 0 && (
             <div className="bg-gray-900 rounded-2xl border border-gray-800 p-4">
-              <p className="text-xs text-gray-600 tracking-widest mb-3">CANDLESTICK PATTERNS</p>
+              <p className="text-xs text-gray-600 tracking-widest mb-3">{t("CANDLESTICK PATTERNS", "תבניות נרות")}</p>
               <div className="flex flex-wrap gap-1.5">
                 {candlesticks.map(p => (
                   <span key={p} className={`text-xs px-2 py-1 rounded border font-bold tracking-wider ${
@@ -773,7 +775,7 @@ const TechnicalAnalysisPage: React.FC = () => {
           {/* Price levels */}
           {ta && (ta.support_levels?.length > 0 || ta.resistance_levels?.length > 0) && (
             <div className="bg-gray-900 rounded-2xl border border-gray-800 p-4">
-              <p className="text-xs text-gray-600 tracking-widest mb-3">KEY LEVELS</p>
+              <p className="text-xs text-gray-600 tracking-widest mb-3">{t("KEY LEVELS", "רמות מפתח")}</p>
               <PriceLevels ta={ta} />
             </div>
           )}
@@ -781,7 +783,7 @@ const TechnicalAnalysisPage: React.FC = () => {
           {/* Fibonacci */}
           {fib && (
             <div className="bg-gray-900 rounded-2xl border border-gray-800 p-4">
-              <p className="text-xs text-gray-600 tracking-widest mb-3">FIBONACCI RETRACEMENT</p>
+              <p className="text-xs text-gray-600 tracking-widest mb-3">{t("FIBONACCI RETRACEMENT", "תיקון פיבונאצ'י")}</p>
               <FibPanel fib={fib} current={ta?.current_price ?? entry} />
             </div>
           )}

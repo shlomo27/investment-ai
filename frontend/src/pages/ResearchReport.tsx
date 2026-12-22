@@ -12,6 +12,7 @@ import Collapsible from "../components/Research/Section";
 import BottomLine from "../components/Research/BottomLine";
 import KeyNumbers, { extractRatios } from "../components/Research/KeyNumbers";
 import type { Row as NumberRow } from "../components/Research/KeyNumbers";
+import { recTypeLabel, timingLabel } from "../i18n/labels";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -103,21 +104,25 @@ const ResultBanner: React.FC<{ label: string; value: string; upside?: number }> 
 );
 
 // Data-unavailable banner shown inside modals when calculation failed
-const NoDataBanner: React.FC<{ reason?: string }> = ({ reason }) => (
+const NoDataBanner: React.FC<{ reason?: string }> = ({ reason }) => {
+  const t = useT();
+  return (
   <div className="bg-gray-800/80 rounded-xl p-4 border border-gray-700 flex items-start gap-3">
     <span className="text-yellow-400 text-lg shrink-0">⚠</span>
     <div>
-      <p className="text-xs font-bold text-yellow-400 uppercase tracking-wide mb-1">Calculation Not Available</p>
+      <p className="text-xs font-bold text-yellow-400 uppercase tracking-wide mb-1">{t("Calculation Not Available", "החישוב לא זמין")}</p>
       <p className="text-xs text-gray-400 leading-relaxed">{reason ?? "Insufficient financial data to run this model."}</p>
       <p className="text-[10px] text-gray-600 mt-1">
         Click "Generate Models" on the research page to retry with fresh market data.
       </p>
     </div>
   </div>
-);
+  );
+};
 
 // DCF Modal
 const DCFModal: React.FC<{ dcf: NonNullable<QuantitativeModels["dcf"]>; onClose: () => void }> = ({ dcf, onClose }) => {
+  const t = useT();
   const hasData = dcf.intrinsic_value != null;
   return (
     <ModalShell title="Discounted Cash Flow (DCF)" subtitle="Intrinsic Valuation" accentCls="text-blue-400" onClose={onClose}>
@@ -136,7 +141,7 @@ const DCFModal: React.FC<{ dcf: NonNullable<QuantitativeModels["dcf"]>; onClose:
         <Row label="FCF Growth Rate (Years 1–5)" value={hasData ? `${dcf.fcf_growth_pct}% / yr` : "derived from revenue growth"} />
         <Row label="WACC (Discount Rate)" value={hasData ? `${dcf.wacc_pct}%` : "= Risk-free 4.5% + Beta × 5.5%"} />
         <Row label="Terminal Growth Rate" value={hasData ? `${dcf.terminal_growth_pct}%` : "2.5% (default)"} />
-        <p className="text-[10px] text-gray-600 mt-1">FCF growth capped at 30%. Requires positive TTM free cash flow.</p>
+        <p className="text-[10px] text-gray-600 mt-1">{t("FCF growth capped at 30%. Requires positive TTM free cash flow.", "צמיחת תזרים המזומנים החופשי מוגבלת ל־30%. דורש תזרים מזומנים חופשי חיובי ב־12 החודשים האחרונים.")}</p>
       </Section>
 
       {!hasData && <NoDataBanner reason={dcf.skipped ?? dcf.error} />}
@@ -147,7 +152,7 @@ const DCFModal: React.FC<{ dcf: NonNullable<QuantitativeModels["dcf"]>; onClose:
             <table className="w-full text-xs font-mono">
               <thead>
                 <tr className="text-gray-500 border-b border-gray-800">
-                  <th className="text-left py-1.5 pr-4">Year</th>
+                  <th className="text-left py-1.5 pr-4">{t("Year", "שנה")}</th>
                   <th className="text-right py-1.5 pr-4">FCF ($M)</th>
                   <th className="text-right py-1.5 pr-4">PV Factor</th>
                   <th className="text-right py-1.5">PV ($M)</th>
@@ -193,6 +198,7 @@ const DCFModal: React.FC<{ dcf: NonNullable<QuantitativeModels["dcf"]>; onClose:
 
 // DDM Modal
 const DDMModal: React.FC<{ ddm: NonNullable<QuantitativeModels["ddm"]>; onClose: () => void }> = ({ ddm, onClose }) => {
+  const t = useT();
   const hasData = ddm.intrinsic_value != null;
   const d1 = ddm.dividend_per_share != null ? ddm.dividend_per_share * (1 + (ddm.growth_rate_pct ?? 0) / 100) : undefined;
   return (
@@ -225,7 +231,7 @@ const DDMModal: React.FC<{ ddm: NonNullable<QuantitativeModels["ddm"]>; onClose:
           </Section>
           <ResultBanner label="DDM Intrinsic Value" value={fmtUsd(ddm.intrinsic_value)} upside={ddm.upside_pct} />
           <p className="text-[10px] text-gray-600 text-center">
-            Sensitive to growth rate and cost of equity assumptions. Only valid for dividend-paying stocks.
+            {t("Sensitive to growth rate and cost of equity assumptions. Only valid for dividend-paying stocks.", "רגיש להנחות לגבי קצב הצמיחה ועלות ההון. תקף רק למניות שמחלקות דיבידנד.")}
           </p>
         </>
       )}
@@ -324,6 +330,7 @@ const MonteCarloModal: React.FC<{ mc: NonNullable<QuantitativeModels["monte_carl
 
 // Comps Modal
 const CompsModal: React.FC<{ comps: NonNullable<QuantitativeModels["comps"]>; onClose: () => void }> = ({ comps, onClose }) => {
+  const t = useT();
   const cmp = comps.comparisons ?? {};
   const hasData = Object.keys(cmp).length > 0;
   const multiples: Array<{ key: "pe" | "pb" | "ps"; label: string; desc: string }> = [
@@ -351,7 +358,7 @@ const CompsModal: React.FC<{ comps: NonNullable<QuantitativeModels["comps"]>; on
               </div>
             ))}
           </div>
-          <p className="text-[10px] text-gray-600 mt-1">Source: static sector median multiples (updated periodically)</p>
+          <p className="text-[10px] text-gray-600 mt-1">{t("Source: static sector median multiples (updated periodically)", "מקור: מכפילים חציוניים קבועים לפי ענף (מתעדכנים מעת לעת)")}</p>
         </Section>
       )}
 
@@ -381,6 +388,7 @@ const CompsModal: React.FC<{ comps: NonNullable<QuantitativeModels["comps"]>; on
 
 // Sensitivity Modal
 const SensitivityModal: React.FC<{ sens: NonNullable<QuantitativeModels["sensitivity"]>; onClose: () => void }> = ({ sens, onClose }) => {
+  const t = useT();
   const hasData = sens.table != null;
   return (
   <ModalShell title="Sensitivity Analysis" subtitle="P/E × EPS Growth Scenario Grid" accentCls="text-rose-400" onClose={onClose}>
@@ -397,7 +405,7 @@ const SensitivityModal: React.FC<{ sens: NonNullable<QuantitativeModels["sensiti
       <Row label="Current EPS (TTM)" value={hasData ? `$${sens.current_eps}` : "derived from Price ÷ P/E ratio"} />
       <Row label="Current P/E Multiple" value={hasData ? `${sens.current_pe}x` : "must be available"} />
       <Row label="Current Share Price" value={hasData ? fmtUsd(sens.current_price) : "—"} />
-      <p className="text-[10px] text-gray-600 mt-1">Requires a positive P/E ratio to derive EPS.</p>
+      <p className="text-[10px] text-gray-600 mt-1">{t("Requires a positive P/E ratio to derive EPS.", "דורש מכפיל רווח חיובי כדי לגזור רווח למניה.")}</p>
     </Section>
 
     {!hasData && <NoDataBanner reason={sens.skipped ?? sens.error ?? "P/E ratio not available — cannot derive EPS for the grid."} />}
@@ -467,6 +475,7 @@ const QuantModels: React.FC<{
   onRerun?: () => void;
   rerunLoading?: boolean;
 }> = ({ qm, price, onRerun, rerunLoading }) => {
+  const t = useT();
   const [open, setOpen] = useState<ModelKey | null>(null);
 
   const dcf  = qm.dcf;
@@ -566,7 +575,7 @@ const QuantModels: React.FC<{
       <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="font-bold text-sm uppercase tracking-wide text-gray-300">
-            Quantitative Valuation Models
+            {t("Quantitative Valuation Models", "מודלי שווי כמותיים")}
           </h2>
           {onRerun && (
             <button
@@ -811,7 +820,7 @@ const ResearchReport: React.FC = () => {
             <div className="flex items-center gap-3 flex-wrap mb-2">
               <h1 className="text-3xl font-bold font-mono">{rec.symbol}</h1>
               <span className={`px-3 py-1 rounded-lg text-sm font-bold border ${recColor(rec.recommendation_type)}`}>
-                {rec.recommendation_type.replace("_", " ")}
+                {recTypeLabel(t, rec.recommendation_type)}
               </span>
               <span className={`px-2 py-0.5 rounded text-xs font-medium ${directionBadge(bias)}`}>
                 {bias}
@@ -1311,7 +1320,7 @@ const ResearchReport: React.FC = () => {
         className="block bg-gray-900 rounded-2xl border border-gray-800 hover:border-blue-700/50 transition-colors overflow-hidden group"
       >
         <div className="flex items-center justify-between px-5 py-3 border-b border-gray-800 bg-gray-900/80">
-          <span className="text-xs text-gray-500 tracking-widest font-mono">TECHNICAL ANALYSIS</span>
+          <span className="text-xs text-gray-500 tracking-widest font-mono">{t("TECHNICAL ANALYSIS", "ניתוח טכני")}</span>
           <span className="text-xs text-blue-500 group-hover:text-blue-400 font-mono tracking-wider">
             {t("OPEN TERMINAL →", "פתח טרמינל ←")}
           </span>
@@ -1320,9 +1329,20 @@ const ResearchReport: React.FC = () => {
           <div dir="ltr" className="px-5 py-4 flex items-center gap-6 font-mono">
             <div>
               <p className={`text-xl font-black tracking-widest ${SIG_TEXT[rec.technical_analysis.timing_signal] ?? "text-yellow-300"}`}>
-                {rec.technical_analysis.timing_signal?.replace("_", " ")}
+                {timingLabel(t, rec.technical_analysis.timing_signal)}
               </p>
               <p className="text-xs text-gray-600 mt-0.5">{rec.technical_analysis.signal_strength}</p>
+              {/* When this reading was taken. The technical page re-runs the
+                  analysis when it is opened, so without the time the two
+                  screens looked like they disagreed about the same moment. */}
+              {rec.technical_analysis.analysis_timestamp && (
+                <p className="text-[10px] text-gray-500 mt-0.5">
+                  {t("as of {time}", "נכון ל־{time}", {
+                    time: new Date(rec.technical_analysis.analysis_timestamp).toLocaleString(undefined, {
+                      day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }),
+                  })}
+                </p>
+              )}
             </div>
             <div className="flex-1 bg-gray-800 rounded-full h-1.5">
               <div
