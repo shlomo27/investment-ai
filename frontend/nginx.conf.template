@@ -38,6 +38,9 @@ server {
 
     location / {
         try_files $uri $uri/ /index.html;
+        # The app shell must always be revalidated, or a browser keeps an
+        # index.html that points at a previous build's files.
+        add_header Cache-Control "no-cache";
     }
 
     location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff|woff2)$ {

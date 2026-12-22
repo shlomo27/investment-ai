@@ -25,7 +25,17 @@ export const googleAvailable = (): boolean =>
 let initialized: Promise<void> | null = null;
 
 async function plugin() {
-  const { SocialLogin } = await import("@capgo/capacitor-social-login");
+  let mod;
+  try {
+    mod = await import("@capgo/capacitor-social-login");
+  } catch (err: any) {
+    // The page predates the current deploy (see main.tsx): reload into it.
+    if (/dynamically imported module|Importing a module script failed/i.test(err?.message ?? "")) {
+      (window as any).__reloadForNewBuild?.();
+    }
+    throw err;
+  }
+  const { SocialLogin } = mod;
   if (!initialized) {
     initialized = SocialLogin.initialize({
       ...(googleAvailable()
