@@ -813,6 +813,14 @@ const ResearchReport: React.FC = () => {
         ← {t("Back to Recommendations", "חזור להמלצות")}
       </Link>
 
+      {rec.archived && (
+        <div className="bg-gray-900 border border-gray-700 rounded-xl px-4 py-3 text-sm text-gray-300 leading-relaxed">
+          📁 {t("Archived research from {d}. The recommendation, target and stop below are from that day and are not current.",
+                "מחקר מהארכיון, מ־{d}. ההמלצה, היעד והסטופ שכאן נכונים לאותו יום ואינם עדכניים.",
+                { d: new Date(rec.approved_at || rec.created_at).toLocaleDateString(undefined, { day: "numeric", month: "numeric", year: "2-digit" }) })}
+        </div>
+      )}
+
       {/* Hero Header */}
       <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800">
         <div className="flex flex-wrap items-start justify-between gap-4">

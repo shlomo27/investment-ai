@@ -45,7 +45,7 @@ const Sidebar: React.FC = () => {
       <span className="text-lg">{item.icon}</span>
       <span className="hidden md:block">{t(item.label_en, item.label_he)}</span>
       {item.to === "/recommendations" && unreadCount > 0 && (
-        <span className="ml-auto bg-red-500 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center hidden md:flex">
+        <span dir="ltr" className="ms-auto bg-red-500 text-white text-xs rounded-full min-w-[1.25rem] h-5 px-1 flex items-center justify-center hidden md:flex">
           {unreadCount > 99 ? "99+" : unreadCount}
         </span>
       )}

@@ -410,7 +410,7 @@ const Recommendations: React.FC = () => {
         >
           {t("Inbox", "תיבת דואר")}
           {unreadCount > 0 && (
-            <span className="ml-2 bg-red-500 text-xs rounded-full px-1.5 py-0.5">{unreadCount}</span>
+            <span className="ms-2 bg-red-500 text-white text-xs rounded-full px-1.5 py-0.5">{unreadCount}</span>
           )}
         </button>
         <button

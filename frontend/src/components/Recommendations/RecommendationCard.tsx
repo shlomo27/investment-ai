@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import FollowButton from "./FollowButton";
 import { useMarketRegime } from "../Market/useMarketRegime";
 import { Recommendation, RecommendationType, OrderType, TechnicalAnalysis } from "../../types";
+import { timingLabel } from "../../i18n/labels";
 
 interface Props {
   recommendation: Recommendation;
@@ -159,6 +160,23 @@ const RecommendationCard: React.FC<Props> = ({
                   : t("Target reached — consider taking profit", "היעד הושג — שקול לממש רווח")}
               </span>
             )}
+            {archived && (() => {
+              // The one current thing on an archive card. Dated, because the
+              // heading above these cards calls it current.
+              const ta = tech || rec.technical_analysis;
+              const sig = (ta?.timing_signal || "").toUpperCase();
+              if (!ta || !sig) return null;
+              const icon = sig.includes("BUY") ? "🟢" : sig.includes("SELL") ? "🔴" : "🟡";
+              const when = ta.analysis_timestamp
+                ? new Date(ta.analysis_timestamp).toLocaleDateString(undefined, { day: "numeric", month: "numeric" })
+                : "";
+              return (
+                <span className="inline-block mt-1 mr-1 text-xs px-2 py-0.5 rounded-full bg-gray-800/80 text-gray-200 border border-gray-700">
+                  {icon} {t("Technical signal: {signal}", "סיגנל טכני: {signal}", { signal: timingLabel(t, sig) })}
+                  {when && <> · <bdi>{when}</bdi></>}
+                </span>
+              );
+            })()}
             {(() => {
               // Entry readiness: combine the BUY thesis with the live technical
               // signal into one timing cue. Only for BUY recommendations, and
@@ -598,8 +616,9 @@ const RecommendationCard: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Senior Notes Preview */}
-        {rec.senior_notes && !expanded && (
+        {/* Senior Notes Preview. Not on an archive card: the notes state the
+            decision and the allocation the card says are hidden. */}
+        {rec.senior_notes && !expanded && !archived && (
           <p className="mt-3 text-sm text-gray-300 line-clamp-2">
             {plainNotes(rec.senior_notes)}
           </p>
@@ -672,7 +691,7 @@ const RecommendationCard: React.FC<Props> = ({
           )}
 
           {/* Senior Notes */}
-          {rec.senior_notes && (
+          {rec.senior_notes && !archived && (
             <div>
               <h4 className="text-sm font-bold mb-2 text-yellow-400">
                 {t("Senior Committee", "ועדת בכירים")}
@@ -697,7 +716,7 @@ const RecommendationCard: React.FC<Props> = ({
                   <div className="grid grid-cols-3 gap-3">
                     {[
                       { label: "RSI", value: ta.rsi_14?.toFixed(1) },
-                      { label: t("Signal", "סיגנל"), value: ta.timing_signal },
+                      { label: t("Signal", "סיגנל"), value: timingLabel(t, ta.timing_signal) },
                       { label: t("Score", "ציון"), value: `${ta.technical_score}/100` },
                     ].map((item) => (
                       <div key={item.label} className="bg-gray-800 rounded-lg p-2 text-center">
