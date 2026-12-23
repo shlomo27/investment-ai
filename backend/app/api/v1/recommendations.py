@@ -735,9 +735,17 @@ async def hidden_by_preferences(
     _short_types = (RecommendationType.SELL, RecommendationType.STRONG_SELL)
     _volatile_levels = (RiskLevel.HIGH, RiskLevel.VERY_HIGH)
 
+    # Archived ones are not "live": telling a reader that live
+    # recommendations are hidden, when all of them are archived, sends them to
+    # Settings for nothing.
+    from app.db.models.recommendation import archive_cutoff
+
+    current = sqlfunc.coalesce(
+        Recommendation.approved_at, Recommendation.created_at) >= archive_cutoff()
+
     async def _count(condition):
         q = select(sqlfunc.count(Recommendation.id)).where(
-            Recommendation.status.in_(live), condition
+            Recommendation.status.in_(live), current, condition
         )
         return (await db.execute(q)).scalar() or 0
 

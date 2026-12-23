@@ -252,7 +252,9 @@ const Settings: React.FC = () => {
               className="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500"
             />
           </div>
-          <div>
+          {/* Only used for SMS. Kept for an account that already has a number,
+              so it can still be changed. */}
+          {(SMS_ENABLED || user?.phone) && <div>
             <label className="text-xs text-gray-500 block mb-1">{t("Phone", "טלפון")}</label>
             <input
               value={phone}
@@ -260,7 +262,7 @@ const Settings: React.FC = () => {
               placeholder="+972..."
               className="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500 placeholder-gray-600"
             />
-          </div>
+          </div>}
           <div>
             <label className="text-xs text-gray-500 block mb-1">{t("Email", "אימייל")}</label>
             <p className="text-sm text-gray-400 px-4 py-2.5 bg-gray-800/50 rounded-xl border border-gray-700/50">{user?.email}</p>
@@ -352,13 +354,13 @@ const Settings: React.FC = () => {
         {/* Alert frequency */}
         <div className="pt-2 border-t border-gray-800">
           <label className="text-xs text-gray-500 block mb-2">
-            {t("External alert frequency (Push/SMS/Email)", "תדירות התרעות חיצוניות (Push/SMS/אימייל)")}
+            {t("How often to alert you (phone and email)", "תדירות ההתראות (לטלפון ולאימייל)")}
           </label>
           <div className="flex gap-2">
             {([
-              { key: "REALTIME" as const,      he: "בזמן אמת",       en: "Real-time" },
-              { key: "EVERY_4_HOURS" as const, he: "כל 4 שעות",      en: "Every 4h" },
-              { key: "DAILY" as const,         he: "פעם ביום",        en: "Daily" },
+              { key: "REALTIME" as const,      label: t("Real-time", "בזמן אמת") },
+              { key: "EVERY_4_HOURS" as const, label: t("Every 4h", "כל 4 שעות") },
+              { key: "DAILY" as const,         label: t("Daily", "פעם ביום") },
             ]).map((f) => (
               <button
                 key={f.key}
@@ -367,7 +369,7 @@ const Settings: React.FC = () => {
                   alertFreq === f.key ? "bg-blue-600/20 border-blue-500 text-blue-300" : "bg-gray-800 border-gray-700 text-gray-400 hover:text-white"
                 }`}
               >
-                {isHe ? f.he : f.en}
+                {f.label}
               </button>
             ))}
           </div>
@@ -465,13 +467,13 @@ const Settings: React.FC = () => {
           {t("Choose which signal types appear in your recommendations feed", "בחר אילו סוגי סיגנלים יוצגו לך ברשימת ההמלצות")}
         </p>
         {[
-          { icon: "📉", he: "הצג סיגנלים לשורט (מכירה בחסר)", en: "Show short-side signals", val: allowsShort, set: setAllowsShort },
-          { icon: "⚡", he: "הצג מניות בתנודתיות גבוהה",       en: "Show high-volatility stocks", val: allowsVolatile, set: setAllowsVolatile },
+          { icon: "📉", label: t("Show short-side signals", "הצג סיגנלים לשורט (מכירה בחסר)"), val: allowsShort, set: setAllowsShort },
+          { icon: "⚡", label: t("Show high-volatility stocks", "הצג מניות בתנודתיות גבוהה"), val: allowsVolatile, set: setAllowsVolatile },
         ].map((item) => (
-          <div key={item.he} className="flex items-center justify-between">
+          <div key={item.icon} className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <span>{item.icon}</span>
-              <span className="text-sm text-gray-300">{isHe ? item.he : item.en}</span>
+              <span className="text-sm text-gray-300">{item.label}</span>
             </div>
             <button
               onClick={() => item.set(!item.val)}

@@ -324,9 +324,11 @@ const Recommendations: React.FC = () => {
   // the search box below is how you get to a specific one.
   const sorted = [...recommendations].sort((a, b) => b.confidence_score - a.confidence_score);
 
-  const topBuys = sorted.filter((r) => isLong(r.recommendation_type));
-  const topSells = sorted.filter((r) => isShort(r.recommendation_type));
-  const topPicks = [...topBuys, ...topSells].sort((a, b) => b.confidence_score - a.confidence_score);
+  // Current calls only: listing an archive card under LONG would say what
+  // the card itself hides, beside a technical signal that may say sell.
+  const topBuys = sorted.filter((r) => isLong(r.recommendation_type) && !r.archived);
+  const topSells = sorted.filter((r) => isShort(r.recommendation_type) && !r.archived);
+  const topPicks = sorted.filter((r) => isLong(r.recommendation_type) || isShort(r.recommendation_type));
 
   const entryNow = topBuys.filter((r) => entryRankOf(r) === 2);
   // Every stock whose technical signal says buy, whatever its fundamental
@@ -364,7 +366,12 @@ const Recommendations: React.FC = () => {
   // Archived cards (no target or stop shown) go after the current ones,
   // whatever the sort.
   const filteredRecs = [..._filtered].sort(
-    (a, b) => Number(!!a.archived) - Number(!!b.archived) || SORTERS[sortBy](a, b));
+    (a, b) => Number(!!a.archived) - Number(!!b.archived)
+      // Sorting the archive by upside, risk/reward or confidence would rank it
+      // by the very numbers its cards hide.
+      || (a.archived && ["rr", "upside", "confidence"].includes(sortBy)
+        ? SORTERS.symbol(a, b)
+        : SORTERS[sortBy](a, b)));
 
   // The server's count, not this page's: only the first page of the inbox is
   // loaded, so counting it capped the badge at the page size ("50").
@@ -987,7 +994,11 @@ const Recommendations: React.FC = () => {
               ) : (
                 <>
                   <p>{t("No signals for this filter", "אין סיגנלים בפילטר זה")}</p>
-                  <p className="text-sm mt-1">{t("Agents are scanning markets", "הסוכנים סורקים את השוק")}</p>
+                  <p className="text-sm mt-1">
+                    {analysesPaused || recommendations.some((r) => r.archived)
+                      ? t("Older analyses are in the archive, under All.", "ניתוחים ישנים נמצאים בארכיון, תחת \"הכל\".")
+                      : t("New analyses appear here when they are ready.", "ניתוחים חדשים יופיעו כאן כשיהיו מוכנים.")}
+                  </p>
                 </>
               )}
             </div>
@@ -1023,6 +1034,9 @@ const Recommendations: React.FC = () => {
               ))}
             </div>
           )}
+          <p className="text-[11px] text-gray-500 text-center leading-relaxed">
+            {t("This service provides information and analysis only. It is not personal investment advice or a recommendation to trade.", "המערכת מספקת מידע וניתוח בלבד ואינה מהווה ייעוץ השקעות אישי. אין באמור המלצה לביצוע פעולה בניירות ערך.")}
+          </p>
         </div>
       )}
 

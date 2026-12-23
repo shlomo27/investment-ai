@@ -395,7 +395,9 @@ const RecommendationCard: React.FC<Props> = ({
             })()}
           </div>
 
-          <div className="text-right space-y-1">
+          {/* Confidence, track record and allocation all describe the old
+              recommendation, so an archive card shows none of them. */}
+          {!archived && <div className="text-right space-y-1">
             <div className="text-2xl font-bold mb-1">
               {rec.confidence_score.toFixed(0)}%
             </div>
@@ -444,7 +446,7 @@ const RecommendationCard: React.FC<Props> = ({
                 </span>
               );
             })()}
-          </div>
+          </div>}
         </div>
 
         {/* Key Metrics */}
@@ -465,7 +467,7 @@ const RecommendationCard: React.FC<Props> = ({
                     <p className="text-xs text-gray-400" title={t("The price the analysis was written against, not a live quote", "המחיר שעליו נכתב הניתוח, לא מחיר השוק כרגע")}>
                       {t("Price at recommendation", "מחיר בעת ההמלצה")}
                     </p>
-                    <p className="font-bold">{fmt(entry)}</p>
+                    <p className="font-bold">{archived ? "—" : fmt(entry)}</p>
                   </>
                 );
               }
@@ -476,7 +478,7 @@ const RecommendationCard: React.FC<Props> = ({
                     {t("Current price", "מחיר נוכחי")}
                   </p>
                   <p className="font-bold">{fmt(live)}</p>
-                  {entry != null && (
+                  {entry != null && !archived && (
                     <p className="text-[10px] text-gray-500 num" dir="ltr">
                       {t("entry {price}", "בהמלצה {price}", { price: fmt(entry) })}
                       {drift !== null && ` (${drift >= 0 ? "+" : ""}${drift.toFixed(1)}%)`}

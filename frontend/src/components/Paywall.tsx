@@ -14,8 +14,9 @@
  *     it also matters in practice: it is how someone on a new phone gets back
  *     what they already paid for.
  *
- * On web this renders nothing at all. The app must not show a purchase route
- * outside IAP, and it must not point at one either.
+ * On web nothing can be bought, so it is a short notice instead: which limit
+ * was reached, and that upgrading is done in the app. It used to render
+ * nothing, and adding a third stock on the site simply did not respond.
  */
 import React, { useEffect, useState } from "react";
 import { isNative, pageUrl } from "../platform";
@@ -124,11 +125,27 @@ const Paywall: React.FC<Props> = ({ isHe, reason, onClose, onUpgraded }) => {
       );
   };
 
-  if (!isNative()) return null;
-
   const benefits = BENEFITS.map(([en, he]) => t(en, he));
   const pair = reason ? REASONS[reason] : null;
   const reasonText = pair ? t(pair[0], pair[1]) : null;
+
+  if (!isNative()) {
+    return (
+      <div dir={isHe ? "rtl" : "ltr"} role="dialog" aria-modal="true"
+           className="fixed inset-0 z-[60] bg-black/70 flex items-center justify-center px-4" onClick={onClose}>
+        <div className="w-full max-w-sm bg-gray-900 border border-gray-700 rounded-2xl p-6 text-center space-y-3"
+             onClick={(e) => e.stopPropagation()}>
+          {reasonText && <p className="text-white font-medium">{reasonText}</p>}
+          <p className="text-sm text-gray-400">
+            {t("Upgrading is available in the iOS and Android app.", "שדרוג זמין באפליקציה לאייפון ולאנדרואיד.")}
+          </p>
+          <button onClick={onClose} className="w-full bg-blue-600 hover:bg-blue-700 text-white rounded-lg py-2.5 text-sm font-medium">
+            {t("Close", "סגור")}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

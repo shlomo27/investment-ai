@@ -7,6 +7,8 @@ import PriceChart from "../components/Charts/PriceChart";
 import Paywall from "../components/Paywall";
 import { fetchCurrentUser } from "../store/slices/authSlice";
 import { useAppDispatch } from "../store";
+import { setFollowed } from "../services/followed";
+import { stateLabel } from "../i18n/labels";
 
 const Watchlist: React.FC = () => {
   const t = useT();
@@ -98,6 +100,7 @@ const Watchlist: React.FC = () => {
       setSearchQuery("");
       setSearchResults([]);
       fetchWatchlist();
+      setFollowed(symbol, true);
       showFlash(t("✓ {symbol} added — you'll get alerts on it", "✓ {symbol} נוספה למעקב — נעדכן אותך בהתראות", { symbol }));
     } catch (e: any) {
       // 402 is the tier limit, not a fault. The detail is an object, so the
@@ -117,6 +120,7 @@ const Watchlist: React.FC = () => {
       await watchlistApi.removeFromWatchlist(id);
       const sym = items.find((i) => i.id === id)?.symbol || "";
       setItems(items.filter((i) => i.id !== id));
+      if (sym) setFollowed(sym, false);
       showFlash(t("{symbol} removed from your watchlist", "{symbol} הוסרה מהמעקב", { symbol: sym }));
     } catch (e: any) {
       const detail = e.response?.data?.detail;
@@ -404,8 +408,8 @@ const Watchlist: React.FC = () => {
                       ].map((ind) => (
                         <div key={ind.label} className="bg-gray-900 rounded-xl p-3">
                           <p className="text-xs text-gray-500 mb-1">{ind.label}</p>
-                          <p className="font-bold">{ind.value}</p>
-                          {ind.signal && <p className="text-xs text-gray-400">{ind.signal}</p>}
+                          <p className="font-bold"><bdi dir="ltr">{ind.value}</bdi></p>
+                          {ind.signal && <p className="text-xs text-gray-400">{stateLabel(t, ind.signal)}</p>}
                         </div>
                       ))}
                     </div>
@@ -415,8 +419,15 @@ const Watchlist: React.FC = () => {
                         <span className="text-gray-400">{t("Technical Score", "ציון טכני")}</span>
                         <span className="font-bold">{tech.technical_score}/100</span>
                       </div>
+                      {tech.analysis_timestamp && (
+                        <p className="text-[11px] text-gray-500">
+                          {t("as of {time}", "נכון ל־{time}", {
+                            time: new Date(tech.analysis_timestamp).toLocaleString(undefined, {
+                              day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }) })}
+                        </p>
+                      )}
                       {tech.signal_reasoning && (
-                        <p className="text-xs text-gray-400 mt-2">{tech.signal_reasoning}</p>
+                        <p dir="auto" className="text-xs text-gray-400 mt-2">{tech.signal_reasoning}</p>
                       )}
                       {tech.support_levels?.length > 0 && (
                         <div className="text-xs text-gray-400">

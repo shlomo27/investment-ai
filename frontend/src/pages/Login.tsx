@@ -1,11 +1,11 @@
 import { pageUrl } from "../platform";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import StatusBarShield from "../components/Layout/StatusBarShield";
 import { useT, useDir } from "../i18n/t";
 import { LANGUAGES, detectLanguage, rememberLanguage, applyDocumentLanguage } from "../i18n/languages";
 import { useNavigate, Link } from "react-router-dom";
 import { useAppDispatch, useAppSelector } from "../store";
-import { loginUser, registerUser, setUser, socialLoginUser } from "../store/slices/authSlice";
+import { clearError, loginUser, registerUser, setUser, socialLoginUser } from "../store/slices/authSlice";
 import { appleAvailable, googleAvailable, signInWithApple, signInWithGoogle } from "../services/socialLogin";
 
 // Must match TERMS_VERSION in backend/app/api/v1/auth.py. Bump both together
@@ -21,7 +21,11 @@ const Login: React.FC = () => {
   const navigate = useNavigate();
   const { isLoading, error } = useAppSelector((state) => state.auth);
 
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [mode, setModeState] = useState<"login" | "register">("login");
+  // An error belongs to the attempt that caused it, not to an empty form
+  // opened later or to the other tab.
+  const setMode = (m: "login" | "register") => { dispatch(clearError()); setModeState(m); };
+  useEffect(() => { dispatch(clearError()); }, [dispatch]);
   // The device's language, not a hardcoded Hebrew. This is the first screen
   // anyone sees and there is no account yet to carry a preference, so the
   // device is the only thing that knows who is reading.
@@ -343,6 +347,7 @@ const Login: React.FC = () => {
               {/* Without a way back in, a forgotten password is an uninstall. */}
               <Link
                 to="/reset-password"
+                state={{ email: loginForm.email.trim() }}
                 className="block text-center text-gray-500 hover:text-gray-300 text-xs pt-1"
               >
                 {t("Forgot your password?", "שכחת סיסמה?")}

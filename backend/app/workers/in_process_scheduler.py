@@ -602,6 +602,17 @@ async def notify_entry_state_on_follow(user_id: int, symbol: str) -> bool:
         result = await run_technical_workflow(symbol=symbol, exchange=exchange)
         ta = (result or {}).get("technical_analysis") or {}
         signal = ta.get("timing_signal", "WAIT")
+        # Keep the reading this check is about to speak from, so the watchlist
+        # and the dashboard show the same signal the message names.
+        if ta.get("timing_signal"):
+            from app.db.models.watchlist import Watchlist
+            async with AsyncSessionLocal() as db:
+                row = (await db.execute(select(Watchlist).where(
+                    Watchlist.user_id == user_id, Watchlist.symbol == symbol
+                ))).scalar_one_or_none()
+                if row is not None:
+                    row.last_technical_analysis = ta
+                    await db.commit()
         if signal not in ACTIONABLE:
             return False
         # Past its target: not an entry, whatever the technical says.

@@ -137,6 +137,12 @@ const PerformanceComparisonChart: React.FC<Props> = ({ isHe = false }) => {
 
       {/* Chart */}
       <div className="p-5">
+        {/* This figure and the "excess return per trade" tile above can point
+            in opposite directions, and both are right. */}
+        <p className="text-[11px] text-gray-500 leading-relaxed mb-3">
+          {t("Here every month counts the same and the results are compounded month after month. The average per trade above counts every recommendation the same, so months with many recommendations weigh more. That is why the two can differ, even in direction.",
+             "כאן כל חודש נספר במשקל שווה, והתוצאות מצטברות מחודש לחודש. בממוצע לעסקה שלמעלה כל המלצה נספרת במשקל שווה, ולכן לחודשים עם הרבה המלצות יש יותר משקל. לכן שני המספרים יכולים להיות שונים, ואפילו בכיוון הפוך.")}
+        </p>
         <ResponsiveContainer width="100%" height={280}>
           <AreaChart data={points} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
             <defs>

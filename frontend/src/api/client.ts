@@ -641,6 +641,8 @@ export type MarketRegimeDetail = {
              spy_1w_pct: number | null; spy_1m_pct: number | null }[];
   exposure: {
     followed: number;
+    /** Followed stocks with a stop that is still current; absent on an older server. */
+    with_stop?: number;
     near_stop: { symbol: string; price: number; stop: number; gap_pct: number }[];
     volatile: { symbol: string; beta: number }[];
   };

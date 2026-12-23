@@ -122,14 +122,14 @@ const Onboarding: React.FC = () => {
 
             <div className="grid grid-cols-2 gap-3">
               {[
-                { icon: "🤖", he: "ניתוח כלכלי מלא", en: "Full fundamental analysis" },
-                { icon: "📋", he: "רשימת מאסטר רבעונית", en: "Quarterly master list" },
-                { icon: "⚡", he: "התרעות חדשות בזמן אמת", en: "Real-time news alerts" },
-                { icon: "📊", he: "ניתוח טכני מעמיק", en: "Deep technical analysis" },
+                { icon: "🤖", label: t("Full fundamental analysis", "ניתוח כלכלי מלא") },
+                { icon: "📋", label: t("Daily market status", "מצב השוק בכל יום") },
+                { icon: "⚡", label: t("Alerts on stocks you follow", "התראות על מניות במעקב") },
+                { icon: "📊", label: t("Deep technical analysis", "ניתוח טכני מעמיק") },
               ].map((f) => (
-                <div key={f.en} className="bg-gray-900 rounded-xl p-4 border border-gray-800">
+                <div key={f.icon} className="bg-gray-900 rounded-xl p-4 border border-gray-800">
                   <p className="text-2xl mb-1">{f.icon}</p>
-                  <p className="text-xs text-gray-300">{isHe ? f.he : f.en}</p>
+                  <p className="text-xs text-gray-300">{f.label}</p>
                 </div>
               ))}
             </div>
@@ -197,14 +197,14 @@ const Onboarding: React.FC = () => {
 
             <div className="space-y-2">
               {[
-                { key: "email" as const, icon: "📧", he: "התרעות אימייל", en: "Email notifications" },
-                ...(SMS_ENABLED ? [{ key: "sms"   as const, icon: "📱", he: "הודעות SMS",    en: "SMS messages" }] : []),
-                { key: "push"  as const, icon: "🔔", he: "Push (דפדפן)",  en: "Push (browser)" },
+                { key: "email" as const, icon: "📧", label: t("Email notifications", "התראות אימייל") },
+                ...(SMS_ENABLED ? [{ key: "sms"   as const, icon: "📱", label: t("SMS messages", "הודעות SMS") }] : []),
+                { key: "push"  as const, icon: "🔔", label: t("Push notifications", "התראות לטלפון") },
               ].map((item) => (
                 <div key={item.key} className="flex items-center justify-between bg-gray-900 border border-gray-800 rounded-xl px-4 py-3">
                   <div className="flex items-center gap-3">
                     <span>{item.icon}</span>
-                    <span className="text-sm text-gray-300">{isHe ? item.he : item.en}</span>
+                    <span className="text-sm text-gray-300">{item.label}</span>
                   </div>
                   <button
                     onClick={() => setNotifs((n) => ({ ...n, [item.key]: !n[item.key] }))}

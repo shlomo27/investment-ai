@@ -1958,7 +1958,10 @@ async def market_regime_detail(
     # The reader's own exposure.
     follows = (await db.execute(
         _sel(Watchlist.symbol).where(Watchlist.user_id == current_user.id))).scalars().all()
-    exposure = {"followed": len(follows), "near_stop": [], "volatile": []}
+    # with_stop: how many followed stocks have a stop that is still current.
+    # At zero, "none of your stocks is near its stop" is not reassurance —
+    # there was nothing to check.
+    exposure = {"followed": len(follows), "with_stop": 0, "near_stop": [], "volatile": []}
     if follows:
         assets = {a.symbol: a for a in (await db.execute(
             _sel(Asset).where(Asset.symbol.in_(follows)))).scalars().all()}
@@ -1968,6 +1971,15 @@ async def market_regime_detail(
                 Recommendation.status.in_([RecommendationStatus.APPROVED,
                                            RecommendationStatus.PRESENTED_TO_USER,
                                            RecommendationStatus.ACTIONED])))).all() if stop}
+        from app.db.models.recommendation import archive_cutoff
+        exposure["with_stop"] = len(set((await db.execute(
+            _sel(Recommendation.symbol).where(
+                Recommendation.symbol.in_(follows),
+                Recommendation.stop_loss.isnot(None),
+                Recommendation.created_at >= archive_cutoff(),
+                Recommendation.status.in_([RecommendationStatus.APPROVED,
+                                           RecommendationStatus.PRESENTED_TO_USER,
+                                           RecommendationStatus.ACTIONED])))).scalars().all()))
         for sym in follows:
             a = assets.get(sym)
             price, stop = (a.last_price if a else None), stops.get(sym)

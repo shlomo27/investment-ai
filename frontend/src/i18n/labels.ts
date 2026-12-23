@@ -26,3 +26,23 @@ export function recTypeLabel(t: TFunction, type?: string | null): string {
     default: return (type || "—").replace(/_/g, " ");
   }
 }
+
+/** Indicator states (RSI, MACD, averages), which reached the screen as codes. */
+export function stateLabel(t: TFunction, code?: string | null): string {
+  switch ((code || "").toUpperCase()) {
+    case "OVERBOUGHT": return t("Overbought", "קניית יתר");
+    case "OVERSOLD": return t("Oversold", "מכירת יתר");
+    case "APPROACHING_OVERBOUGHT": return t("Approaching overbought", "מתקרב לקניית יתר");
+    case "APPROACHING_OVERSOLD": return t("Approaching oversold", "מתקרב למכירת יתר");
+    case "BULLISH": return t("Positive", "חיובי");
+    case "BEARISH": return t("Negative", "שלילי");
+    case "NEUTRAL": return t("Neutral", "ניטרלי");
+    case "NONE": return t("No crossover", "אין חצייה");
+    case "NEAR_236": return t("Near the {pct} level", "קרוב לרמת {pct}", { pct: "23.6%" });
+    case "NEAR_382": return t("Near the {pct} level", "קרוב לרמת {pct}", { pct: "38.2%" });
+    case "NEAR_500": return t("Near the {pct} level", "קרוב לרמת {pct}", { pct: "50%" });
+    case "NEAR_618": return t("Near the {pct} level", "קרוב לרמת {pct}", { pct: "61.8%" });
+    case "NEAR_786": return t("Near the {pct} level", "קרוב לרמת {pct}", { pct: "78.6%" });
+    default: return (code || "—").replace(/_/g, " ");
+  }
+}

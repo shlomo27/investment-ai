@@ -6,7 +6,7 @@ import {
 } from "recharts";
 import { useAppSelector } from "../store";
 import { useLocale, useT } from "../i18n/t";
-import { timingLabel } from "../i18n/labels";
+import { stateLabel, timingLabel } from "../i18n/labels";
 import { recommendationsApi } from "../api/client";
 import {
   Recommendation, RecommendationType, TechnicalAnalysis,
@@ -158,6 +158,7 @@ const BreakdownChart: React.FC<{ items: AnalysisModule[] }> = ({ items }) => {
 // ─── Analysis module row ──────────────────────────────────────────────────────
 
 const ModuleCard: React.FC<{ mod: AnalysisModule }> = ({ mod }) => {
+  const t = useT();
   const s = MOD_SIGNAL[mod.signal] ?? MOD_SIGNAL.NEUTRAL;
   const icon = CAT_ICON[mod.category] ?? "·";
   return (
@@ -168,7 +169,7 @@ const ModuleCard: React.FC<{ mod: AnalysisModule }> = ({ mod }) => {
           <span className="text-gray-600 text-xs">{icon}</span>
           <span className="text-xs font-bold text-gray-300 tracking-wide">{mod.name.toUpperCase()}</span>
           <span className={`ml-auto text-xs px-1.5 py-0.5 rounded border font-bold flex-shrink-0 ${s.badge}`}>
-            {mod.signal}
+            {stateLabel(t, mod.signal)}
           </span>
         </div>
         <p className="text-xs text-gray-500 leading-relaxed">{mod.detail}</p>
@@ -406,7 +407,11 @@ const TechnicalAnalysisPage: React.FC = () => {
   // card: measure from the analysed price, say "near the stop" when it is
   // within 3%, and cap the figure where it stops meaning anything.
   const analysedPrice = ta?.current_price ?? entry;
+  // An archived call: its direction, target, stop and confidence are not
+  // shown, as on its card. The technical reading itself is current.
+  const archived = !!rec.archived;
   const rrRatio = (() => {
+    if (archived) return null;
     const tgt = rec.target_price, stp = rec.stop_loss, px = analysedPrice;
     if (!tgt || !stp || !px) return null;
     const hitTarget = isShort ? px <= tgt : px >= tgt;
@@ -450,6 +455,13 @@ const TechnicalAnalysisPage: React.FC = () => {
           })() : ""}
         </span>
       </div>
+
+      {archived && (
+        <div dir="auto" className="bg-gray-900 border border-gray-700 rounded-xl px-4 py-3 text-sm text-gray-300 leading-relaxed font-sans">
+          📁 {t("The technical analysis here is current. The older research on this stock is archived, so its recommendation, target and stop are not shown.",
+                "הניתוח הטכני כאן עדכני. המחקר הישן על המניה נמצא בארכיון, ולכן ההמלצה, היעד והסטופ שלו לא מוצגים.")}
+        </div>
+      )}
 
       {/* Signal Banner */}
       <div className={`rounded-2xl border ${ss.border} ${ss.bg} overflow-hidden`}>
@@ -608,18 +620,18 @@ const TechnicalAnalysisPage: React.FC = () => {
         <div className="space-y-4">
 
           {/* Trade parameters */}
-          <div className="bg-gray-900 rounded-2xl border border-gray-800 overflow-hidden">
+          {!archived && <div className="bg-gray-900 rounded-2xl border border-gray-800 overflow-hidden">
             <div className="px-4 py-2.5 border-b border-gray-800">
               <p className="text-xs text-gray-600 tracking-widest">{t("TRADE PARAMETERS", "פרמטרי עסקה")}</p>
             </div>
             <div className="divide-y divide-gray-800/50">
               {[
-                { label: "DIRECTION",  value: isShort ? "SHORT" : "LONG",                        cls: isShort ? "text-red-400" : "text-green-400" },
-                { label: "ENTRY",      value: entry > 0 ? `$${entry.toFixed(2)}` : "—",          cls: "text-white" },
-                { label: "TARGET",     value: rec.target_price ? `$${rec.target_price.toFixed(2)}` : "—", cls: "text-green-400" },
-                { label: "STOP",       value: rec.stop_loss ? `$${rec.stop_loss.toFixed(2)}` : "—",       cls: "text-red-400" },
+                { label: t("DIRECTION", "כיוון"),  value: isShort ? t("Short", "שורט") : t("Long", "לונג"),                        cls: isShort ? "text-red-400" : "text-green-400" },
+                { label: t("ENTRY", "כניסה"),      value: entry > 0 ? `$${entry.toFixed(2)}` : "—",          cls: "text-white" },
+                { label: t("TARGET", "יעד"),     value: rec.target_price ? `$${rec.target_price.toFixed(2)}` : "—", cls: "text-green-400" },
+                { label: t("STOP", "סטופ"),       value: rec.stop_loss ? `$${rec.stop_loss.toFixed(2)}` : "—",       cls: "text-red-400" },
                 { label: "R:R",        value: rrRatio ? `${rrRatio}×` : "—",                     cls: "text-white" },
-                { label: "CONFIDENCE", value: `${rec.confidence_score.toFixed(0)}%`,              cls: "text-blue-400" },
+                { label: t("CONFIDENCE", "ביטחון"), value: `${rec.confidence_score.toFixed(0)}%`,              cls: "text-blue-400" },
               ].map(r => (
                 <div key={r.label} className="flex items-center justify-between px-4 py-2.5 text-xs">
                   <span className="text-gray-600 tracking-wider">{r.label}</span>
@@ -627,7 +639,7 @@ const TechnicalAnalysisPage: React.FC = () => {
                 </div>
               ))}
             </div>
-          </div>
+          </div>}
 
           {/* Wyckoff */}
           {wyckoff && ta && (
@@ -655,7 +667,7 @@ const TechnicalAnalysisPage: React.FC = () => {
                 {ta.ma_trend && (
                   <div>
                     <p className="opacity-40 tracking-wider mb-0.5">{t("MA ALIGNMENT", "מצב הממוצעים הנעים")}</p>
-                    <p className={`font-bold ${ta.ma_trend === "BULLISH" ? "text-green-400" : "text-red-400"}`}>{ta.ma_trend}</p>
+                    <p className={`font-bold ${ta.ma_trend === "BULLISH" ? "text-green-400" : "text-red-400"}`}>{stateLabel(t, ta.ma_trend)}</p>
                   </div>
                 )}
                 {ta.ma_50 && ta.current_price && (
@@ -806,7 +818,7 @@ const TechnicalAnalysisPage: React.FC = () => {
             disabled={running}
             className="w-full border border-gray-700 hover:border-gray-500 text-gray-400 hover:text-gray-200 rounded-xl py-3 text-xs tracking-widest disabled:opacity-40 transition-colors"
           >
-            {running ? "⟳ ANALYZING…" : "⟳ RE-RUN ANALYSIS"}
+            ⟳ {running ? t("Analyzing...", "מנתח...") : t("RE-RUN", "הרץ שוב")}
           </button>
         </div>
       </div>
@@ -820,9 +832,13 @@ const TechnicalAnalysisPage: React.FC = () => {
           to={`/research/${rec.id}`}
           className="py-4 rounded-2xl border border-gray-700 hover:border-gray-500 text-gray-300 text-sm tracking-widest text-center font-bold transition-colors flex items-center justify-center"
         >
-          FUNDAMENTAL →
+          {t("RESEARCH →", "מחקר ←")}
         </Link>
       </div>
+
+      <p dir="auto" className="text-[11px] text-gray-500 text-center leading-relaxed font-sans">
+        {t("This service provides information and analysis only. It is not personal investment advice or a recommendation to trade.", "המערכת מספקת מידע וניתוח בלבד ואינה מהווה ייעוץ השקעות אישי. אין באמור המלצה לביצוע פעולה בניירות ערך.")}
+      </p>
 
     </div>
   );

@@ -34,9 +34,12 @@ export const fetchInbox = createAsyncThunk(
       offset = 0,
       notificationType,
     }: { unreadOnly?: boolean; offset?: number; notificationType?: string },
-    { rejectWithValue }
+    { rejectWithValue, dispatch }
   ) => {
     try {
+      // The badge is polled on its own timer; refreshed with the list, it
+      // cannot say 1 above three unread messages.
+      dispatch(fetchUnreadCount());
       const items = await recommendationsApi.getInbox(
         unreadOnly, INBOX_PAGE_SIZE, offset, notificationType,
       );

@@ -96,7 +96,12 @@ export async function signInWithGoogle(): Promise<SocialResult> {
     const SocialLogin = await plugin();
     const { result } = await SocialLogin.login({
       provider: "google",
-      options: { scopes: ["email", "profile"] },
+      options: {
+        scopes: ["email", "profile"],
+        // Web only: always ask which account. With one Google session in the
+        // browser it signed straight into that person's account, unasked.
+        ...(isNative() ? {} : { prompt: "select_account" as const }),
+      },
     });
     if (result.responseType !== "online" || !result.idToken) {
       return { status: "error", message: "No identity token" };

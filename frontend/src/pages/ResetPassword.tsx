@@ -12,7 +12,7 @@
  */
 import React, { useState } from "react";
 import StatusBarShield from "../components/Layout/StatusBarShield";
-import { useSearchParams, useNavigate, Link } from "react-router-dom";
+import { useLocation, useSearchParams, useNavigate, Link } from "react-router-dom";
 import { authApi } from "../api/client";
 import { useT } from "../i18n/t";
 import { LANGUAGES, detectLanguage, rememberLanguage, applyDocumentLanguage } from "../i18n/languages";
@@ -28,7 +28,9 @@ const ResetPassword: React.FC = () => {
   const [lang, setLang] = useState<string>(() => detectLanguage());
   const isHe = lang === "he";
 
-  const [email, setEmail] = useState("");
+  // Already typed on the sign-in form: do not ask for it twice.
+  const { state: from } = useLocation() as { state: { email?: string } | null };
+  const [email, setEmail] = useState(from?.email ?? "");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);

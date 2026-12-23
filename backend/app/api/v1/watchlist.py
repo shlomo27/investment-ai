@@ -50,6 +50,33 @@ class WatchlistItemResponse(BaseModel):
         from_attributes = True
 
 
+async def _known_technical(db: AsyncSession, symbols: List[str]) -> Dict[str, dict]:
+    """The newest technical reading the system already holds for each symbol,
+    from its recommendation or from anyone else following it.
+
+    A stock just added has no reading of its own until the next scan, and the
+    dashboard showed that gap as "Wait" while the feed said "Sell"."""
+    if not symbols:
+        return {}
+    from app.db.models.recommendation import Recommendation
+    best: Dict[str, dict] = {}
+    rows = (await db.execute(
+        select(Watchlist.symbol, Watchlist.last_technical_analysis).where(
+            Watchlist.symbol.in_(symbols))
+    )).all() + (await db.execute(
+        select(Recommendation.symbol, Recommendation.technical_analysis).where(
+            Recommendation.symbol.in_(symbols))
+        .order_by(Recommendation.created_at.desc()).limit(20 * len(symbols))
+    )).all()
+    for sym, ta in rows:
+        if not isinstance(ta, dict) or not ta.get("timing_signal"):
+            continue
+        if sym not in best or str(ta.get("analysis_timestamp") or "") > str(
+                best[sym].get("analysis_timestamp") or ""):
+            best[sym] = ta
+    return best
+
+
 @router.get("/", response_model=List[WatchlistItemResponse])
 async def get_watchlist(
     current_user: User = Depends(get_current_active_user),
@@ -66,10 +93,13 @@ async def get_watchlist(
     assets_result = await db.execute(select(Asset).where(Asset.symbol.in_(symbols)))
     assets = {a.symbol: a for a in assets_result.scalars().all()}
 
+    known = await _known_technical(
+        db, [i.symbol for i in items if not i.last_technical_analysis])
+
     response = []
     for item in items:
         asset = assets.get(item.symbol)
-        tech = item.last_technical_analysis or {}
+        tech = item.last_technical_analysis or known.get(item.symbol) or {}
         response.append(WatchlistItemResponse(
             id=item.id,
             symbol=item.symbol,
@@ -78,7 +108,7 @@ async def get_watchlist(
             alert_price_above=item.alert_price_above,
             alert_price_below=item.alert_price_below,
             alert_triggered_at=item.alert_triggered_at,
-            last_technical_analysis=item.last_technical_analysis,
+            last_technical_analysis=tech or None,
             last_signal_sent_at=item.last_signal_sent_at,
             notes=item.notes,
             created_at=item.created_at,
@@ -178,11 +208,13 @@ async def add_to_watchlist(
         db.add(asset)
         await db.flush()
 
+    known = (await _known_technical(db, [symbol])).get(symbol)
     watchlist_item = Watchlist(
         user_id=current_user.id,
         symbol=symbol,
         asset_id=asset.id if asset else None,
         alert_on_technical_signal=request.alert_on_technical_signal,
+        last_technical_analysis=known,
         notes=request.notes,
     )
     db.add(watchlist_item)
@@ -200,14 +232,14 @@ async def add_to_watchlist(
         symbol=watchlist_item.symbol,
         asset_id=watchlist_item.asset_id,
         alert_on_technical_signal=watchlist_item.alert_on_technical_signal,
-        last_technical_analysis=None,
+        last_technical_analysis=known,
         last_signal_sent_at=None,
         notes=watchlist_item.notes,
         created_at=watchlist_item.created_at,
         asset_name=asset.name if asset else None,
         asset_risk_level=asset.risk_level.value if asset else None,
         current_price=asset.last_price if asset else None,
-        technical_signal=None,
+        technical_signal=(known or {}).get("timing_signal"),
     )
 
 

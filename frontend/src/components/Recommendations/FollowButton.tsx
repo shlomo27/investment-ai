@@ -1,6 +1,11 @@
 import React, { useState } from "react";
-import { useT } from "../../i18n/t";
+import { createPortal } from "react-dom";
+import { useLanguage, useT } from "../../i18n/t";
 import { watchlistApi } from "../../api/client";
+import { setFollowed, useIsFollowed } from "../../services/followed";
+import { useAppDispatch } from "../../store";
+import { fetchCurrentUser } from "../../store/slices/authSlice";
+import Paywall from "../Paywall";
 
 /**
  * The one action offered on a stock: follow it.
@@ -13,7 +18,11 @@ import { watchlistApi } from "../../api/client";
  */
 const FollowButton: React.FC<{ symbol: string; size?: "sm" | "lg" }> = ({ symbol, size = "sm" }) => {
   const t = useT();
-  const [state, setState] = useState<"idle" | "busy" | "done">("idle");
+  const isHe = useLanguage() === "he";
+  const dispatch = useAppDispatch();
+  const followed = useIsFollowed(symbol);
+  const [state, setState] = useState<"idle" | "busy" | "done" | "failed">("idle");
+  const [limitOpen, setLimitOpen] = useState(false);
 
   const follow = async () => {
     setState("busy");
@@ -24,32 +33,60 @@ const FollowButton: React.FC<{ symbol: string; size?: "sm" | "lg" }> = ({ symbol
         alert_on_technical_signal: true,
         notes: "Followed from analysis",
       });
-    } catch {
-      // Already on the watchlist is the common failure, and is success here.
+    } catch (e: any) {
+      const status = e?.response?.status;
+      // Every failure used to read as success. At the free plan's limit that
+      // told the reader "we'll alert you" about a stock that was never added.
+      if (status === 402) {
+        setState("idle");
+        setLimitOpen(true);
+        return;
+      }
+      // Already on the watchlist is success here; anything else is not.
+      if (status !== 409) {
+        setState("failed");
+        return;
+      }
     }
+    setFollowed(symbol, true);
     setState("done");
   };
 
-  if (state === "done") {
+  if (state === "done" || followed) {
     return (
       <span className={`text-green-400 px-2 ${size === "lg" ? "text-sm" : "text-xs"}`}>
-        {t("✓ Following — we'll alert you", "✓ במעקב — נעדכן אותך בהתראות")}
+        {state === "done"
+          ? t("✓ Following — we'll alert you", "✓ במעקב — נעדכן אותך בהתראות")
+          : `✓ ${t("Following", "במעקב")}`}
       </span>
     );
   }
   return (
-    <button
-      onClick={follow}
-      disabled={state === "busy"}
-      title={t("Get alerts on this stock's trend changes, stop and target", "קבל התראות על שינויי מגמה, סטופ ויעד במניה הזו")}
-      className={
-        size === "lg"
-          ? "w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-xl py-3 font-medium"
-          : "bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg px-4 py-1.5 text-sm font-medium"
-      }
-    >
-      {state === "busy" ? "..." : `👁 ${t("Follow", "עקוב")}`}
-    </button>
+    <>
+      <button
+        onClick={follow}
+        disabled={state === "busy"}
+        title={t("Get alerts on this stock's trend changes, stop and target", "קבל התראות על שינויי מגמה, סטופ ויעד במניה הזו")}
+        className={
+          size === "lg"
+            ? "w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-xl py-3 font-medium"
+            : "bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg px-4 py-1.5 text-sm font-medium"
+        }
+      >
+        {state === "busy" ? "..."
+          : state === "failed" ? t("Not added — try again", "לא נוספה — נסה שוב")
+          : `👁 ${t("Follow", "עקוב")}`}
+      </button>
+      {limitOpen && createPortal(
+        <Paywall
+          isHe={isHe}
+          reason="watchlist"
+          onClose={() => setLimitOpen(false)}
+          onUpgraded={() => { setLimitOpen(false); dispatch(fetchCurrentUser()); }}
+        />,
+        document.body
+      )}
+    </>
   );
 };
 

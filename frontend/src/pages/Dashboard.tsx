@@ -88,7 +88,9 @@ const Dashboard: React.FC = () => {
   const sigStyle = (sig: string) =>
     sig.includes("BUY") ? { cls: "text-green-400", label: t("Buy", "קנה") }
     : sig.includes("SELL") ? { cls: "text-red-400", label: t("Sell", "מכור") }
-    : { cls: "text-yellow-400", label: t("Wait", "המתן") };
+    : sig ? { cls: "text-yellow-400", label: t("Wait", "המתן") }
+    // Not read yet is not "Wait".
+    : { cls: "text-gray-500", label: "—" };
 
   return (
     <div dir={dir} className="space-y-6">
@@ -264,7 +266,7 @@ const Dashboard: React.FC = () => {
         <div className="bg-gray-900 rounded-2xl p-5 border border-gray-800">
           <div className="flex items-center justify-between mb-4">
             <h2 className="font-bold text-sm">{t("AI Performance Tracker", "ביצועי AI — מעקב המלצות")}</h2>
-            <Link to="/fund" className="text-xs text-blue-400 hover:text-blue-300">
+            <Link to="/performance" className="text-xs text-blue-400 hover:text-blue-300">
               {t("Details →", "פרטים ←")}
             </Link>
           </div>

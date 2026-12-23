@@ -251,6 +251,9 @@ function buildSummary(t: TFunction, d: MarketRegimeDetail): string[] {
       // Phrased to read right for one stock or several.
       lines.push(t("For you, near the stop loss: {list}.", "בשבילך, קרוב לסטופ: {list}.",
                    { list: ex.near_stop.map((x) => x.symbol).join(", ") }));
+    } else if (ex.with_stop === 0) {
+      lines.push(t("For you: none of the stocks you follow has a current stop level to check.",
+                   "בשבילך: לאף מניה במעקב שלך אין כרגע סטופ עדכני לבדיקה."));
     } else {
       lines.push(t("For you: none of your stocks is near its stop loss.", "בשבילך: אף מניה שלך אינה קרובה לסטופ."));
     }
@@ -368,6 +371,8 @@ const MarketPage: React.FC = () => {
                 ? data.exposure.near_stop.map((x) => (
                     <span key={x.symbol} dir="ltr" className="inline-block text-orange-300 font-medium me-3">{x.symbol} ({x.gap_pct}%)</span>
                   ))
+                : data.exposure.with_stop === 0
+                ? <span className="text-gray-500">{t("no current stop levels", "אין סטופים עדכניים")}</span>
                 : <span className="text-green-400">{t("none", "אין")}</span>}
             </p>
             <p className="text-gray-400 text-xs">
