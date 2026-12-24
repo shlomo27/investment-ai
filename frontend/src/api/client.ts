@@ -1034,6 +1034,18 @@ export const watchlistApi = {
 
 // ─── Performance API ──────────────────────────────────────────────────────────
 
+export type QualityRow = {
+  key?: string; he?: string; en?: string; section?: string;
+  n: number; avg: number | null; low: number | null; high: number | null; beat_pct: number | null; clear: boolean;
+};
+export type QualityReport = {
+  calls: { calls: number; kinds: QualityRow[]; verdicts: QualityRow[]; sectors: QualityRow[]; horizons: (QualityRow & { days: number })[] };
+  pool: null | { months: number; from: string; to: string; stocks: number;
+    rules: (QualityRow & { early: number | null; late: number | null; market_up: number | null; market_down: number | null;
+      years: Record<string, number | null> })[] };
+  pool_error?: string; finished_at: string;
+};
+
 /** One month of the track-record check. "assumed" counts results whose stored
  *  market figure is the 10%-a-year stand-in; "_30" is the close of day 30. */
 export interface OutcomeAudit {
@@ -1090,6 +1102,16 @@ export const performanceApi = {
     const response = await api.get("/performance/history", {
       params: { limit, outcome_only: outcomeOnly },
     });
+    return response.data;
+  },
+
+  qualityTests: async (): Promise<{ status: any; result: QualityReport | null }> => {
+    const response = await api.get("/performance/quality-tests");
+    return response.data;
+  },
+
+  runQualityTests: async (): Promise<any> => {
+    const response = await api.post("/performance/quality-tests/run");
     return response.data;
   },
 

@@ -247,3 +247,46 @@ async def get_signal_backtest(
     return {"status": _json.loads(st) if st else None, "result": _json.loads(res) if res else None,
             "compare": _json.loads(cmp_) if cmp_ else None}
 
+
+@router.post("/quality-tests/run")
+async def start_quality_tests(current_user: User = Depends(get_current_active_user)) -> Dict[str, Any]:
+    """Admin: which kinds of recommendations worked, and does the way they are
+    chosen help. Free, read-only, in the background."""
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin only")
+    import json as _json
+    import redis.asyncio as aioredis
+    from app.core.background import detach
+    from app.core.config import settings
+    from app.services import quality_tests as qt
+
+    r = aioredis.from_url(settings.REDIS_URL)
+    try:
+        raw = await r.get(qt.REDIS_STATUS)
+        st = _json.loads(raw) if raw else {}
+        # The status is refreshed as it goes; silence means the run died.
+        if st.get("state") == "running" and datetime.now(timezone.utc) - datetime.fromisoformat(st["at"]) < timedelta(minutes=10):
+            return {"started": False, "status": st}
+        await r.set(qt.REDIS_STATUS, _json.dumps({"state": "running", "step": "calls",
+                                                  "at": datetime.now(timezone.utc).isoformat()}))
+    finally:
+        await r.aclose()
+    detach(qt.run_all())
+    return {"started": True}
+
+
+@router.get("/quality-tests")
+async def get_quality_tests(current_user: User = Depends(get_current_active_user)) -> Dict[str, Any]:
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin only")
+    import json as _json
+    import redis.asyncio as aioredis
+    from app.core.config import settings
+    from app.services import quality_tests as qt
+
+    r = aioredis.from_url(settings.REDIS_URL)
+    try:
+        st, res = await r.get(qt.REDIS_STATUS), await r.get(qt.REDIS_RESULT)
+    finally:
+        await r.aclose()
+    return {"status": _json.loads(st) if st else None, "result": _json.loads(res) if res else None}

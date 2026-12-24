@@ -386,6 +386,9 @@ async def node_save_recommendation(state: AgentWorkflowState) -> AgentWorkflowSt
                     "recommendation_type": fundamental.get("recommendation_type"),
                     "confidence_score": fundamental.get("confidence_score"),
                     "valuation_assessment": fundamental.get("valuation_assessment"),
+                    # Asked for since August and dropped here, so nothing could
+                    # say whether value or momentum entries were failing.
+                    "entry_profile": fundamental.get("entry_profile"),
                     "financial_health": fundamental.get("financial_health"),
                     "key_metrics_summary": fundamental.get("key_metrics_summary"),
                     "bull_case": fundamental.get("bull_case"),
