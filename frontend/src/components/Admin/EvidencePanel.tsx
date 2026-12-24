@@ -45,6 +45,13 @@ const EvidencePanel: React.FC = () => {
   const runScan = async () => {
     try { await marketApi.runCoverage(); await loadScan(); } catch { setFailed(true); }
   };
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(scan!.result!.text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2500);
+    } catch { /* the text can still be selected by hand */ }
+  };
   const scanning = scan?.status?.state === "running";
 
   const run = async () => {
@@ -113,9 +120,11 @@ const EvidencePanel: React.FC = () => {
         {scan?.status?.state === "failed" && <p className="text-xs text-red-400" dir="ltr">{scan.status.error}</p>}
         {scan?.result && !scanning && (
           <>
-            <button className="text-xs text-blue-400"
-                    onClick={async () => { try { await navigator.clipboard.writeText(scan.result!.text); setCopied(true); } catch { /* select by hand */ } }}>
-              {copied ? L("הועתק", "Copied") : L("העתק את התוצאה", "Copy the result")}
+            <button onClick={copy}
+                    className={`text-sm rounded-lg px-4 py-2 border transition-colors ${copied
+                      ? "bg-green-900/50 border-green-600 text-green-300"
+                      : "bg-gray-800 border-gray-700 text-gray-200 hover:border-gray-500"}`}>
+              {copied ? `✓ ${L("הועתק", "Copied")}` : `📋 ${L("העתק את התוצאה", "Copy the result")}`}
             </button>
             <pre dir="ltr" className="max-h-96 overflow-y-auto whitespace-pre-wrap break-words text-[11px] text-gray-400 text-left">{scan.result.text}</pre>
           </>

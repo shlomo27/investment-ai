@@ -331,6 +331,9 @@ def summarise(facts: dict, today: Optional[date] = None) -> Optional[Dict[str, A
     sic = str(facts.get("sic") or "")
     lender = sic[:2] in ("60", "61") or sic == "6712"
     rev_p = _pick(facts, BANK_REVENUE if lender else REVENUE, largest=True)
+    # An abandoned tag from years ago is not a revenue figure.
+    if rev_p and (today - max(e for _, e in rev_p)).days > STALE_DAYS:
+        rev_p = {}
     if lender or not rev_p:
         # A bank's revenue is what it earns on lending, net, plus its fees. The
         # fees alone also carry the ordinary revenue tag.
