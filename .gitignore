@@ -80,3 +80,6 @@ frontend/ios/App/App/GoogleService-Info.plist
 
 # Local mobile render output from frontend/scripts/mobile-check.mjs
 frontend/mobile-shots/
+
+# Python packages downloaded by hand
+*.whl
