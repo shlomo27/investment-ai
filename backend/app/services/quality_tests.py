@@ -170,8 +170,33 @@ def split_calls(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     for section, key, he, en, test in GROUPS:
         g = [r for r in rows if r.get("x30") is not None and test(r)]
         out.append({"section": section, "key": key, "he": he, "en": en,
-                    **summary([r["x30"] for r in g], [r["week"] for r in g])})
+                    **summary([r["x30"] for r in g], [r["week"] for r in g]),
+                    "same_week": same_week(g, 30)})
     return out
+
+
+def same_week(rows: List[Dict[str, Any]], days: int) -> Dict[str, Any]:
+    g = [r for r in rows if r.get(f"p{days}") is not None]
+    return summary([r[f"p{days}"] for r in g], [r["week"] for r in g])
+
+
+def against_refused(calls: List[Dict[str, Any]], judged: List[Dict[str, Any]], least: int = 8) -> None:
+    """Set p30/p60/p90 on each call: its result minus that of the stocks the
+    committee refused in the same week, in the call's direction.
+
+    The index is the wrong yardstick for asking whether the CHOICE was good.
+    These are mostly mid-sized companies, and in a month when those trail the
+    index every pick looks bad, chosen well or not. The refused ones were
+    drawn from the same pool in the same days."""
+    for h in HORIZONS:
+        week: Dict[str, List[float]] = {}
+        for j in judged:
+            if j["verdict"] == "refused" and j.get(f"x{h}") is not None:
+                week.setdefault(j["week"], []).append(j[f"x{h}"])
+        for c in calls:
+            ref, own = week.get(c["week"], []), c.get(f"raw{h}")
+            c[f"p{h}"] = None if own is None or len(ref) < least else \
+                (own - float(np.mean(ref))) * (-1 if c["sell"] else 1)
 
 
 async def test_calls(db) -> Dict[str, Any]:
@@ -242,6 +267,7 @@ async def test_calls(db) -> Dict[str, Any]:
             c.update(features_before(s, c["at"].strftime("%Y-%m-%d")))
             for h in HORIZONS:
                 x = forward(s, spy, c["at"], c["entry"], h)
+                c[f"raw{h}"] = x
                 if x is not None and c["sell"]:
                     # In the call's direction, against holding the index.
                     a, b = c["at"].strftime("%Y-%m-%d"), (c["at"] + timedelta(days=h)).strftime("%Y-%m-%d")
@@ -253,16 +279,23 @@ async def test_calls(db) -> Dict[str, Any]:
                 for h in HORIZONS:
                     j[f"x{h}"] = forward(s, spy, j["at"], j["entry"], h)
     await asyncio.get_running_loop().run_in_executor(None, fill)
+    against_refused(calls, judged)
 
     # The same calls at every horizon, so a longer one is not a different set.
     full = [c for c in calls if all(c.get(f"x{h}") is not None for h in HORIZONS)]
-    horizons = [{"days": h, **summary([c[f"x{h}"] for c in full], [c["week"] for c in full])} for h in HORIZONS]
+    buys = [c for c in full if not c["sell"]]
+    horizons = [{"days": h, **summary([c[f"x{h}"] for c in full], [c["week"] for c in full]),
+                 "same_week": same_week(full, h),
+                 "before": same_week([c for c in buys if c["at"] < CHANGE], h),
+                 "after": same_week([c for c in buys if c["at"] >= CHANGE], h)} for h in HORIZONS]
     names = {"bought": ("הוועדה אישרה קנייה", "Committee said buy"), "hold": ("הוועדה אמרה להחזיק", "Committee said hold"),
              "refused": ("הוועדה דחתה", "Committee refused"), "sell": ("הוועדה אמרה למכור", "Committee said sell")}
     verdicts = []
     for v, (he, en) in names.items():
         g = [j for j in judged if j["verdict"] == v and j.get("x30") is not None]
-        verdicts.append({"key": v, "he": he, "en": en, **summary([j["x30"] for j in g], [j["week"] for j in g])})
+        later = [j for j in g if j.get("x90") is not None]
+        verdicts.append({"key": v, "he": he, "en": en, **summary([j["x30"] for j in g], [j["week"] for j in g]),
+                         "day90": summary([j["x90"] for j in later], [j["week"] for j in later])})
     sectors: Dict[str, List[dict]] = {}
     for c in calls:
         if c.get("x30") is not None and c.get("sector"):

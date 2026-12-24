@@ -1037,6 +1037,8 @@ export const watchlistApi = {
 export type QualityRow = {
   key?: string; he?: string; en?: string; section?: string;
   n: number; avg: number | null; low: number | null; high: number | null; beat_pct: number | null; clear: boolean;
+  /** Against the stocks refused in the same weeks, and after 90 days. */
+  same_week?: QualityRow; day90?: QualityRow; before?: QualityRow; after?: QualityRow;
 };
 export type QualityReport = {
   calls: { calls: number; kinds: QualityRow[]; verdicts: QualityRow[]; sectors: QualityRow[]; horizons: (QualityRow & { days: number })[] };

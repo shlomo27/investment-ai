@@ -48,6 +48,14 @@ const QualityTestsPanel: React.FC = () => {
   };
   const running = status?.state === "running";
 
+  const Extra: React.FC<{ label: string; r?: QualityRow }> = ({ label, r }) =>
+    !r || !r.n ? null : (
+      <p className="text-gray-500 mt-0.5">
+        {label}: <bdi dir="ltr" className={`font-medium ${tone(r)}`}>{pct(r.avg)}</bdi>
+        {r.low != null && <> (<bdi dir="ltr">{pct(r.low)} … {pct(r.high)}</bdi>)</>} · {r.n}
+      </p>
+    );
+
   const Rows: React.FC<{ rows: (QualityRow & { label: string })[] }> = ({ rows }) => (
     <div className="divide-y divide-gray-800">
       {rows.filter((r) => r.n > 0).map((r) => (
@@ -57,6 +65,10 @@ const QualityTestsPanel: React.FC = () => {
             <p className="text-gray-500 mt-0.5">
               {r.n} · {L("ניצחו את השוק", "beat the market")} {r.beat_pct ?? "—"}%
             </p>
+            <Extra label={L("אחרי 90 יום", "After 90 days")} r={r.day90} />
+            <Extra label={L("מול הנדחות באותו שבוע", "Against same-week refusals")} r={r.same_week} />
+            <Extra label={L("קניות לפני 18.8, מול הנדחות", "Buys before Aug 18, against refusals")} r={r.before} />
+            <Extra label={L("קניות מ־18.8, מול הנדחות", "Buys from Aug 18, against refusals")} r={r.after} />
           </div>
           <div className="text-end shrink-0">
             <p className={`font-bold ${tone(r)}`}><bdi dir="ltr">{pct(r.avg)}</bdi></p>
@@ -105,6 +117,9 @@ const QualityTestsPanel: React.FC = () => {
         <p className="text-[11px] text-gray-500 leading-relaxed">
           {L("כל מספר הוא הפער מול S&P 500, ומתחתיו הטווח הסביר. צבע מופיע רק כשכל הטווח בצד אחד של האפס. בלי צבע אי אפשר להסיק כלום, וגם תוצאה צבועה אחת או שתיים יכולות להיות מקרה.",
              "Each figure is the gap to the S&P 500, with its likely range below. Colour appears only when the whole range is on one side of zero. Without it nothing can be concluded, and one or two coloured rows can still be chance.")}
+          {" "}
+          {L("\"מול הנדחות באותו שבוע\" הוא המבחן ההוגן לבחירה עצמה: אותם ימים, אותו סוג מניות.",
+             "\"Against same-week refusals\" is the fair test of the choice itself: same days, same kind of stocks.")}
         </p>
       )}
       {calls && (
