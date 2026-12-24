@@ -1286,7 +1286,7 @@ async def job_poll_telegram_links():
                 if linked is not None:
                     await tg.send_message(
                         f"✅ הצ'אט הזה כבר מחובר לחשבון של {linked[0]} — אין צורך בקוד נוסף. "
-                        "ההתרעות האישיות יגיעו לכאן.",
+                        "ההתראות האישיות יגיעו לכאן.",
                         chat_id=chat_id,
                     )
                     continue
@@ -1319,7 +1319,7 @@ async def job_poll_telegram_links():
             await r.delete(f"investment_ai:tg_link:{code}")
             await tg.send_message(
                 f"✅ <b>הטלגרם חובר בהצלחה!</b>\n\n"
-                f"שלום {name}, מעכשיו תקבל כאן התרעות אישיות על התיק שלך — "
+                f"שלום {name}, מעכשיו תקבל כאן התראות אישיות על התיק שלך — "
                 f"שינויי מגמה בהחזקות והמלצות חדשות.",
                 chat_id=chat_id,
             )
@@ -2442,6 +2442,38 @@ async def restore_paused_expiries() -> int:
         return 0
     finally:
         await r.aclose()
+
+
+async def fill_missing_names() -> dict:
+    """Startup: give followed and recommended stocks saved under their ticker
+    a company name (SPCX was shown and announced as just "SPCX")."""
+    from sqlalchemy import select
+    from app.core.database import AsyncSessionLocal
+    from app.db.models.asset import Asset
+    from app.db.models.recommendation import Recommendation
+    from app.db.models.watchlist import Watchlist
+    from app.services.market_data.alpaca_service import get_alpaca_service
+
+    filled = 0
+    try:
+        async with AsyncSessionLocal() as db:
+            rows = (await db.execute(select(Asset).where(
+                Asset.name == Asset.symbol,
+                Asset.symbol.in_(select(Watchlist.symbol)) | Asset.symbol.in_(select(Recommendation.symbol)),
+            ).limit(50))).scalars().all()
+            for a in rows:
+                if a.symbol.endswith(".TA"):
+                    continue
+                name = await get_alpaca_service().get_company_name(a.symbol)
+                if name and name.upper() != a.symbol:
+                    a.name = name[:255]
+                    filled += 1
+            await db.commit()
+        if filled:
+            logger.info(f"[maintenance] filled {filled} missing company names")
+    except Exception as exc:
+        logger.error(f"[maintenance] fill_missing_names failed: {exc}")
+    return {"filled": filled}
 
 
 async def recompute_vs_market_once() -> dict:

@@ -159,7 +159,7 @@ const Recommendations: React.FC = () => {
   const dir = useDir();
   const dispatch = useAppDispatch();
   const { user } = useAppSelector((s) => s.auth);
-  const { notifications, recommendations, isLoading, hasMoreInbox } = useAppSelector(
+  const { notifications, recommendations, isLoading, recsLoaded, hasMoreInbox } = useAppSelector(
     (s) => s.notifications
   );
   const { summary: portfolioSummary } = useAppSelector((s) => s.portfolio);
@@ -428,7 +428,7 @@ const Recommendations: React.FC = () => {
         </button>
       </div>
 
-      {isLoading && (
+      {(isLoading || (view === "signals" && !recsLoaded)) && (
         <div className="space-y-3">
           {[1, 2, 3].map((i) => (
             <div key={i} className="h-24 bg-gray-900 rounded-2xl animate-pulse" />
@@ -577,7 +577,7 @@ const Recommendations: React.FC = () => {
             {([
               ["", t("All", "הכל")],
               ["RECOMMENDATION", t("Recommendations", "המלצות")],
-              ["ALERT", t("Alerts", "התרעות")],
+              ["ALERT", t("Alerts", "התראות")],
               ["SYSTEM", t("System", "מערכת")],
             ] as [string, string][]).map(([value, label]) => (
               <button
@@ -849,7 +849,7 @@ const Recommendations: React.FC = () => {
       )}
 
       {/* ── AI Signals ── */}
-      {view === "signals" && !isLoading && (
+      {view === "signals" && !isLoading && recsLoaded && (
         <div className="space-y-4">
           {hiddenCount && hiddenCount.hidden_total > 0 && (
             <div className="rounded-2xl border border-amber-700/40 bg-amber-900/20 px-4 py-3 text-sm">

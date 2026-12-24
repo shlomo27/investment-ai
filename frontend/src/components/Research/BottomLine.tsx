@@ -77,7 +77,7 @@ const BottomLine: React.FC<Props> = ({ rec, isHe }) => {
 
       {/* Allocation is the part people skip and should not: it is the
           committee saying how much of this to hold, not whether to. */}
-      {fa?.allocation_recommendation && (
+      {fa?.allocation_recommendation && fa.allocation_recommendation !== "NONE" && (
         <p className="text-xs text-gray-500">
           {t("Suggested allocation: ", "הקצאה מומלצת: ")}
           <span className="text-gray-300">

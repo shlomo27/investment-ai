@@ -6,7 +6,7 @@ import {
 } from "recharts";
 import { useAppSelector } from "../store";
 import { useLocale, useT } from "../i18n/t";
-import { stateLabel, timingLabel } from "../i18n/labels";
+import { gateText, stateLabel, timingLabel } from "../i18n/labels";
 import { recommendationsApi } from "../api/client";
 import {
   Recommendation, RecommendationType, TechnicalAnalysis,
@@ -89,6 +89,17 @@ const RangeBar: React.FC<{ ta: TechnicalAnalysis }> = ({ ta }) => {
     </div>
   );
 };
+
+// ─── Chart patterns ───────────────────────────────────────────────────────────
+
+// By name, not by a word inside it: DOUBLE_TOP and HEAD_AND_SHOULDERS matched
+// nothing and were marked neutral beside a text calling them bearish.
+const REVERSAL_UP = ["DOUBLE_BOTTOM", "INVERSE_HEAD_AND_SHOULDERS"];
+const REVERSAL_DOWN = ["DOUBLE_TOP", "HEAD_AND_SHOULDERS"];
+const BULL_PATTERNS = new Set([...REVERSAL_UP, "UPTREND_20D", "GOLDEN_CROSS", "NEAR_52W_LOW", "OVERSOLD",
+  "BREAKOUT_HIGH", "ASCENDING_TRIANGLE", "BULL_FLAG"]);
+const BEAR_PATTERNS = new Set([...REVERSAL_DOWN, "DOWNTREND_20D", "DEATH_CROSS", "NEAR_52W_HIGH", "OVERBOUGHT",
+  "BREAKDOWN_LOW", "DESCENDING_TRIANGLE", "BEAR_FLAG"]);
 
 // ─── Fibonacci levels ────────────────────────────────────────────────────────
 
@@ -533,19 +544,7 @@ const TechnicalAnalysisPage: React.FC = () => {
         </div>
       )}
       {ta?.signal_gate && (() => {
-        const g = ta.signal_gate;
-        const text =
-          g.rule === "DOWNTREND" || g.rule === "UPTREND"
-            ? null  // analyses made before the trend filter became a warning
-          : g.rule === "HOLD_BUY"
-            ? t("The buy signal stays until the score falls below {n}, so small moves around the threshold do not flip it.",
-                "סיגנל הקנייה נשמר עד שהציון יורד מתחת ל-{n}, כדי שתזוזות קטנות סביב הסף לא יהפכו אותו.",
-                { n: g.exit_below ?? 55 })
-          : g.rule === "HOLD_SELL"
-            ? t("The sell signal stays until the score rises above {n}, so small moves around the threshold do not flip it.",
-                "סיגנל המכירה נשמר עד שהציון עולה מעל {n}, כדי שתזוזות קטנות סביב הסף לא יהפכו אותו.",
-                { n: g.exit_above ?? 45 })
-          : null;
+        const text = gateText(t, ta.signal_gate);
         if (!text) return null;
         return (
           <div className="bg-orange-950/20 border border-orange-800/30 rounded-xl px-5 py-3 text-xs text-orange-300 leading-relaxed font-sans" dir="auto">
@@ -756,9 +755,15 @@ const TechnicalAnalysisPage: React.FC = () => {
             <div className="bg-gray-900 rounded-2xl border border-gray-800 p-4">
               <p className="text-xs text-gray-600 tracking-widest mb-3">CHART PATTERNS · {chartPatterns.length} DETECTED</p>
               <div className="space-y-2">
+                {REVERSAL_UP.some((x) => chartPatterns.includes(x)) && REVERSAL_DOWN.some((x) => chartPatterns.includes(x)) && (
+                  <p dir="auto" className="text-xs text-amber-300 font-sans leading-relaxed">
+                    {t("Patterns pointing in opposite directions were found, so together they give no clear direction.",
+                       "נמצאו תבניות סותרות, ולכן יחד הן לא מצביעות על כיוון ברור.")}
+                  </p>
+                )}
                 {chartPatterns.map(p => {
-                  const isBull = p.includes("UP") || p.includes("LOW") || p.includes("GOLDEN") || p.includes("OVERSOLD") || p.includes("BREAKOUT");
-                  const isBear = p.includes("DOWN") || p.includes("HIGH") || p.includes("DEATH") || p.includes("OVERBOUGHT") || p.includes("BREAKDOWN");
+                  const isBull = BULL_PATTERNS.has(p);
+                  const isBear = BEAR_PATTERNS.has(p);
                   const desc: Record<string, string> = {
                     UPTREND_20D:       "Price rising consistently over 20 sessions",
                     DOWNTREND_20D:     "Sustained selling pressure over 20 sessions",
@@ -772,6 +777,10 @@ const TechnicalAnalysisPage: React.FC = () => {
                     HIGH_VOLUME_DAY:   "Volume spike detected — institutional activity",
                     BREAKOUT_HIGH:     "Broke above resistance on elevated volume",
                     BREAKDOWN_LOW:     "Broke below support — momentum turning bearish",
+                    HEAD_AND_SHOULDERS: "Three peaks, the middle one highest — bearish reversal",
+                    INVERSE_HEAD_AND_SHOULDERS: "Three lows, the middle one lowest — bullish reversal",
+                    DOUBLE_TOP:        "Two similar peaks — bearish reversal",
+                    DOUBLE_BOTTOM:     "Two similar lows — bullish reversal",
                   };
                   return (
                     <div key={p} className={`flex items-start gap-3 px-3 py-2.5 rounded-lg border ${
@@ -787,7 +796,7 @@ const TechnicalAnalysisPage: React.FC = () => {
                         <p className="text-xs text-gray-600 leading-relaxed">{desc[p] ?? "Pattern detected in recent price action"}</p>
                       </div>
                       <span className={`ml-auto text-xs font-bold flex-shrink-0 ${isBull ? "text-green-600" : isBear ? "text-red-600" : "text-gray-600"}`}>
-                        {isBull ? "BULL" : isBear ? "BEAR" : "NEUT"}
+                        {stateLabel(t, isBull ? "BULLISH" : isBear ? "BEARISH" : "NEUTRAL")}
                       </span>
                     </div>
                   );

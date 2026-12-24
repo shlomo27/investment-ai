@@ -193,10 +193,15 @@ async def add_to_watchlist(
             svc = YahooFinanceService()
             info = await svc.get_stock_info(symbol)
 
+        name = info.get("name") or symbol
+        if name == symbol and exchange_enum != Exchange.TASE:
+            from app.services.market_data.alpaca_service import get_alpaca_service
+            name = await get_alpaca_service().get_company_name(symbol) or symbol
+
         from app.db.models.asset import AssetType, RiskLevel
         asset = Asset(
             symbol=symbol,
-            name=info.get("name", symbol),
+            name=name,
             exchange=exchange_enum,
             asset_type=AssetType.STOCK,
             is_active_in_pool=False,

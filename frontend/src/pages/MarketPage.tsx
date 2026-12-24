@@ -93,7 +93,9 @@ function thresholdText(t: TFunction, ind: MarketIndicator): string {
     case "yield_curve": return ind.note === "uninverted"
       ? t("Just came out of an inversion", "יצא לאחרונה מהיפוך")
       : t("Warning below 0 (inverted)", "אזהרה מתחת ל-0 (הפוך)");
-    case "breadth": return t("Warning below 40% · alarm below 25%", "אזהרה מתחת ל-40% · אזעקה מתחת ל-25%");
+    case "breadth": return ind.value == null
+      ? t("Needs at least 30 stocks with a current analysis", "נדרשות לפחות 30 מניות עם ניתוח עדכני")
+      : t("Warning below 40% · alarm below 25%", "אזהרה מתחת ל-40% · אזעקה מתחת ל-25%");
     case "region_europe": case "region_japan": case "region_china": case "region_emerging": case "region_smallcaps":
       return ind.drawdown != null
         ? t("Warning below 0% · alarm in a bear market (20% off the high; now {d}% off)", "אזהרה מתחת ל-0% · אזעקה בשוק דובי (20% מהשיא; כרגע {d}%)", { d: ind.drawdown })

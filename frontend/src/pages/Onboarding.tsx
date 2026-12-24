@@ -116,7 +116,7 @@ const Onboarding: React.FC = () => {
                 {t("Welcome, {name}!", "ברוך הבא, {name}!", { name: user?.full_name?.split(" ")[0] ?? "" })}
               </h1>
               <p className="text-gray-400 text-sm leading-relaxed">
-                {t("AI-powered investment research — analyzes hundreds of stocks daily and delivers analysis, technical signals and real-time alerts.", "מערכת ניתוח השקעות מבוססת AI — מנתחת מאות מניות מדי יום ומספקת ניתוחים, סיגנלים טכניים והתרעות בזמן אמת.")}
+                {t("AI-powered investment research — analyzes hundreds of stocks daily and delivers analysis, technical signals and real-time alerts.", "מערכת ניתוח השקעות מבוססת AI — מנתחת מאות מניות מדי יום ומספקת ניתוחים, סיגנלים טכניים והתראות בזמן אמת.")}
               </p>
             </div>
 
@@ -191,7 +191,7 @@ const Onboarding: React.FC = () => {
         {step === 2 && (
           <div className="space-y-5">
             <div>
-              <h2 className="text-xl font-bold mb-1">{t("Notification Preferences", "העדפות התרעות")}</h2>
+              <h2 className="text-xl font-bold mb-1">{t("Notification Preferences", "העדפות התראות")}</h2>
               <p className="text-sm text-gray-400">{t("How would you like to receive updates?", "איך תרצה לקבל עדכונים?")}</p>
             </div>
 
@@ -224,7 +224,7 @@ const Onboarding: React.FC = () => {
                     <span className="text-xs text-gray-500">
                       {tgLinked
                         ? (t("Linked ✓", "מחובר ✓"))
-                        : (t("Personal portfolio alerts, straight to Telegram", "התרעות אישיות על התיק שלך, ישירות לטלגרם"))}
+                        : (t("Personal portfolio alerts, straight to Telegram", "התראות אישיות על התיק שלך, ישירות לטלגרם"))}
                     </span>
                   </div>
                 </div>

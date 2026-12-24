@@ -80,7 +80,7 @@ const AssetCard: React.FC<Props> = ({ position: pos, isHe = false, onRemove }) =
             <button
               onClick={() => setConfirming(true)}
               className="mt-2 text-xs border border-gray-700 text-gray-300 hover:text-red-300 hover:border-red-800/60 hover:bg-red-900/20 px-2.5 py-1 rounded-lg transition-colors"
-              title={t("Sold or added by mistake? Remove and alerts stop", "מכרת או סימנת בטעות? הסר מהתיק והתרעות ייפסקו")}
+              title={t("Sold or added by mistake? Remove and alerts stop", "מכרת או סימנת בטעות? הסר מהתיק והתראות ייפסקו")}
             >
               🗑 {t("Remove", "הסר מהתיק")}
             </button>

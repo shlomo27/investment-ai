@@ -102,6 +102,24 @@ class AlpacaService:
             logger.debug("Alpaca bars error", symbol=symbol, error=str(e))
             return None
 
+    async def get_company_name(self, symbol: str) -> Optional[str]:
+        """The listing's name ("SpaceX ... Common Stock" → "SpaceX ..."), or None."""
+        import re
+        headers = self._headers()
+        if not headers:
+            return None
+        try:
+            async with httpx.AsyncClient(timeout=10, headers=headers) as client:
+                for base in (PAPER_BASE, LIVE_BASE):
+                    resp = await client.get(f"{base}/assets/{symbol.replace('-', '.')}")
+                    if resp.status_code == 200:
+                        name = (resp.json().get("name") or "").strip()
+                        return re.sub(r",?\s*(Class [A-Z]\s+)?(Common Stock|Ordinary Shares?).*$", "",
+                                      name, flags=re.I).strip() or None
+        except Exception as e:
+            logger.debug("Alpaca asset name error", symbol=symbol, error=str(e))
+        return None
+
     async def get_bars_multi(
         self, symbols: List[str], timeframe: str = "1Day", days: int = 200
     ) -> Dict[str, List[Dict]]:

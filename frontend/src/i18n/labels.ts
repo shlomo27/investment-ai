@@ -52,3 +52,19 @@ export function monthLabel(month: string, locale: string): string {
   const [y, m] = month.split("-").map(Number);
   return new Date(y, m - 1, 1).toLocaleDateString(locale, { month: "short", year: "2-digit" });
 }
+
+/** Why a standing signal is not what today's score alone would say. */
+export function gateText(
+  t: TFunction,
+  gate?: { rule: string; exit_below?: number; exit_above?: number } | null
+): string | null {
+  if (gate?.rule === "HOLD_BUY")
+    return t("The buy signal stays until the score falls below {n}, so small moves around the threshold do not flip it.",
+             "סיגנל הקנייה נשמר עד שהציון יורד מתחת ל-{n}, כדי שתזוזות קטנות סביב הסף לא יהפכו אותו.",
+             { n: gate.exit_below ?? 55 });
+  if (gate?.rule === "HOLD_SELL")
+    return t("The sell signal stays until the score rises above {n}, so small moves around the threshold do not flip it.",
+             "סיגנל המכירה נשמר עד שהציון עולה מעל {n}, כדי שתזוזות קטנות סביב הסף לא יהפכו אותו.",
+             { n: gate.exit_above ?? 45 });
+  return null;
+}

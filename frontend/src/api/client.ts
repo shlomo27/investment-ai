@@ -1060,13 +1060,21 @@ export type BacktestReport = {
     worst: { symbol: string; n: number; avg_vs_spy_20d: number }[] };
 };
 
+/** Today's rules beside the same rules with the missing indicators added. */
+export type BacktestCompare = {
+  meta: BacktestReport["meta"]; baseline: BacktestReport["baseline"];
+  current: BacktestCompareSide; full: BacktestCompareSide;
+  days: number; differ_pct: number | null; opposite_pct: number | null;
+};
+type BacktestCompareSide = Record<"buy" | "sell", { all: BacktestBlock; by_year: Record<string, BacktestBlock> }>;
+
 export const performanceApi = {
-  signalBacktest: async (): Promise<{ status: any; result: BacktestReport | null }> => {
+  signalBacktest: async (): Promise<{ status: any; result: BacktestReport | null; compare?: BacktestCompare | null }> => {
     const response = await api.get("/performance/signal-backtest");
     return response.data;
   },
 
-  runSignalBacktest: async (body: { years?: number; max_symbols?: number; symbols?: string[] }): Promise<any> => {
+  runSignalBacktest: async (body: { years?: number; max_symbols?: number; symbols?: string[]; compare?: boolean }): Promise<any> => {
     const response = await api.post("/performance/signal-backtest/run", body);
     return response.data;
   },

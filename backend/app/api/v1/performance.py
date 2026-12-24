@@ -208,6 +208,7 @@ async def start_signal_backtest(
         years=int(payload.get("years") or 5),
         symbols=payload.get("symbols") or None,
         max_symbols=max(5, min(int(payload.get("max_symbols") or 60), 150)),
+        compare=bool(payload.get("compare")),
     ))
     return {"started": True}
 
@@ -240,7 +241,9 @@ async def get_signal_backtest(
     r = aioredis.from_url(settings.REDIS_URL)
     try:
         st, res = await r.get(bt.REDIS_STATUS), await r.get(bt.REDIS_RESULT)
+        cmp_ = await r.get(bt.REDIS_COMPARE)
     finally:
         await r.aclose()
-    return {"status": _json.loads(st) if st else None, "result": _json.loads(res) if res else None}
+    return {"status": _json.loads(st) if st else None, "result": _json.loads(res) if res else None,
+            "compare": _json.loads(cmp_) if cmp_ else None}
 

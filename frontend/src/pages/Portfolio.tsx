@@ -87,7 +87,7 @@ const Portfolio: React.FC = () => {
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-gray-400">{t("Diversification", "ציון גיוון")}</span>
-                <span className="text-blue-400">{risk.diversification_score}/100</span>
+                <span className="text-blue-400">{summary?.positions?.length ? `${risk.diversification_score}/100` : t("No data", "אין נתון")}</span>
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-gray-400">{t("Cash", "מזומן")}</span>

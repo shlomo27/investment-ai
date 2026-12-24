@@ -31,6 +31,7 @@ logger = structlog.get_logger()
 
 REDIS_RESULT = "investment_ai:signal_backtest:result"
 REDIS_STATUS = "investment_ai:signal_backtest:status"
+REDIS_COMPARE = "investment_ai:signal_backtest:compare"
 
 HORIZONS = (5, 20, 60)          # trading days after entry
 WINDOW = 252                     # bars the live analysis looks at (about a year)
@@ -53,12 +54,15 @@ def _to_df(bars: List[dict]):
     return df[["Open", "High", "Low", "Close", "Volume"]].dropna(subset=["Close"])
 
 
-def replay_symbol(symbol: str, df, spy: Dict[str, Dict[str, float]]) -> Dict[str, Any]:
+def replay_symbol(symbol: str, df, spy: Dict[str, Dict[str, float]],
+                  full_indicators: bool = False) -> Dict[str, Any]:
     """Every signal change for one stock, with what followed it, plus the
-    baseline forward returns of every day. Synchronous: runs in a thread."""
+    baseline forward returns of every day. Synchronous: runs in a thread.
+    `sides` is the standing signal of each day, to compare two rule sets."""
     from app.agents.technical.agent import TechnicalAnalystAgent
 
-    agent = TechnicalAnalystAgent()
+    agent = TechnicalAnalystAgent(full_indicators=full_indicators)
+    sides: Dict[str, str] = {}
     dates = [d.strftime("%Y-%m-%d") for d in df.index]
     opens = df["Open"].tolist()
     closes = df["Close"].tolist()
@@ -98,6 +102,7 @@ def replay_symbol(symbol: str, df, spy: Dict[str, Dict[str, float]]) -> Dict[str
         except Exception:
             continue
         side = _side(r["signal"])
+        sides[dates[t]] = side
         f = forward(t)
         if f:
             baseline.append({k: f.get(k) for k in ("r20", "x20")})
@@ -113,7 +118,23 @@ def replay_symbol(symbol: str, df, spy: Dict[str, Dict[str, float]]) -> Dict[str
             })
         prev_signal = r["signal"]
         prev_side = side
-    return {"events": events, "baseline": baseline}
+    return {"events": events, "baseline": baseline, "sides": sides}
+
+
+def compare_report(base: Dict[str, Any], full: Dict[str, Any],
+                   days: int, differ: int, opposite: int) -> Dict[str, Any]:
+    """Today's rules beside the same rules with the missing indicators."""
+    pick = lambda rep: {  # noqa: E731
+        side: {"all": rep[side]["all"], "by_year": rep[side]["by_year"]} for side in ("buy", "sell")}
+    return {
+        "meta": base["meta"], "baseline": base["baseline"],
+        "current": pick(base), "full": pick(full),
+        # How often the two would have shown a different signal on the same
+        # day, and how often one said buy while the other said sell.
+        "days": days,
+        "differ_pct": round(100 * differ / days, 1) if days else None,
+        "opposite_pct": round(100 * opposite / days, 1) if days else None,
+    }
 
 
 def _summary(rows: List[Dict[str, Any]], side: str) -> Dict[str, Any]:
@@ -242,7 +263,7 @@ async def _status(r, **fields) -> None:
 
 
 async def run_backtest(years: int = 5, symbols: Optional[List[str]] = None,
-                       max_symbols: int = 60) -> Dict[str, Any]:
+                       max_symbols: int = 60, compare: bool = False) -> Dict[str, Any]:
     import redis.asyncio as aioredis
 
     from app.core.config import settings
@@ -268,6 +289,8 @@ async def run_backtest(years: int = 5, symbols: Optional[List[str]] = None,
         loop = asyncio.get_running_loop()
         events: List[Dict[str, Any]] = []
         baseline: List[Dict[str, Any]] = []
+        full_events: List[Dict[str, Any]] = []
+        days_seen = differ = opposite = 0
         used, skipped = [], []
         for i, sym in enumerate(syms, 1):
             b = bars.get(sym) or []
@@ -275,7 +298,18 @@ async def run_backtest(years: int = 5, symbols: Optional[List[str]] = None,
                 skipped.append(sym)
                 continue
             try:
-                res = await loop.run_in_executor(None, replay_symbol, sym, _to_df(b), spy)
+                df = _to_df(b)
+                res = await loop.run_in_executor(None, replay_symbol, sym, df, spy)
+                if compare:
+                    # Both before either is counted, so a stock that fails in
+                    # one is missing from both.
+                    alt = await loop.run_in_executor(None, replay_symbol, sym, df, spy, True)
+                    full_events += alt["events"]
+                    for d in res["sides"].keys() & alt["sides"].keys():
+                        a, c = res["sides"][d], alt["sides"][d]
+                        days_seen += 1
+                        differ += a != c
+                        opposite += {a, c} == {"BUY", "SELL"}
                 events += res["events"]
                 baseline += res["baseline"]
                 used.append(sym)
@@ -292,6 +326,10 @@ async def run_backtest(years: int = 5, symbols: Optional[List[str]] = None,
             "finished_at": datetime.now(timezone.utc).isoformat(),
             "entry": "next day's open", "horizons": list(HORIZONS),
         })
+        if compare:
+            full = summarize(full_events, baseline, report["meta"])
+            await r.set(REDIS_COMPARE, json.dumps(
+                compare_report(report, full, days_seen, differ, opposite)), ex=90 * 86400)
         await r.set(REDIS_RESULT, json.dumps(report), ex=90 * 86400)
         await _status(r, state="done", done=len(syms), total=len(syms))
         logger.info("[backtest] done", symbols=len(used), events=len(events))

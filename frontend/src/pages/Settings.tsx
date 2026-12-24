@@ -322,13 +322,13 @@ const Settings: React.FC = () => {
       {/* ── Notifications ───────────────────────────────────────────────── */}
       <div className="bg-gray-900 rounded-2xl p-5 border border-gray-800 space-y-3">
         <h2 className="font-semibold text-sm text-gray-400 uppercase tracking-wider">
-          {t("Notifications", "התרעות")}
+          {t("Notifications", "התראות")}
         </h2>
 
         {/* Direct t() calls: the string scanner only sees literals passed to
             t(), and `isHe ? he : en` showed English to every other language. */}
         {[
-          { key: "email" as const, icon: "📧", label: t("Email notifications", "התרעות אימייל"), val: notifEmail, set: setNotifEmail },
+          { key: "email" as const, icon: "📧", label: t("Email notifications", "התראות אימייל"), val: notifEmail, set: setNotifEmail },
           ...(SMS_ENABLED ? [{ key: "sms"   as const, icon: "📱", label: t("SMS messages", "הודעות SMS"),          val: notifSms,   set: setNotifSms }] : []),
           { key: "push"  as const, icon: "🔔", label: t("Push notifications", "התראות לטלפון"), val: notifPush,
             // Turning it on must also ask this device for permission —
@@ -388,7 +388,7 @@ const Settings: React.FC = () => {
             {pushStatus === "requesting" ? (t("Requesting permission...", "מבקש הרשאה..."))
              : pushStatus === "denied"    ? (t("Permission denied — enable in browser settings", "ההרשאה נדחתה — אפשר בהגדרות הדפדפן"))
              : pushStatus === "done"      ? (t("✓ Push enabled!", "✓ Push הופעל!"))
-             : (t("🔔 Enable Push Notifications", "🔔 הפעל התרעות Push"))}
+             : (t("🔔 Enable Push Notifications", "🔔 הפעל התראות Push"))}
           </button>
         )}
 
@@ -403,8 +403,8 @@ const Settings: React.FC = () => {
                 </span>
                 <span className="text-xs text-gray-500">
                   {tgLinked
-                    ? (t("Linked — personal alerts go to your private chat", "מחובר — התרעות אישיות נשלחות לצ'אט הפרטי שלך"))
-                    : (t("Personal portfolio alerts, straight to Telegram", "התרעות אישיות על התיק שלך, ישירות לטלגרם"))}
+                    ? (t("Linked — personal alerts go to your private chat", "מחובר — התראות אישיות נשלחות לצ'אט הפרטי שלך"))
+                    : (t("Personal portfolio alerts, straight to Telegram", "התראות אישיות על התיק שלך, ישירות לטלגרם"))}
                 </span>
               </div>
             </div>

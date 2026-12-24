@@ -155,7 +155,7 @@ async def lifespan(app: FastAPI):
         from app.core.database import engine
         from app.workers.in_process_scheduler import (
             create_scheduler, dedupe_live_recommendations, remove_stale_jobs,
-            restore_actioned_recommendations, restore_paused_expiries, recompute_vs_market_once,
+            restore_actioned_recommendations, restore_paused_expiries, recompute_vs_market_once, fill_missing_names,
             baseline_market_regime_once,
         )
 
@@ -351,6 +351,7 @@ async def lifespan(app: FastAPI):
                             await restore_actioned_recommendations()
                             await restore_paused_expiries()
                             await recompute_vs_market_once()
+                            await fill_missing_names()
                             await baseline_market_regime_once()
                             await dedupe_live_recommendations()
                         except Exception as maint_exc:

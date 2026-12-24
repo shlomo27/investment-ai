@@ -5,7 +5,7 @@
  * Admin only; free (prices, no AI). See backend app/services/signal_backtest.py.
  */
 import React, { useEffect, useRef, useState } from "react";
-import { performanceApi, BacktestBlock, BacktestReport, BacktestStat } from "../../api/client";
+import { performanceApi, BacktestBlock, BacktestCompare, BacktestReport, BacktestStat } from "../../api/client";
 import { useT } from "../../i18n/t";
 
 const fmt = (v: number | null | undefined, sign = true) =>
@@ -14,6 +14,7 @@ const fmt = (v: number | null | undefined, sign = true) =>
 const SignalBacktestPanel: React.FC = () => {
   const t = useT();
   const [report, setReport] = useState<BacktestReport | null>(null);
+  const [compare, setCompare] = useState<BacktestCompare | null>(null);
   const [status, setStatus] = useState<any>(null);
   const [years, setYears] = useState(5);
   const [symbols, setSymbols] = useState("");
@@ -24,6 +25,7 @@ const SignalBacktestPanel: React.FC = () => {
     try {
       const r = await performanceApi.signalBacktest();
       setReport(r.result);
+      setCompare(r.compare ?? null);
       setStatus(r.status);
       return r.status;
     } catch {
@@ -48,11 +50,11 @@ const SignalBacktestPanel: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const run = async () => {
+  const run = async (withCompare = false) => {
     setBusy(true);
     try {
       const list = symbols.split(/[\s,]+/).map((s) => s.trim().toUpperCase()).filter(Boolean);
-      await performanceApi.runSignalBacktest({ years, symbols: list.length ? list : undefined });
+      await performanceApi.runSignalBacktest({ years, symbols: list.length ? list : undefined, compare: withCompare });
       await load();
       poll();
     } finally {
@@ -130,10 +132,59 @@ const SignalBacktestPanel: React.FC = () => {
                  placeholder={t("Empty = feed, watchlists and master list", "ריק = הפיד, רשימות המעקב והרשימה הראשית")}
                  className="block w-full mt-1 bg-gray-800 border border-gray-700 rounded-lg px-2 py-1.5 text-sm text-gray-200" />
         </label>
-        <button onClick={run} disabled={busy || running}
+        <button onClick={() => run()} disabled={busy || running}
                 className="bg-purple-700 hover:bg-purple-600 disabled:opacity-50 text-white text-sm px-4 py-2 rounded-lg">
           {running ? t("Running...", "רץ...") : t("Run", "הרץ")}
         </button>
+      </div>
+
+      <div className="bg-gray-800/60 rounded-xl p-3 space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold text-gray-200">{t("Compare indicators", "השוואת אינדיקטורים")}</p>
+            <p className="text-[11px] text-gray-500 leading-relaxed">
+              {t("Runs the same test twice: with today's rules, and with Bollinger bands, MACD crossovers and the 50/200-day trend added. Live signals are not changed.",
+                 "מריץ את אותה בדיקה פעמיים: עם הכללים של היום, ועם תוספת של רצועות בולינגר, חציית MACD ומגמת הממוצעים 50/200. הסיגנלים החיים לא משתנים.")}
+            </p>
+          </div>
+          <button onClick={() => run(true)} disabled={busy || running}
+                  className="shrink-0 bg-purple-700 hover:bg-purple-600 disabled:opacity-50 text-white text-sm px-4 py-2 rounded-lg">
+            {running ? t("Running...", "רץ...") : t("Compare", "השווה")}
+          </button>
+        </div>
+        {compare && (
+          <div className="space-y-3">
+            <p className="text-[11px] text-gray-400 leading-relaxed">
+              {t("{n} stocks, {from} to {to}. The two showed a different signal on {d} of days, and opposite ones on {o}.",
+                 "{n} מניות, {from} עד {to}. הסיגנל היה שונה ב־{d} מהימים, והפוך ב־{o}.",
+                 { n: compare.meta.symbols.length, from: compare.meta.from ?? "—", to: compare.meta.to ?? "—",
+                   d: compare.differ_pct != null ? `${compare.differ_pct}%` : "—",
+                   o: compare.opposite_pct != null ? `${compare.opposite_pct}%` : "—" })}
+            </p>
+            {(["buy", "sell"] as const).map((side) => (
+              <div key={side}>
+                <p className={`text-xs font-semibold mb-1 ${side === "buy" ? "text-green-400" : "text-red-400"}`}>
+                  {side === "buy" ? t("Buy signals", "סיגנלי קנייה") : t("Sell signals", "סיגנלי מכירה")}
+                </p>
+                <Table sell={side === "sell"} rows={[
+                  [t("Today", "היום"), compare.current[side].all],
+                  [t("With all indicators", "עם כל האינדיקטורים"), compare.full[side].all],
+                ]} />
+              </div>
+            ))}
+            <div>
+              <p className="text-xs font-semibold text-gray-300 mb-1">{t("Buy signals by year", "סיגנלי קנייה לפי שנה")}</p>
+              <Table rows={Object.keys(compare.current.buy.by_year).flatMap((y) => [
+                [`${y} · ${t("Today", "היום")}`, compare.current.buy.by_year[y]],
+                [`${y} · ${t("With all indicators", "עם כל האינדיקטורים")}`, compare.full.buy.by_year[y]],
+              ] as [string, BacktestBlock | undefined][])} />
+            </div>
+            <p className="text-[11px] text-gray-500 leading-relaxed">
+              {t("A change is worth making only if it is better in most years, not just on average.",
+                 "כדאי לשנות רק אם התוצאה טובה יותר ברוב השנים, ולא רק בממוצע.")}
+            </p>
+          </div>
+        )}
       </div>
 
       {running && (

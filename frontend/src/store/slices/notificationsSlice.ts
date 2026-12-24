@@ -7,6 +7,8 @@ interface NotificationsState {
   recommendations: Recommendation[];
   unreadCount: number;
   isLoading: boolean;
+  /** The first answer has arrived, so an empty list means empty. */
+  recsLoaded: boolean;
   error: string | null;
   lastFetched: string | null;
   hasMoreInbox: boolean;
@@ -17,6 +19,7 @@ const initialState: NotificationsState = {
   recommendations: [],
   unreadCount: 0,
   isLoading: false,
+  recsLoaded: false,
   error: null,
   lastFetched: null,
   hasMoreInbox: false,
@@ -174,10 +177,12 @@ const notificationsSlice = createSlice({
       })
       .addCase(fetchRecommendations.fulfilled, (state, action) => {
         state.isLoading = false;
+        state.recsLoaded = true;
         state.recommendations = action.payload;
       })
       .addCase(fetchRecommendations.rejected, (state, action) => {
         state.isLoading = false;
+        state.recsLoaded = true;
         state.error = action.payload as string;
       });
 

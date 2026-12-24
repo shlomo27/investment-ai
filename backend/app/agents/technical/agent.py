@@ -29,7 +29,13 @@ class TechnicalAnalystAgent:
     Called on-demand for watchlist items or when senior committee requests timing analysis.
     """
 
-    def __init__(self):
+    def __init__(self, full_indicators: bool = False):
+        # Only the historical comparison turns this on (signal_backtest.py).
+        # The server has no pandas-ta, so live signals are scored on the
+        # fallback below, without Bollinger bands, MACD crossovers, the
+        # 50/200-day trend and its crosses. Adding them changes which stocks
+        # are called buy and sell, so they are measured before they are used.
+        self.full_indicators = full_indicators
         self.yahoo_service = YahooFinanceService()
         self.tase_service = TASEService()
 
@@ -411,6 +417,9 @@ class TechnicalAnalystAgent:
         low = df["Low"]
         volume = df["Volume"]
 
+        if self.full_indicators:
+            return self._full_indicators(df)
+
         try:
             if HAS_PANDAS_TA:
                 # RSI
@@ -541,6 +550,46 @@ class TechnicalAnalystAgent:
             indicators["volume_ratio"] = float(df["Volume"].iloc[-1]) / indicators["volume_sma_20"]
 
         return indicators
+
+    def _full_indicators(self, df: pd.DataFrame) -> Dict[str, Any]:
+        """The live fallback plus the readings it leaves out, computed here so
+        no new dependency is needed. RSI, MACD and the averages are the live
+        ones, so a comparison measures only what was missing."""
+        ind = self._manual_indicators(df)
+        close = df["Close"]
+        price = float(close.iloc[-1])
+
+        macd = close.ewm(span=12).mean() - close.ewm(span=26).mean()
+        gap = macd - macd.ewm(span=9).mean()
+        if len(gap) > 1:
+            prev, cur = float(gap.iloc[-2]), float(gap.iloc[-1])
+            ind["macd_crossover"] = ("BULLISH" if prev < 0 <= cur
+                                     else "BEARISH" if prev > 0 >= cur else "NONE")
+
+        if len(close) >= 20:
+            mid = float(close.tail(20).mean())
+            dev = float(close.tail(20).std(ddof=0))
+            upper, lower = mid + 2 * dev, mid - 2 * dev
+            ind.update(bb_upper=upper, bb_middle=mid, bb_lower=lower,
+                       bb_position=(price - lower) / (upper - lower) * 100 if upper > lower else 50.0,
+                       bb_squeeze=(upper - lower) < price * 0.05)
+
+        if ind.get("ma_50") and ind.get("ma_200"):
+            now_up = ind["ma_50"] > ind["ma_200"]
+            ind["ma_trend"] = "BULLISH" if now_up else "BEARISH"
+            # Crossed within the last five bars.
+            if len(close) >= 205:
+                was_up = float(close.iloc[-54:-4].mean()) > float(close.iloc[-204:-4].mean())
+                ind["golden_cross"] = now_up and not was_up
+                ind["death_cross"] = was_up and not now_up
+
+        prev_close = close.shift(1)
+        tr = pd.concat([df["High"] - df["Low"], (df["High"] - prev_close).abs(),
+                        (df["Low"] - prev_close).abs()], axis=1).max(axis=1)
+        if len(tr) >= 14 and price > 0:
+            ind["atr_14"] = float(tr.ewm(alpha=1 / 14).mean().iloc[-1])
+            ind["atr_pct"] = ind["atr_14"] / price * 100
+        return ind
 
     def _find_support_resistance(self, df: pd.DataFrame, lookback: int = 60) -> Tuple[List[float], List[float]]:
         """Find key support and resistance levels using pivot points."""

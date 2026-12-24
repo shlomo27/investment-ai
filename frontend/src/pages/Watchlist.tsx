@@ -8,7 +8,7 @@ import Paywall from "../components/Paywall";
 import { fetchCurrentUser } from "../store/slices/authSlice";
 import { useAppDispatch } from "../store";
 import { setFollowed } from "../services/followed";
-import { stateLabel } from "../i18n/labels";
+import { gateText, stateLabel } from "../i18n/labels";
 
 const Watchlist: React.FC = () => {
   const t = useT();
@@ -426,7 +426,18 @@ const Watchlist: React.FC = () => {
                               day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }) })}
                         </p>
                       )}
-                      {tech.signal_reasoning && (
+                      {/* A held signal explains itself. Under "Buy" the line used to
+                          read "No strong technical signals", about the score only. */}
+                      {gateText(t, tech.signal_gate) && (
+                        <p className="text-xs text-orange-300 mt-2">{gateText(t, tech.signal_gate)}</p>
+                      )}
+                      {tech.signal_reasoning === "No strong technical signals" ? (
+                        !gateText(t, tech.signal_gate) && (
+                          <p className="text-xs text-gray-400 mt-2">
+                            {t("No single strong factor. The score adds up several small ones.", "אין גורם אחד חזק. הציון מורכב מכמה גורמים קטנים.")}
+                          </p>
+                        )
+                      ) : tech.signal_reasoning && (
                         <p dir="auto" className="text-xs text-gray-400 mt-2">{tech.signal_reasoning}</p>
                       )}
                       {tech.support_levels?.length > 0 && (
