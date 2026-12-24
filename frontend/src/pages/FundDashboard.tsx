@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import UserStatsPanel from "../components/Admin/UserStatsPanel";
 import SignalBacktestPanel from "../components/Admin/SignalBacktestPanel";
+import OutcomeAuditPanel from "../components/Admin/OutcomeAuditPanel";
 import { useT, useLocale } from "../i18n/t";
 import { Link } from "react-router-dom";
 import { useAppDispatch, useAppSelector } from "../store";
@@ -592,6 +593,7 @@ const FundDashboard: React.FC = () => {
       <UserStatsPanel />
 
       {/* Time machine: how the technical signals did over past years. */}
+      <OutcomeAuditPanel />
       <SignalBacktestPanel />
 
       {/* Operational status — what an operator actually needs at a glance */}

@@ -207,7 +207,7 @@ const Login: React.FC = () => {
             </svg>
           </div>
           <h1 className="text-2xl font-bold text-white">
-            {t("Investment AI Platform", "מערכת ניתוח השקעות AI")}
+            Investment AI
           </h1>
           <p className="text-gray-400 mt-1 text-sm">
             {t("AI stock research and alerts", "מחקר מניות והתראות מבוססי בינה מלאכותית")}
@@ -512,6 +512,12 @@ const Login: React.FC = () => {
 
         <p className="text-center text-xs text-gray-600 mt-4">
           {t("This platform does not provide regulated investment advice. All decisions are the user's responsibility.", "המערכת אינה מספקת ייעוץ השקעות מוסדר. כל ההחלטות הן באחריות המשתמש.")}
+        </p>
+        {/* Also here, not only on the registration form: signing in with
+            Google or Apple creates an account from this tab. */}
+        <p className="flex justify-center gap-4 text-xs text-gray-500 mt-2">
+          <a href={pageUrl("/terms.html")} className="underline" target="_blank" rel="noreferrer">{t("Terms of Use", "תנאי שימוש")}</a>
+          <a href={pageUrl("/privacy.html")} className="underline" target="_blank" rel="noreferrer">{t("Privacy Policy", "מדיניות פרטיות")}</a>
         </p>
       </div>
     </div>

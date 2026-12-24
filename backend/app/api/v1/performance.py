@@ -42,8 +42,19 @@ async def get_performance_history(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
 ) -> List[Dict[str, Any]]:
-    """List all tracked recommendations with their outcomes."""
+    """Past recommendations with their outcomes: the track record.
+
+    Results only. It used to carry target, stop, expected return, scenarios
+    and allocation for every approved call, to any signed-in account — the
+    research a free plan does not include and an archived card hides."""
     from sqlalchemy import desc
+    from app.core.entitlements import entitlements_for
+    from app.services.performance_service import directional_return, excess_return
+
+    limit = max(1, min(limit, 100))
+    # Calls still running are the feed's to show, under the plan's own limit.
+    if entitlements_for(current_user).recommendation_limit is not None:
+        outcome_only = True
 
     query = select(Recommendation).where(
         Recommendation.status == RecommendationStatus.APPROVED
@@ -62,19 +73,15 @@ async def get_performance_history(
             "type": r.recommendation_type.value,
             "confidence_score": r.confidence_score,
             "entry_price": r.current_price_at_recommendation,
-            "target_price": r.target_price,
-            "stop_loss": r.stop_loss,
-            "expected_return_pct": r.expected_return_pct,
             "outcome_price": r.outcome_price,
-            "outcome_return_pct": r.outcome_return_pct,
-            "outcome_vs_market_pct": r.outcome_vs_market_pct,
+            # In the call's direction, so a sell that worked reads as a gain.
+            "outcome_return_pct": (round(directional_return(r), 2)
+                                   if r.outcome_return_pct is not None else None),
+            "outcome_vs_market_pct": (round(excess_return(r), 2)
+                                      if excess_return(r) is not None else None),
             "outcome_result": r.outcome_result,
             "outcome_date": r.outcome_date.isoformat() if r.outcome_date else None,
             "approved_at": r.approved_at.isoformat() if r.approved_at else None,
-            # Scenario analysis from fundamental_analysis JSON
-            "scenario_analysis": (r.fundamental_analysis or {}).get("scenario_analysis"),
-            "allocation_recommendation": (r.fundamental_analysis or {}).get("allocation_recommendation"),
-            "moat_classification": (r.fundamental_analysis or {}).get("moat_classification"),
         }
         for r in recs
     ]
@@ -203,6 +210,19 @@ async def start_signal_backtest(
         max_symbols=max(5, min(int(payload.get("max_symbols") or 60), 150)),
     ))
     return {"started": True}
+
+
+@router.get("/audit")
+async def get_outcome_audit(
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    """Admin, read-only: how each month's results were measured, against the
+    real index and against the close of day 30."""
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin only")
+    from app.services.performance_service import audit_outcomes
+    return await audit_outcomes(db)
 
 
 @router.get("/signal-backtest")

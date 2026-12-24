@@ -46,3 +46,9 @@ export function stateLabel(t: TFunction, code?: string | null): string {
     default: return (code || "—").replace(/_/g, " ");
   }
 }
+
+/** "2026-06" as a short month in the reader's own language. */
+export function monthLabel(month: string, locale: string): string {
+  const [y, m] = month.split("-").map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString(locale, { month: "short", year: "2-digit" });
+}

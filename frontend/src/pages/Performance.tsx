@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { useT } from "../i18n/t";
+import { useLocale, useT } from "../i18n/t";
+import { monthLabel } from "../i18n/labels";
+import { isNative } from "../platform";
 import { useAppSelector } from "../store";
 import { performanceApi } from "../api/client";
 import PerformanceComparisonChart from "../components/Charts/PerformanceComparisonChart";
@@ -8,6 +10,7 @@ import BacktestChart from "../components/Charts/BacktestChart";
 
 const Performance: React.FC = () => {
   const t = useT();
+  const locale = useLocale();
   const { user } = useAppSelector((s) => s.auth);
   const isHe = user?.preferred_language === "he";
 
@@ -47,13 +50,14 @@ const Performance: React.FC = () => {
             {t("Objective comparison of AI recommendations vs the S&P 500", "השוואה אובייקטיבית בין ביצועי ההמלצות לבין S&P 500")}
           </p>
         </div>
-        <button
+        {/* Browser printing; the phone apps have no print dialog to open. */}
+        {!isNative() && <button
           onClick={() => window.print()}
           className="no-print flex items-center gap-2 text-sm bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 hover:text-white rounded-xl px-4 py-2 transition-colors"
         >
           <span>📄</span>
           {t("Export PDF", "ייצוא PDF")}
-        </button>
+        </button>}
       </div>
 
       {/* KPI Summary */}
@@ -102,15 +106,27 @@ const Performance: React.FC = () => {
           ].map((kpi) => (
             <div key={kpi.label} className="bg-gray-900 rounded-2xl p-5 border border-gray-800">
               <p className="text-xs text-gray-500 mb-1">{kpi.label}</p>
-              <p className={`text-2xl font-bold ${kpi.color}`}>{kpi.value}</p>
+              <p className={`text-2xl font-bold ${kpi.color}`}><bdi dir="ltr">{kpi.value}</bdi></p>
               <p className="text-xs text-gray-600 mt-1">{kpi.sub}</p>
             </div>
           ))}
           {/* How the numbers are counted, once, under the tiles. "352 tracked,
               51% win rate, but only 213 counted" read as an error without it. */}
+          {summary.latest_month && summary.latest_month.win_rate_pct != null && (
+            <p className="col-span-2 md:col-span-4 text-sm text-gray-300 bg-gray-900 border border-gray-800 rounded-xl px-4 py-3">
+              {t("Latest month measured ({month}): {rate}% win rate, {ret} average return, {n} recommendations. The figures above cover the whole period.",
+                 "החודש האחרון שנמדד ({month}): {rate}% הצלחה, תשואה ממוצעת {ret}, {n} המלצות. המספרים שלמעלה הם לכל התקופה.",
+                 {
+                   month: monthLabel(summary.latest_month.month, locale),
+                   rate: summary.latest_month.win_rate_pct,
+                   ret: `\u2066${summary.latest_month.avg_return_pct > 0 ? "+" : ""}${summary.latest_month.avg_return_pct}%\u2069`,
+                   n: summary.latest_month.total,
+                 })}
+            </p>
+          )}
           <p className="col-span-2 md:col-span-4 text-[11px] text-gray-500 leading-relaxed">
-            {t("Buy and sell recommendations only, each measured 30 days after it was made, in its own direction. The win rate counts the {d} calls where the price moved; the {n} where it stayed within ±5% are neither a win nor a loss. New recommendations appear here 30 days after they are made.",
-               "המלצות קנייה ומכירה בלבד, כל אחת נמדדת 30 יום אחרי שניתנה, בכיוון שלה. אחוז ההצלחה נספר מתוך {d} ההמלצות שבהן המחיר זז; {n} שבהן המחיר נשאר בטווח ±5% אינן הצלחה ואינן כישלון. המלצות חדשות מופיעות כאן 30 יום אחרי שניתנו.",
+            {t("Buy and sell recommendations only, each measured once, at least 30 days after it was made, in its own direction. The win rate counts the {d} calls where the price moved; the {n} where it stayed within ±5% are neither a win nor a loss. New recommendations appear here 30 days after they are made.",
+               "המלצות קנייה ומכירה בלבד, כל אחת נמדדת פעם אחת, לפחות 30 יום אחרי שניתנה, בכיוון שלה. אחוז ההצלחה נספר מתוך {d} ההמלצות שבהן המחיר זז; {n} שבהן המחיר נשאר בטווח ±5% אינן הצלחה ואינן כישלון. המלצות חדשות מופיעות כאן 30 יום אחרי שניתנו.",
                { d: summary.win_count + summary.loss_count, n: summary.neutral_count })}
           </p>
         </div>
@@ -144,11 +160,11 @@ const Performance: React.FC = () => {
                   <p className="font-bold text-lg">{item.trade.symbol}</p>
                   <p className="text-xs text-gray-400">{item.trade.type}</p>
                   <p className="text-xs text-gray-500 mt-1">
-                    {item.trade.date ? new Date(item.trade.date).toLocaleDateString(isHe ? "he-IL" : "en-US") : ""}
+                    {item.trade.date ? new Date(item.trade.date).toLocaleDateString(locale) : ""}
                   </p>
                 </div>
                 <p className={`text-2xl font-bold text-${item.color}-400`}>
-                  {item.trade.return_pct > 0 ? "+" : ""}{item.trade.return_pct?.toFixed(2)}%
+                  <bdi dir="ltr">{item.trade.return_pct > 0 ? "+" : ""}{item.trade.return_pct?.toFixed(2)}%</bdi>
                 </p>
               </div>
             </div>
@@ -181,20 +197,20 @@ const Performance: React.FC = () => {
                     <td className="px-5 py-3 font-bold">{r.symbol}</td>
                     <td className="px-4 py-3 text-gray-400 text-xs">{r.type}</td>
                     <td className="px-4 py-3">
-                      {r.entry_price ? `₪${r.entry_price.toFixed(2)}` : "—"}
+                      {r.entry_price ? `${r.symbol.endsWith(".TA") ? "₪" : "$"}${r.entry_price.toFixed(2)}` : "—"}
                     </td>
                     <td className="px-4 py-3">
-                      {r.outcome_price ? `₪${r.outcome_price.toFixed(2)}` : "—"}
+                      {r.outcome_price ? `${r.symbol.endsWith(".TA") ? "₪" : "$"}${r.outcome_price.toFixed(2)}` : "—"}
                     </td>
                     <td className={`px-4 py-3 font-medium ${r.outcome_return_pct >= 0 ? "text-green-400" : "text-red-400"}`}>
-                      {r.outcome_return_pct != null
+                      <bdi dir="ltr">{r.outcome_return_pct != null
                         ? `${r.outcome_return_pct > 0 ? "+" : ""}${r.outcome_return_pct.toFixed(2)}%`
-                        : "—"}
+                        : "—"}</bdi>
                     </td>
                     <td className={`px-4 py-3 font-medium ${r.outcome_vs_market_pct >= 0 ? "text-green-400" : "text-red-400"}`}>
-                      {r.outcome_vs_market_pct != null
+                      <bdi dir="ltr">{r.outcome_vs_market_pct != null
                         ? `${r.outcome_vs_market_pct > 0 ? "+" : ""}${r.outcome_vs_market_pct.toFixed(2)}%`
-                        : "—"}
+                        : "—"}</bdi>
                     </td>
                     <td className={`px-4 py-3 font-bold text-xs ${resultColor(r.outcome_result)}`}>
                       {resultLabel(r.outcome_result)}

@@ -279,7 +279,7 @@ const Dashboard: React.FC = () => {
             ].map(kpi => (
               <div key={kpi.label} className="bg-gray-800 rounded-xl p-3 text-center">
                 <p className="text-xs text-gray-500 mb-1">{kpi.label}</p>
-                <p className={`text-lg font-bold ${kpi.color}`}>{kpi.value}</p>
+                <p className={`text-lg font-bold ${kpi.color}`}><bdi dir="ltr">{kpi.value}</bdi></p>
               </div>
             ))}
           </div>

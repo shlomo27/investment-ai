@@ -125,6 +125,25 @@ def directional_return(rec) -> float:
     return -r if rec.recommendation_type in (_RT.SELL, _RT.STRONG_SELL) else r
 
 
+def market_return(rec) -> Optional[float]:
+    """What the S&P 500 did over the call's own days, recovered from the
+    stored comparison (vs_market() stores market - return for a sell)."""
+    from app.db.models.recommendation import RecommendationType as _RT
+    if rec.outcome_vs_market_pct is None or rec.outcome_return_pct is None:
+        return None
+    if rec.recommendation_type in (_RT.SELL, _RT.STRONG_SELL):
+        return rec.outcome_vs_market_pct + rec.outcome_return_pct
+    return rec.outcome_return_pct - rec.outcome_vs_market_pct
+
+
+def excess_return(rec) -> Optional[float]:
+    """What the call earned beyond simply holding the index for those days.
+    The same question for a buy and for a sell, and the same market the chart
+    draws: a short that lost 1% while the index rose 3% did not beat it."""
+    m = market_return(rec)
+    return None if m is None else directional_return(rec) - m
+
+
 def close_on_or_before(closes: Dict[str, float], when: datetime) -> Optional[float]:
     """The last close at or before a moment (weekends and holidays fall back)."""
     if not closes:
@@ -142,6 +161,17 @@ def vs_market(return_pct: float, market_pct: float, is_sell: bool) -> float:
     return minus market for every call, so a short that worked counted
     against the record."""
     return (market_pct - return_pct) if is_sell else (return_pct - market_pct)
+
+
+async def _daily_closes(symbol: str, since: datetime) -> Dict[str, float]:
+    """A stock's daily closes from shortly before a date, {} when unavailable."""
+    try:
+        from app.services.market_data.alpaca_service import get_alpaca_service
+        days = (datetime.now(timezone.utc) - since).days + 10
+        bars = (await get_alpaca_service().get_bars_multi([symbol], days=days)).get(symbol) or []
+        return {b["date"]: float(b["close"]) for b in bars}
+    except Exception:
+        return {}
 
 
 class PerformanceService:
@@ -189,16 +219,27 @@ class PerformanceService:
                 if not entry_price or entry_price <= 0:
                     continue
 
+                approved = rec.approved_at if rec.approved_at.tzinfo else rec.approved_at.replace(tzinfo=timezone.utc)
+                # Measured late (the job was down): use the close of day 30,
+                # not whatever the price is by now.
+                measured_at = datetime.now(timezone.utc)
+                spy_end = spy_now
+                if (measured_at - approved).days > OUTCOME_CHECK_DAYS + 3:
+                    due = approved + timedelta(days=OUTCOME_CHECK_DAYS)
+                    due_close = close_on_or_before(await _daily_closes(rec.symbol, approved), due)
+                    if due_close:
+                        current_price, measured_at = due_close, due
+                        spy_end = close_on_or_before(closes, due)
+
                 return_pct = (current_price - entry_price) / entry_price * 100
 
                 # What the S&P 500 actually did over the same days; the old
                 # prorated 10% a year only when SPY's closes are unavailable.
-                approved = rec.approved_at if rec.approved_at.tzinfo else rec.approved_at.replace(tzinfo=timezone.utc)
                 spy_then = close_on_or_before(closes, approved)
-                if spy_then and spy_now:
-                    market_return_pct = (spy_now - spy_then) / spy_then * 100
+                if spy_then and spy_end:
+                    market_return_pct = (spy_end - spy_then) / spy_then * 100
                 else:
-                    days_held = (datetime.now(timezone.utc) - approved).days
+                    days_held = (measured_at - approved).days
                     market_return_pct = (SPY_ANNUAL_RETURN / 365) * days_held * 100
 
                 # Determine result considering recommendation direction
@@ -227,7 +268,7 @@ class PerformanceService:
                 rec.outcome_price = round(current_price, 4)
                 rec.outcome_return_pct = round(return_pct, 2)
                 rec.outcome_vs_market_pct = round(vs_market(return_pct, market_return_pct, is_sell), 2)
-                rec.outcome_date = datetime.now(timezone.utc)
+                rec.outcome_date = measured_at
                 rec.outcome_tracked_at = datetime.now(timezone.utc)
                 rec.outcome_result = outcome
                 tracked += 1
@@ -274,7 +315,14 @@ class PerformanceService:
         # Averaging the raw stock move counted every successful short as a loss.
         _SELLS = (_RT.SELL, _RT.STRONG_SELL)
         returns = [directional_return(r) for r in tracked]
-        vs_market = [r.outcome_vs_market_pct for r in tracked if r.outcome_vs_market_pct is not None]
+        vs_market = [x for x in (excess_return(r) for r in tracked) if x is not None]
+
+        # The newest month measured, beside the all-time figure: one busy good
+        # month can hold the total up long after results have turned.
+        last_key = max(r.approved_at.strftime("%Y-%m") for r in tracked)
+        last = [r for r in tracked if r.approved_at.strftime("%Y-%m") == last_key]
+        last_w = sum(1 for r in last if r.outcome_result == "WIN")
+        last_l = sum(1 for r in last if r.outcome_result == "LOSS")
 
         best = max(tracked, key=directional_return)
         worst = min(tracked, key=directional_return)
@@ -299,6 +347,12 @@ class PerformanceService:
             "win_rate_of_all_pct": round(len(wins) / len(tracked) * 100, 1),
             "avg_return_pct": round(sum(returns) / len(returns), 2) if returns else 0.0,
             "avg_vs_market_pct": round(sum(vs_market) / len(vs_market), 2) if vs_market else 0.0,
+            "latest_month": {
+                "month": last_key,
+                "total": len(last),
+                "win_rate_pct": round(last_w / (last_w + last_l) * 100, 1) if last_w + last_l else None,
+                "avg_return_pct": round(sum(directional_return(r) for r in last) / len(last), 2),
+            },
             "best_trade": {
                 "symbol": best.symbol,
                 "return_pct": round(directional_return(best), 2),
@@ -318,8 +372,8 @@ class PerformanceService:
                     "type": r.recommendation_type.value,
                     "entry_price": r.current_price_at_recommendation,
                     "outcome_price": r.outcome_price,
-                    "return_pct": r.outcome_return_pct,
-                    "vs_market_pct": r.outcome_vs_market_pct,
+                    "return_pct": round(directional_return(r), 2),
+                    "vs_market_pct": round(excess_return(r), 2) if excess_return(r) is not None else None,
                     "result": r.outcome_result,
                     "date": r.approved_at.isoformat() if r.approved_at else None,
                 }
@@ -354,9 +408,10 @@ class PerformanceService:
         for rec in recs:
             month_key = rec.approved_at.strftime("%Y-%m")
             ai_return = directional_return(rec)
-            # The market over the same days, implied by the stored
-            # comparison, so the chart and the summary agree.
-            spy_est = ai_return - (rec.outcome_vs_market_pct or 0.0)
+            # The market over the same days. It was derived as the call's return
+            # minus its excess, which for a sell gives MINUS the market.
+            m = market_return(rec)
+            spy_est = m if m is not None else ai_return
             monthly[month_key].append({"ai": ai_return, "spy_est": spy_est})
 
 
@@ -448,8 +503,8 @@ class PerformanceService:
             else:
                 m["neutral"] += 1
             m["returns"].append(directional_return(rec))
-            if rec.outcome_vs_market_pct is not None:
-                m["vs_market"].append(rec.outcome_vs_market_pct)
+            if excess_return(rec) is not None:
+                m["vs_market"].append(excess_return(rec))
 
         timeline = []
         for month in sorted(monthly.keys()):
@@ -763,3 +818,90 @@ async def recompute_vs_market(db: AsyncSession) -> Dict[str, Any]:
         updated += 1
     await db.flush()
     return {"updated": updated, "skipped": skipped, "spy_days": len(closes)}
+
+
+async def audit_outcomes(db: AsyncSession) -> Dict[str, Any]:
+    """How the track record was measured, by month of approval. Read-only.
+
+    Sets what is stored beside two independent readings: what SPY really did
+    over the same days, and what each call would show at the close of day 30.
+    The page says calls are measured after 30 days; nothing recorded whether
+    they were, or whether the market figure is SPY's or the 10%-a-year
+    stand-in used when its history was unavailable."""
+    from collections import defaultdict
+    from statistics import median
+    from app.db.models.recommendation import RecommendationType as _RT
+    from app.services.market_data.alpaca_service import get_alpaca_service
+
+    recs = (await db.execute(
+        select(Recommendation).where(_scored_filter()).order_by(Recommendation.approved_at)
+    )).scalars().all()
+    if not recs:
+        return {"months": [], "total": None}
+
+    def utc(d):
+        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+    spy = await spy_closes()
+    span = (datetime.now(timezone.utc) - utc(recs[0].approved_at)).days + 10
+    bars = await get_alpaca_service().get_bars_multi(sorted({r.symbol for r in recs}), days=span)
+    closes = {s: {b["date"]: float(b["close"]) for b in bs} for s, bs in bars.items()}
+
+    def pct(a, b):
+        return (b - a) / a * 100 if a and b else None
+
+    rows = []
+    for r in recs:
+        sell = r.recommendation_type in (_RT.SELL, _RT.STRONG_SELL)
+        start = utc(r.approved_at)
+        end = utc(r.outcome_date or r.outcome_tracked_at or r.approved_at)
+        due = start + timedelta(days=OUTCOME_CHECK_DAYS)
+        c = closes.get(r.symbol) or {}
+        entry, at_start = r.current_price_at_recommendation, close_on_or_before(c, start)
+        # Bars are split-adjusted and the stored entry is not.
+        if entry and at_start and abs(at_start / entry - 1) > 0.15:
+            entry = at_start
+        raw30 = pct(entry, close_on_or_before(c, due))
+        held = (end - start).days
+        rows.append({
+            "month": start.strftime("%Y-%m"), "symbol": r.symbol, "sell": sell, "held": held,
+            "ret": directional_return(r), "market": market_return(r),
+            "real": pct(close_on_or_before(spy, start), close_on_or_before(spy, end)),
+            "assumed": SPY_ANNUAL_RETURN / 365 * held * 100,
+            "ret30": None if raw30 is None else (-raw30 if sell else raw30),
+            "market30": pct(close_on_or_before(spy, start), close_on_or_before(spy, due)),
+            "result": r.outcome_result,
+        })
+
+    def avg(xs):
+        xs = [x for x in xs if x is not None]
+        return round(sum(xs) / len(xs), 2) if xs else None
+
+    def block(name, g):
+        w = sum(1 for x in g if x["result"] == "WIN")
+        l = sum(1 for x in g if x["result"] == "LOSS")
+        w30 = sum(1 for x in g if x["ret30"] is not None and x["ret30"] >= WIN_THRESHOLD_PCT)
+        l30 = sum(1 for x in g if x["ret30"] is not None and x["ret30"] <= LOSS_THRESHOLD_PCT)
+        both = [x for x in g if x["ret30"] is not None and x["market30"] is not None]
+        return {
+            "month": name, "calls": len(g), "stocks": len({x["symbol"] for x in g}),
+            "sells": sum(1 for x in g if x["sell"]),
+            "days_min": min(x["held"] for x in g), "days_median": median(x["held"] for x in g),
+            "days_max": max(x["held"] for x in g),
+            "win_rate": round(w / (w + l) * 100, 1) if w + l else None,
+            "avg_return": avg(x["ret"] for x in g), "avg_market": avg(x["market"] for x in g),
+            "real_market": avg(x["real"] for x in g),
+            # Stored figures that equal the stand-in rather than the index.
+            "assumed_market": sum(1 for x in g if x["market"] is not None
+                                  and abs(x["market"] - x["assumed"]) < 0.02
+                                  and (x["real"] is None or abs(x["market"] - x["real"]) > 0.05)),
+            "win_rate_30": round(w30 / (w30 + l30) * 100, 1) if w30 + l30 else None,
+            "avg_return_30": avg(x["ret30"] for x in both),
+            "avg_market_30": avg(x["market30"] for x in both),
+            "measured_30": len(both),
+        }
+
+    months = defaultdict(list)
+    for x in rows:
+        months[x["month"]].append(x)
+    return {"months": [block(m, months[m]) for m in sorted(months)], "total": block("all", rows)}

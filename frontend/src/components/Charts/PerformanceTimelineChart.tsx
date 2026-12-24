@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { useT } from "../../i18n/t";
+import { useLocale, useT } from "../../i18n/t";
+import { monthLabel } from "../../i18n/labels";
 import {
   ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid,
   Tooltip, Legend, ResponsiveContainer, ReferenceLine,
@@ -30,6 +31,7 @@ const CustomTooltip = ({ active, payload, label, isHe }: any) => {
 
 const PerformanceTimelineChart: React.FC<Props> = ({ isHe = false }) => {
   const t = useT();
+  const locale = useLocale();
   const [data, setData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -50,13 +52,7 @@ const PerformanceTimelineChart: React.FC<Props> = ({ isHe = false }) => {
     );
   }
 
-  const formatMonth = (m: string) => {
-    const [year, month] = m.split("-");
-    return new Date(parseInt(year), parseInt(month) - 1, 1)
-      .toLocaleDateString(isHe ? "he-IL" : "en-US", { month: "short", year: "2-digit" });
-  };
-
-  const points = data.map((d) => ({ ...d, label: formatMonth(d.month) }));
+  const points = data.map((d) => ({ ...d, label: monthLabel(d.month, locale) }));
 
   return (
     <div className="bg-gray-900 rounded-2xl border border-gray-800 overflow-hidden">

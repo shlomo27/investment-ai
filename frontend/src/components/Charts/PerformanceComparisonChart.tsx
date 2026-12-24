@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from "react";
-import { useT } from "../../i18n/t";
+import { useLocale, useT } from "../../i18n/t";
+import { monthLabel } from "../../i18n/labels";
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
   Legend, ResponsiveContainer, ReferenceLine, Area, AreaChart,
 } from "recharts";
 import { performanceApi } from "../../api/client";
+
+const signed = (v?: number) => `\u2066${(v ?? 0) > 0 ? "+" : ""}${v ?? 0}%\u2069`;
 
 interface Props {
   isHe?: boolean;
@@ -21,18 +24,18 @@ const CustomTooltip = ({ active, payload, label, isHe }: any) => {
       <p className="text-gray-400 mb-2 font-medium">{label}</p>
       {ai && (
         <p className="text-green-400 mb-1">
-          AI: ${ai.value.toFixed(2)} ({payload[0]?.payload?.ai_month_return > 0 ? "+" : ""}{payload[0]?.payload?.ai_month_return}%)
+          AI: ${ai.value.toFixed(2)} ({t("this month {pct}", "החודש {pct}", { pct: signed(payload[0]?.payload?.ai_month_return) })})
         </p>
       )}
       {spy && (
         <p className="text-blue-400 mb-1">
-          S&P 500: ${spy.value.toFixed(2)} ({payload[0]?.payload?.spy_month_return > 0 ? "+" : ""}{payload[0]?.payload?.spy_month_return}%)
+          S&P 500: ${spy.value.toFixed(2)} ({t("this month {pct}", "החודש {pct}", { pct: signed(payload[0]?.payload?.spy_month_return) })})
         </p>
       )}
       {alpha !== null && (
         <p className={`font-bold mt-1 ${parseFloat(alpha) >= 0 ? "text-green-300" : "text-red-300"}`}>
           {/* Cumulative, not the per-trade excess return in the KPI row above. */}
-          {t("Cumulative alpha:", "Alpha מצטברת:")} {parseFloat(alpha) >= 0 ? "+" : ""}{alpha}
+          {t("Cumulative gap vs S&P 500", "פער מצטבר מול S&P 500")}: {parseFloat(alpha) >= 0 ? "+" : ""}{alpha}
         </p>
       )}
       {payload[0]?.payload?.trade_count !== undefined && (
@@ -44,6 +47,7 @@ const CustomTooltip = ({ active, payload, label, isHe }: any) => {
 
 const PerformanceComparisonChart: React.FC<Props> = ({ isHe = false }) => {
   const t = useT();
+  const locale = useLocale();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -84,19 +88,13 @@ const PerformanceComparisonChart: React.FC<Props> = ({ isHe = false }) => {
   const spyColor = "#60a5fa";
   const aiWins = data.total_ai_return > data.total_spy_return;
 
-  const formatMonth = (m: string) => {
-    const [year, month] = m.split("-");
-    const d = new Date(parseInt(year), parseInt(month) - 1, 1);
-    return d.toLocaleDateString(isHe ? "he-IL" : "en-US", { month: "short", year: "2-digit" });
-  };
-
-  const points = data.data_points.map((d: any) => ({ ...d, label: formatMonth(d.month) }));
+  const points = data.data_points.map((d: any) => ({ ...d, label: monthLabel(d.month, locale) }));
 
   return (
     <div className="bg-gray-900 rounded-2xl border border-gray-800 overflow-hidden">
       {/* Header */}
       <div className="p-5 border-b border-gray-800">
-        <div className="flex items-start justify-between">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="font-bold text-base">
               {t("AI vs S&P 500 — Cumulative Return", "AI מול S&P 500 — השוואה מצטברת")}
@@ -115,13 +113,13 @@ const PerformanceComparisonChart: React.FC<Props> = ({ isHe = false }) => {
             <div className="text-right">
               <p className="text-xs text-gray-500">{t("AI Return", "AI תשואה")}</p>
               <p className={`text-lg font-bold ${data.total_ai_return >= 0 ? "text-green-400" : "text-red-400"}`}>
-                {data.total_ai_return > 0 ? "+" : ""}{data.total_ai_return}%
+                <bdi dir="ltr">{data.total_ai_return > 0 ? "+" : ""}{data.total_ai_return}%</bdi>
               </p>
             </div>
             <div className="text-right">
               <p className="text-xs text-gray-500">S&P 500</p>
               <p className={`text-lg font-bold ${data.total_spy_return >= 0 ? "text-blue-400" : "text-red-400"}`}>
-                {data.total_spy_return > 0 ? "+" : ""}{data.total_spy_return}%
+                <bdi dir="ltr">{data.total_spy_return > 0 ? "+" : ""}{data.total_spy_return}%</bdi>
               </p>
             </div>
             <div className={`px-3 py-1.5 rounded-xl text-sm font-bold border ${
@@ -129,7 +127,7 @@ const PerformanceComparisonChart: React.FC<Props> = ({ isHe = false }) => {
                 ? "bg-green-900/30 border-green-700/50 text-green-300"
                 : "bg-red-900/30 border-red-700/50 text-red-300"
             }`}>
-              {t("Cumulative alpha", "Alpha מצטברת")} {data.alpha > 0 ? "+" : ""}{data.alpha}%
+              {t("Cumulative gap vs S&P 500", "פער מצטבר מול S&P 500")} <bdi dir="ltr">{data.alpha > 0 ? "+" : ""}{data.alpha}%</bdi>
             </div>
           </div>
         </div>
@@ -166,6 +164,8 @@ const PerformanceComparisonChart: React.FC<Props> = ({ isHe = false }) => {
               tick={{ fill: "#6b7280", fontSize: 11 }}
               tickLine={false}
               axisLine={false}
+              // Around the data, not from $0, where the two lines merged.
+              domain={[(min: number) => Math.floor(Math.min(min, 100) - 2), (max: number) => Math.ceil(Math.max(max, 100) + 2)]}
               tickFormatter={(v) => `$${v}`}
               width={52}
             />

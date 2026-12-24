@@ -1034,6 +1034,16 @@ export const watchlistApi = {
 
 // ─── Performance API ──────────────────────────────────────────────────────────
 
+/** One month of the track-record check. "assumed" counts results whose stored
+ *  market figure is the 10%-a-year stand-in; "_30" is the close of day 30. */
+export interface OutcomeAudit {
+  month: string; calls: number; stocks: number; sells: number;
+  days_min: number; days_median: number; days_max: number;
+  win_rate: number | null; avg_return: number | null; avg_market: number | null;
+  real_market: number | null; assumed_market: number;
+  win_rate_30: number | null; avg_return_30: number | null; avg_market_30: number | null; measured_30: number;
+}
+
 export type BacktestStat = { n: number; hit_pct: number; avg: number; median: number;
   avg_vs_spy: number | null; beat_spy_pct: number | null };
 export type BacktestBlock = { n: number; h5?: BacktestStat; h20?: BacktestStat; h60?: BacktestStat;
@@ -1070,6 +1080,12 @@ export const performanceApi = {
     const response = await api.get("/performance/history", {
       params: { limit, outcome_only: outcomeOnly },
     });
+    return response.data;
+  },
+
+  /** Admin: how the track record was measured. Reads many price histories. */
+  audit: async (): Promise<{ months: OutcomeAudit[]; total: OutcomeAudit | null }> => {
+    const response = await api.get("/performance/audit", { timeout: 90000 });
     return response.data;
   },
 

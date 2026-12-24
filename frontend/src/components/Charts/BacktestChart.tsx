@@ -30,7 +30,7 @@ const BacktestChart: React.FC<Props> = ({ isHe }) => {
   }, []);
 
   const fmt = (v: number) =>
-    `₪${v.toLocaleString("en", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+    `$${v.toLocaleString("en", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
 
   const CustomTooltip = ({ active, payload, label }: any) => {
     if (!active || !payload?.length) return null;
@@ -58,7 +58,7 @@ const BacktestChart: React.FC<Props> = ({ isHe }) => {
     );
   }
 
-  if (!data || data.data_points?.length === 0) {
+  if (!data?.data_points?.length) {
     return (
       <div className="bg-gray-900 rounded-2xl border border-gray-800 p-8 text-center">
         <p className="text-3xl mb-3">📊</p>
@@ -112,7 +112,7 @@ const BacktestChart: React.FC<Props> = ({ isHe }) => {
           <p className="text-xs text-gray-500 mt-0.5">
             {t("{capital} equal-weight across {trades} recommendations",
                 "{capital} מושקע שווה בכל {trades} המלצות",
-                { capital: `₪${initial_capital?.toLocaleString("en")}`, trades: total_trades })}
+                { capital: `$${initial_capital?.toLocaleString("en")}`, trades: total_trades })}
           </p>
         </div>
         <div className="text-right">
@@ -155,7 +155,7 @@ const BacktestChart: React.FC<Props> = ({ isHe }) => {
               tick={{ fill: "#6b7280", fontSize: 10 }}
               axisLine={false}
               tickLine={false}
-              tickFormatter={(v) => `₪${(v / 1000).toFixed(0)}k`}
+              tickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`}
             />
             <Tooltip content={<CustomTooltip />} />
             <ReferenceLine y={initial_capital} stroke="#4b5563" strokeDasharray="4 4" />
