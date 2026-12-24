@@ -163,8 +163,8 @@ def _guidance(news_action: str, ta_signal: str) -> dict:
     """What the reader should take from a news alert, as a holder or not."""
     momentum = ("חיובי" if ta_signal in ("BUY_NOW", "STRONG_BUY")
                 else "שלילי" if ta_signal in ("SELL_NOW", "STRONG_SELL") else "ניטרלי")
-    tail = (f" המומנטום הטכני כרגע {momentum}. אם קריאת החדשות תתהפך, תקבל התראה. "
-            f"שינוי במומנטום יופיע בעדכון הבוקר.")
+    tail = (f" המצב הטכני כרגע {momentum}. אם קריאת החדשות תתהפך, תקבל התראה. "
+            f"שינוי במצב הטכני יופיע בעדכון הבוקר.")
     if news_action == "SELL":
         return {"holder": "כדאי לקרוא את הכתבה ולוודא שיש לך סטופ." + tail,
                 "watcher": "כדאי לקרוא את הכתבה לפני שמחליטים." + tail}

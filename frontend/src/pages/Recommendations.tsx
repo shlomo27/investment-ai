@@ -144,6 +144,9 @@ const sortOptions = (t: TFunction): SortOption<SortKey>[] => [
     hint: t("Alphabetical", "סדר אלפביתי") },
 ];
 
+/** Sorts by figures an archive card does not show. */
+const HIDDEN_SORTS: SortKey[] = ["rr", "upside", "confidence"];
+
 const SORT_SHORT: Record<SortKey, { he: string; en: string }> = {
   rr: { he: "סיכוי/סיכון", en: "R/R" },
   confidence: { he: "ביטחון", en: "Conf" },
@@ -354,11 +357,15 @@ const Recommendations: React.FC = () => {
   // row to SORTERS, and no ordering can silently fall through to "unsorted".
   // Archived cards (no target or stop shown) go after the current ones,
   // whatever the sort.
+  // Archive cards hide their target and confidence, so a list of nothing else
+  // is not offered a sort by them; it is in order of date.
+  const archiveOnly = _filtered.length > 0 && _filtered.every((r) => r.archived);
+  const shownSort: SortKey = archiveOnly && HIDDEN_SORTS.includes(sortBy) ? "newest" : sortBy;
   const filteredRecs = [..._filtered].sort(
     (a, b) => Number(!!a.archived) - Number(!!b.archived)
       // Sorting the archive by upside, risk/reward or confidence would rank it
       // by the very numbers its cards hide.
-      || (a.archived && ["rr", "upside", "confidence"].includes(sortBy)
+      || (a.archived && HIDDEN_SORTS.includes(sortBy)
         ? SORTERS.symbol(a, b)
         : SORTERS[sortBy](a, b)));
 
@@ -628,7 +635,14 @@ const Recommendations: React.FC = () => {
                         )}
                         {recType && (
                           <span className={`text-xs px-2 py-0.5 rounded border ${recBadgeClass(recType)}`}>
-                            {recType.replace("_", " ")}
+                            {recTypeLabel(t, recType)}
+                          </span>
+                        )}
+                        {/* An alert is true of its day. A day later it is
+                            history, and must not read as the state now. */}
+                        {sym && Date.now() - new Date(notif.sent_at).getTime() > 24 * 3600 * 1000 && (
+                          <span className="text-xs px-2 py-0.5 rounded bg-gray-800 text-gray-400 border border-gray-700">
+                            🕘 {t("As of {d}", "נכון ל־{d}", { d: new Date(notif.sent_at).toLocaleDateString(locale, { day: "numeric", month: "numeric" }) })}
                           </span>
                         )}
                       </div>
@@ -885,7 +899,7 @@ const Recommendations: React.FC = () => {
               >
                 {f === "LONG" ? `${t("Positive analysis", "ניתוח חיובי")} (${longCount})`
                   : f === "ENTRY" ? `🟢 ${t("Both positive", "שניהם חיוביים")} (${entryNow.length})`
-                  : f === "TECH_BUY" ? `📈 ${t("Positive momentum", "מומנטום חיובי")} (${techBuy.length + watchTechBuy.length})`
+                  : f === "TECH_BUY" ? `📈 ${t("Technically positive", "טכני חיובי")} (${techBuy.length + watchTechBuy.length})`
                   : `${t("All", "הכל")} (${topPicks.length})`}
               </button>
             ))}
@@ -901,11 +915,11 @@ const Recommendations: React.FC = () => {
               className="flex-1 min-w-[8rem] md:flex-none md:w-36 px-3 py-1.5 rounded-lg text-xs bg-gray-900 text-gray-200 border border-gray-800 placeholder-gray-600 focus:border-blue-600 focus:outline-none"
             />
             <SortMenu
-              options={sortOptions(t)}
-              value={sortBy}
+              options={sortOptions(t).filter((o) => !archiveOnly || !HIDDEN_SORTS.includes(o.key))}
+              value={shownSort}
               onChange={setSortBy}
               isHe={isHe}
-              shortLabel={isHe ? SORT_SHORT[sortBy].he : SORT_SHORT[sortBy].en}
+              shortLabel={isHe ? SORT_SHORT[shownSort].he : SORT_SHORT[shownSort].en}
             />
           </div>
 
@@ -931,7 +945,7 @@ const Recommendations: React.FC = () => {
                     </div>
                     <div className="text-end shrink-0">
                       <p className="text-green-400 font-bold text-sm">
-                        {sig === "STRONG_BUY" ? t("Strong positive momentum", "מומנטום חיובי חזק") : t("Positive momentum", "מומנטום חיובי")}
+                        {sig === "STRONG_BUY" ? t("Technically very positive", "טכני חיובי מאוד") : t("Technically positive", "טכני חיובי")}
                       </p>
                       {w.current_price ? <p className="text-xs text-gray-400 num" dir="ltr">${Number(w.current_price).toFixed(2)}</p> : null}
                     </div>
@@ -954,18 +968,18 @@ const Recommendations: React.FC = () => {
                 </>
               ) : dirFilter === "ENTRY" ? (
                 <>
-                  <p>{t("No stock has both a positive analysis and positive momentum right now", "כרגע אין מניה שגם הניתוח וגם המומנטום שלה חיוביים")}</p>
+                  <p>{t("No stock is positive on both the analysis and the technical reading right now", "כרגע אין מניה שגם הניתוח וגם המצב הטכני שלה חיוביים")}</p>
                   <p className="text-sm mt-1">
-                    {t("This lists stocks with a positive analysis at 60%+ confidence and positive technical momentum. It describes them; it does not tell you to buy.",
-                       "כאן מופיעות מניות עם ניתוח חיובי בביטחון 60% ומעלה, שגם המומנטום הטכני שלהן חיובי. זה תיאור מצב, ולא הוראה לקנות.")}
+                    {t("This lists stocks with a positive analysis at 60%+ confidence and a positive technical reading. It describes them; it does not tell you to buy.",
+                       "כאן מופיעות מניות עם ניתוח חיובי בביטחון 60% ומעלה, שגם המצב הטכני שלהן חיובי. זה תיאור מצב, ולא הוראה לקנות.")}
                   </p>
                 </>
               ) : dirFilter === "TECH_BUY" ? (
                 <>
-                  <p>{t("No stock has positive technical momentum right now", "כרגע אין מניה עם מומנטום טכני חיובי")}</p>
+                  <p>{t("No stock is technically positive right now", "כרגע אין מניה שהמצב הטכני שלה חיובי")}</p>
                   <p className="text-sm mt-1">
-                    {t("The technical signal describes the trend. It does not predict where the price will go.",
-                       "הסיגנל הטכני מתאר את המגמה. הוא לא חוזה לאן המחיר ילך.")}
+                    {t("The technical reading sums up several indicators. It does not predict where the price will go.",
+                       "המצב הטכני מסכם כמה אינדיקטורים. הוא לא חוזה לאן המחיר ילך.")}
                   </p>
                 </>
               ) : (

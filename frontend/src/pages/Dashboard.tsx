@@ -86,8 +86,8 @@ const Dashboard: React.FC = () => {
 
   // Direct t() calls: the string scanner only sees literals passed to t().
   const sigStyle = (sig: string) =>
-    sig.includes("BUY") ? { cls: "text-green-400", label: t("Positive momentum", "מומנטום חיובי") }
-    : sig.includes("SELL") ? { cls: "text-red-400", label: t("Negative momentum", "מומנטום שלילי") }
+    sig.includes("BUY") ? { cls: "text-green-400", label: t("Technically positive", "טכני חיובי") }
+    : sig.includes("SELL") ? { cls: "text-red-400", label: t("Technically negative", "טכני שלילי") }
     : sig ? { cls: "text-yellow-400", label: t("Neutral", "ניטרלי") }
     // Not read yet is not "neutral".
     : { cls: "text-gray-500", label: "—" };
@@ -132,7 +132,7 @@ const Dashboard: React.FC = () => {
       <div className="grid grid-cols-3 gap-3">
         {[
           { to: "/watchlist", value: watch === null ? "…" : watched.length, label: t("Following", "במעקב"), cls: "text-white" },
-          { to: "/recommendations", value: watch === null ? "…" : entryCount, label: t("Followed, analysis and momentum positive", "מהמעקב, ניתוח ומומנטום חיוביים"), cls: entryCount > 0 ? "text-green-400" : "text-white" },
+          { to: "/recommendations", value: watch === null ? "…" : entryCount, label: t("Followed, positive on both", "מהמעקב, חיוביות בשניהם"), cls: entryCount > 0 ? "text-green-400" : "text-white" },
           { to: "/recommendations", value: unreadCount ?? 0, label: t("New alerts", "התראות חדשות"), cls: (unreadCount ?? 0) > 0 ? "text-blue-400" : "text-white" },
         ].map((c) => (
           <Link key={c.label} to={c.to} className="bg-gray-900 hover:bg-gray-800 rounded-2xl p-4 border border-gray-800 text-center transition-colors">

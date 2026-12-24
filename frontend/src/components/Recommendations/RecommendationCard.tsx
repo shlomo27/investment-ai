@@ -196,10 +196,10 @@ const RecommendationCard: React.FC<Props> = ({
                 const against = (tech?.trend_warning || rec.technical_analysis?.trend_warning)?.rule === "DOWNTREND";
                 if (against || weakMarket) {
                   return <span className="inline-block mt-1 mr-1 text-xs px-2 py-0.5 rounded-full bg-orange-900/40 text-orange-300 border border-orange-700/40">⚠️ {
-                    against ? t("Momentum against the main trend: higher risk", "מומנטום נגד המגמה הראשית: סיכון גבוה")
+                    against ? t("Against the main trend: higher risk", "נגד המגמה הראשית: סיכון גבוה")
                             : t("Weak market: higher risk", "שוק חלש: סיכון גבוה")}</span>;
                 }
-                return <span className="inline-block mt-1 mr-1 text-xs px-2 py-0.5 rounded-full bg-green-900/50 text-green-300 border border-green-600/50">🟢 {t("Analysis and momentum positive", "הניתוח והמומנטום חיוביים")}</span>;
+                return <span className="inline-block mt-1 mr-1 text-xs px-2 py-0.5 rounded-full bg-green-900/50 text-green-300 border border-green-600/50">🟢 {t("Analysis and technical positive", "הניתוח והמצב הטכני חיוביים")}</span>;
               }
               // WAIT and SELL are NOT the same state and must not share a
               // badge. WAIT means the technical has not confirmed entry yet.

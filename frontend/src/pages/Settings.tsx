@@ -350,7 +350,7 @@ const Settings: React.FC = () => {
         ))}
 
         <p className="text-[11px] text-gray-500">
-          {t("Changes in technical momentum appear in the morning update.", "שינויים במומנטום הטכני מופיעים בעדכון הבוקר.")}
+          {t("Changes in the technical reading appear in the morning update.", "שינויים במצב הטכני מופיעים בעדכון הבוקר.")}
         </p>
 
         {/* Alert frequency */}

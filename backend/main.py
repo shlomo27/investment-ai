@@ -353,6 +353,8 @@ async def lifespan(app: FastAPI):
                             await recompute_vs_market_once()
                             await fill_missing_names()
                             await measure_day30_outcomes()
+                            from app.workers.old_alerts import neutralise_old_alerts
+                            await neutralise_old_alerts()
                             await baseline_market_regime_once()
                             await dedupe_live_recommendations()
                         except Exception as maint_exc:

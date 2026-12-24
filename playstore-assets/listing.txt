@@ -14,13 +14,13 @@ AI RESEARCH
 Each analysis combines company filings, price history, valuation, news and insider activity. You get a bottom line, a target price, a stop loss and the reasoning behind them, plus a confidence level that is explained rather than just shown.
 
 TECHNICAL SIGNALS
-Candlestick charts with moving averages, Bollinger Bands, support and resistance, Fibonacci levels, RSI and MACD. Each stock gets a momentum reading (positive, neutral or negative). It describes the trend; it does not predict the price.
+Candlestick charts with moving averages, Bollinger Bands, support and resistance, Fibonacci levels, RSI and MACD. Each stock gets a technical reading (positive, neutral or negative) that sums up the indicators. It does not predict the price.
 
 MARKET VIEW
 A plain-language summary of the overall market: trend, stress indicators, breadth and global markets, with an alert when the market condition changes.
 
 FOLLOW AND GET ALERTED
-Follow the stocks you care about. You get an alert when a stock closes past its stop loss or target, when it reaches a price you set, and before its earnings report, in the app and optionally on Telegram. A morning update shows how your stocks moved and which changed momentum.
+Follow the stocks you care about. You get an alert when a stock closes past its stop loss or target, when it reaches a price you set, and before its earnings report, in the app and optionally on Telegram. A morning update shows how your stocks moved and which changed technical reading.
 
 AN HONEST TRACK RECORD
 Past analyses are measured against the S&P 500, wins and losses alike.

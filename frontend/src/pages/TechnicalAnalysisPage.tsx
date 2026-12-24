@@ -537,10 +537,10 @@ const TechnicalAnalysisPage: React.FC = () => {
       {ta?.trend_warning && (
         <div className="rounded-xl border border-orange-800/40 bg-orange-950/30 px-4 py-3 text-sm text-orange-200">
           {ta.trend_warning.rule === "DOWNTREND"
-            ? t("Positive momentum against the main trend: the stock is in a downtrend, so the risk is higher.",
-                "מומנטום חיובי נגד המגמה הראשית: המניה במגמת ירידה, ולכן הסיכון גבוה יותר.")
-            : t("Negative momentum against the main trend: the stock is in an uptrend.",
-                "מומנטום שלילי נגד המגמה הראשית: המניה במגמת עלייה.")}
+            ? t("Technically positive against the main trend: the stock is in a downtrend, so the risk is higher.",
+                "המצב הטכני חיובי, אבל המניה במגמת ירידה, ולכן הסיכון גבוה יותר.")
+            : t("Technically negative against the main trend: the stock is in an uptrend.",
+                "המצב הטכני שלילי, אבל המניה במגמת עלייה.")}
         </div>
       )}
       {ta?.signal_gate && (() => {

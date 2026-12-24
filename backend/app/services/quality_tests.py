@@ -63,6 +63,14 @@ def summary(values: List[float], periods: List[str], seed: int = 7) -> Dict[str,
     return out
 
 
+def blocks(rows: List[Dict[str, Any]], days: int) -> List[str]:
+    """The period each call is resampled in. Results over 90 days of calls made
+    a week apart share twelve weeks of prices: treated as separate, they made
+    the range far too narrow. A block is as long as the horizon."""
+    size = max(1, days // 7) if days > 30 else 1
+    return [r["week"] if size == 1 else str(r["at"].toordinal() // 7 // size) for r in rows]
+
+
 class Series:
     """One stock's daily bars as arrays."""
     __slots__ = ("dates", "o", "h", "l", "c", "v")
@@ -177,7 +185,7 @@ def split_calls(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 def same_week(rows: List[Dict[str, Any]], days: int) -> Dict[str, Any]:
     g = [r for r in rows if r.get(f"p{days}") is not None]
-    return summary([r[f"p{days}"] for r in g], [r["week"] for r in g])
+    return summary([r[f"p{days}"] for r in g], blocks(g, days))
 
 
 def against_refused(calls: List[Dict[str, Any]], judged: List[Dict[str, Any]], least: int = 8) -> None:
@@ -288,7 +296,7 @@ async def test_calls(db) -> Dict[str, Any]:
     # The same calls at every horizon, so a longer one is not a different set.
     full = [c for c in calls if all(c.get(f"x{h}") is not None for h in HORIZONS)]
     buys = [c for c in full if not c["sell"]]
-    horizons = [{"days": h, **summary([c[f"x{h}"] for c in full], [c["week"] for c in full]),
+    horizons = [{"days": h, **summary([c[f"x{h}"] for c in full], blocks(full, h)),
                  "same_week": same_week(full, h),
                  "before": same_week([c for c in buys if c["at"] < CHANGE], h),
                  "after": same_week([c for c in buys if c["at"] >= CHANGE], h)} for h in HORIZONS]
@@ -299,7 +307,7 @@ async def test_calls(db) -> Dict[str, Any]:
         g = [j for j in judged if j["verdict"] == v and j.get("x30") is not None]
         later = [j for j in g if j.get("x90") is not None]
         verdicts.append({"key": v, "he": he, "en": en, **summary([j["x30"] for j in g], [j["week"] for j in g]),
-                         "day90": summary([j["x90"] for j in later], [j["week"] for j in later])})
+                         "day90": summary([j["x90"] for j in later], blocks(later, 90))})
     sectors: Dict[str, List[dict]] = {}
     for c in calls:
         if c.get("x30") is not None and c.get("sector"):

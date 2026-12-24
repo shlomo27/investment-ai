@@ -7,11 +7,11 @@ import type { TFunction } from "./t";
 
 export function timingLabel(t: TFunction, signal?: string | null): string {
   switch ((signal || "").toUpperCase()) {
-    case "STRONG_BUY": return t("Strong positive momentum", "מומנטום חיובי חזק");
-    case "BUY_NOW": return t("Positive momentum", "מומנטום חיובי");
+    case "STRONG_BUY": return t("Technically very positive", "טכני חיובי מאוד");
+    case "BUY_NOW": return t("Technically positive", "טכני חיובי");
     case "WAIT": return t("Neutral", "ניטרלי");
-    case "SELL_NOW": return t("Negative momentum", "מומנטום שלילי");
-    case "STRONG_SELL": return t("Strong negative momentum", "מומנטום שלילי חזק");
+    case "SELL_NOW": return t("Technically negative", "טכני שלילי");
+    case "STRONG_SELL": return t("Technically very negative", "טכני שלילי מאוד");
     default: return (signal || "—").replace(/_/g, " ");
   }
 }

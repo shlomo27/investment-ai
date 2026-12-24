@@ -170,11 +170,11 @@ const Watchlist: React.FC = () => {
   const signalLabel = (signal?: string) => {
     // Direct t() calls: the string scanner only sees literals passed to t().
     const labels: Record<string, string> = {
-      STRONG_BUY: `🟢 ${t("Strong positive momentum", "מומנטום חיובי חזק")}`,
-      BUY_NOW: `🟢 ${t("Positive momentum", "מומנטום חיובי")}`,
+      STRONG_BUY: `🟢 ${t("Technically very positive", "טכני חיובי מאוד")}`,
+      BUY_NOW: `🟢 ${t("Technically positive", "טכני חיובי")}`,
       WAIT: `🟡 ${t("Neutral", "ניטרלי")}`,
-      SELL_NOW: `🔴 ${t("Negative momentum", "מומנטום שלילי")}`,
-      STRONG_SELL: `🔴 ${t("Strong negative momentum", "מומנטום שלילי חזק")}`,
+      SELL_NOW: `🔴 ${t("Technically negative", "טכני שלילי")}`,
+      STRONG_SELL: `🔴 ${t("Technically very negative", "טכני שלילי מאוד")}`,
     };
     return labels[signal || ""] || signal || "—";
   };
@@ -388,9 +388,9 @@ const Watchlist: React.FC = () => {
                     {(item.alert_price_above || item.alert_price_below) && (
                       <p className="text-xs text-gray-500 mt-2">
                         {t("Active alerts: ", "התראות פעילות: ")}
-                        {item.alert_price_above ? `▲$${item.alert_price_above}` : ""}
+                        {item.alert_price_above ? `▲$${item.alert_price_above.toFixed(2)}` : ""}
                         {item.alert_price_above && item.alert_price_below ? " / " : ""}
-                        {item.alert_price_below ? `▼$${item.alert_price_below}` : ""}
+                        {item.alert_price_below ? `▼$${item.alert_price_below.toFixed(2)}` : ""}
                       </p>
                     )}
                   </div>
