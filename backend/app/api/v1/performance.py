@@ -290,3 +290,45 @@ async def get_quality_tests(current_user: User = Depends(get_current_active_user
     finally:
         await r.aclose()
     return {"status": _json.loads(st) if st else None, "result": _json.loads(res) if res else None}
+
+
+@router.get("/experiment")
+async def get_experiment(current_user: User = Depends(get_current_active_user),
+                         db: AsyncSession = Depends(get_db)) -> Dict[str, Any]:
+    """Admin: the quiet experiment, its cost and what it shows so far."""
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin only")
+    from app.services import experiment as ex
+    return await ex.report(db)
+
+
+@router.post("/experiment/start")
+async def start_experiment(current_user: User = Depends(get_current_active_user),
+                           db: AsyncSession = Depends(get_db)) -> Dict[str, Any]:
+    """Admin: begin drawing. Costs money, every week until it ends."""
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin only")
+    from app.db.models.experiment import Experiment
+    from app.services import experiment as ex
+    from app.workers.cost_guard import hold_for_experiment
+    if await ex.active(db) is not None:
+        raise HTTPException(status_code=409, detail="Already running")
+    db.add(Experiment(weeks=ex.WEEKS, per_week=ex.PER_WEEK,
+                      started_at=ex.first_day(datetime.now(timezone.utc))))
+    await db.commit()
+    await hold_for_experiment(ex.WEEKS * 7 + 45)
+    return {"started": True}
+
+
+@router.post("/experiment/stop")
+async def stop_experiment(current_user: User = Depends(get_current_active_user),
+                          db: AsyncSession = Depends(get_db)) -> Dict[str, Any]:
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin only")
+    from app.db.models.experiment import Experiment
+    from app.workers.cost_guard import hold_for_experiment
+    for e in (await db.execute(select(Experiment).where(Experiment.stopped_at.is_(None)))).scalars():
+        e.stopped_at = datetime.now(timezone.utc)
+    await db.commit()
+    await hold_for_experiment(0)
+    return {"stopped": True}

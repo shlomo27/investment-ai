@@ -1061,10 +1061,21 @@ export type QualityRow = {
   /** Against the stocks refused in the same weeks, and after 90 days. */
   same_week?: QualityRow; day90?: QualityRow; before?: QualityRow; after?: QualityRow;
 };
+type ExperimentResult = {
+  weeks: number; stocks: number; positive: number; link: number | null; positive_vs_rest: number | null;
+  spread: { avg: number | null; low: number | null; high: number | null };
+  verdict: "waiting" | "works" | "no_edge" | "unclear";
+};
+export type ExperimentReport = {
+  plan: { weeks: number; per_week: number; cost_usd: number; cost_week_usd: number; wanted_pct: number; cost_pct: number };
+  experiment: null | { started_at: string; stopped: boolean; running: boolean; week: number; weeks: number; analysed: number;
+    skipped: number; planned: number; positive: number; spent_usd: number; versions: number };
+  day30?: ExperimentResult; day60?: ExperimentResult;
+};
 export type QualityReport = {
   calls: { calls: number; kinds: QualityRow[]; verdicts: QualityRow[]; sectors: QualityRow[]; horizons: (QualityRow & { days: number })[] };
-  pool: null | { months: number; from: string; to: string; stocks: number;
-    rules: (QualityRow & { early: number | null; late: number | null; market_up: number | null; market_down: number | null;
+  pool: null | { months: number; from: string; to: string; stocks: number; left_market: number; cost_pct: number; winner: string | null;
+    rules: (QualityRow & { early: number | null; late: number | null; turnover_pct: number | null;
       years: Record<string, number | null> })[] };
   pool_error?: string; finished_at: string;
 };
@@ -1127,6 +1138,15 @@ export const performanceApi = {
     });
     return response.data;
   },
+
+  experiment: async (): Promise<ExperimentReport> => {
+    const response = await api.get("/performance/experiment", { timeout: 90000 });
+    return response.data;
+  },
+
+  startExperiment: async (): Promise<any> => (await api.post("/performance/experiment/start")).data,
+
+  stopExperiment: async (): Promise<any> => (await api.post("/performance/experiment/stop")).data,
 
   qualityTests: async (): Promise<{ status: any; result: QualityReport | null }> => {
     const response = await api.get("/performance/quality-tests");

@@ -10,7 +10,7 @@ safety ceiling, not accounting.
 Disabled by default (DAILY_CLAUDE_BUDGET_USD = 0).
 """
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +65,22 @@ _PAUSE_KEY = "investment_ai:analyses_paused_until"
 MAX_PAUSE_DAYS = 30
 
 
+#: While the quiet experiment runs, regular paid analyses wait: nothing is
+#: published before it is known to be worth publishing.
+_EXPERIMENT_KEY = "investment_ai:experiment_holds"
+
+
+async def hold_for_experiment(days: int) -> None:
+    r = await _redis()
+    try:
+        if days > 0:
+            await r.set(_EXPERIMENT_KEY, "1", ex=days * 86400)
+        else:
+            await r.delete(_EXPERIMENT_KEY)
+    finally:
+        await r.aclose()
+
+
 async def pause_analyses(hours: int, reason: str = "") -> dict:
     """Stop every paid analysis for `hours`. Returns the resulting state."""
     import json
@@ -100,9 +116,13 @@ async def get_pause_status() -> dict:
         r = await _redis()
         raw = await r.get(_PAUSE_KEY)
         ttl = await r.ttl(_PAUSE_KEY) if raw else -2
+        held = await r.ttl(_EXPERIMENT_KEY)
         await r.aclose()
     except Exception:
         return {"paused": False}
+    if held and held > max(0, ttl or 0):
+        until = datetime.now(timezone.utc) + timedelta(seconds=held)
+        return {"paused": True, "until": until.isoformat(), "reason": "הניסוי השקט פועל", "seconds_left": held}
     if not raw:
         return {"paused": False}
     try:
@@ -117,7 +137,7 @@ async def get_pause_status() -> dict:
 async def is_analysis_paused() -> bool:
     try:
         r = await _redis()
-        v = await r.get(_PAUSE_KEY)
+        v = await r.exists(_PAUSE_KEY, _EXPERIMENT_KEY)
         await r.aclose()
         return bool(v)
     except Exception:

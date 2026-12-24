@@ -544,6 +544,15 @@ async def job_backfill_beta():
         logger.error(f"[scheduler] beta_backfill failed: {exc}")
 
 
+async def job_experiment():
+    """Monday to Wednesday 10:23 IL. See app/services/experiment.py."""
+    from app.services.experiment import run_week
+    try:
+        await run_week()
+    except Exception as exc:
+        logger.error(f"[experiment] failed: {exc}")
+
+
 async def job_retire_stale_recommendations():
     """Daily 06:00 IL — re-validate live recommendations past 30 days and
     retire them past 45.
@@ -1790,6 +1799,16 @@ def create_scheduler(sync_db_url: str) -> AsyncIOScheduler:
         misfire_grace_time=6 * 3600,
     )
 
+    # The quiet experiment — Monday, before the US open. Tuesday and Wednesday
+    # finish a week an outage cut short. Does nothing until someone starts it.
+    scheduler.add_job(
+        job_experiment,
+        CronTrigger(day_of_week="mon-wed", hour=10, minute=23, timezone="Asia/Jerusalem"),
+        id="scheduled_experiment",
+        replace_existing=True,
+        misfire_grace_time=3 * 3600,
+    )
+
     # Watchlist price alert check — every 10 minutes during market hours
     scheduler.add_job(
         job_check_price_alerts,
@@ -1903,6 +1922,7 @@ KNOWN_JOB_IDS = {
     "scheduled_track_outcomes",
     "scheduled_price_alerts",
     "scheduled_splits",
+    "scheduled_experiment",
     "scheduled_facts_coverage",
     "scheduled_portfolio_snapshot",
     "scheduled_telegram_link_poll",

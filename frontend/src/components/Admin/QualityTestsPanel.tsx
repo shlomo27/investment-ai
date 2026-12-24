@@ -144,8 +144,14 @@ const QualityTestsPanel: React.FC = () => {
         <>
           <Title>5. {L("האם הדירוג שבוחר מה לנתח עוזר?", "Does the ranking that picks what to analyse help?")}</Title>
           <p className="text-[11px] text-gray-500 leading-relaxed">
-            {L(`${pool.months} חודשים, ${pool.stocks} מניות, ${pool.from} עד ${pool.to}. הפער החודשי של העשירון העליון מול ממוצע כל המניות.`,
-               `${pool.months} months, ${pool.stocks} stocks, ${pool.from} to ${pool.to}. Monthly gap of the top tenth to the average of all stocks.`)}
+            {L(`${pool.months} חודשים, ${pool.from} עד ${pool.to}. בכל חודש נבחרות 100 מתוך 900 המניות הנסחרות ביותר באותו זמן, כולל חברות שנמחקו מאז (${pool.left_market} יציאות מהמסחר). הפער החודשי מול ממוצע ה־900, אחרי עלות של ${pool.cost_pct}% לכל קנייה או מכירה.`,
+               `${pool.months} months, ${pool.from} to ${pool.to}. Each month 100 of the 900 most traded stocks of that time, companies since delisted included (${pool.left_market} left the market). Monthly gap to the average of the 900, after ${pool.cost_pct}% on each purchase or sale.`)}
+          </p>
+          <p className={`text-xs font-semibold ${pool.winner ? "text-green-400" : "text-gray-300"}`}>
+            {pool.winner
+              ? L(`לפי הכלל שנקבע מראש, כדאי להחליף ל: ${pool.rules.find((r) => r.key === pool.winner)?.he}`,
+                  `By the rule set in advance, replace it with: ${pool.rules.find((r) => r.key === pool.winner)?.en}`)
+              : L("לפי הכלל שנקבע מראש, אין סיבה להחליף את הדירוג.", "By the rule set in advance, there is no reason to replace the ranking.")}
           </p>
           <div className="divide-y divide-gray-800">
             {pool.rules.map((r) => (
@@ -159,7 +165,7 @@ const QualityTestsPanel: React.FC = () => {
                 </div>
                 <p className="text-gray-500">
                   {L("חצי ראשון", "First half")} <bdi dir="ltr">{pct(r.early)}</bdi> · {L("חצי שני", "second half")} <bdi dir="ltr">{pct(r.late)}</bdi>
-                  {" · "}{L("שוק עולה", "market up")} <bdi dir="ltr">{pct(r.market_up)}</bdi> · {L("שוק יורד", "market down")} <bdi dir="ltr">{pct(r.market_down)}</bdi>
+                  {" · "}{L("מניות שמתחלפות בחודש", "replaced each month")} {r.turnover_pct ?? "—"}%
                 </p>
                 <p className="text-gray-500">
                   {Object.entries(r.years).map(([y, v]) => <span key={y} className="inline-block me-3">{y}: <bdi dir="ltr">{pct(v)}</bdi></span>)}

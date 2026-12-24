@@ -7,7 +7,7 @@ Three read-only tests, prices only, no AI:
   2. The committee. What stocks did after it said buy, hold or no. If the
      refused ones did as well as the bought ones, the choice adds nothing.
   3. The pool. The ranking that decides which stocks get analysed at all,
-     replayed monthly over years of prices beside a few simple alternatives.
+     beside a few simple alternatives. See ranking_test.py.
 
 Measured against the S&P 500 over the same days. Every average carries a
 range (90%, resampling whole weeks or months, because calls made together
@@ -26,14 +26,13 @@ import structlog
 
 logger = structlog.get_logger()
 
-REDIS_RESULT = "investment_ai:quality_tests:result"
+REDIS_RESULT = "investment_ai:quality_tests:result:v2"
 REDIS_STATUS = "investment_ai:quality_tests:status"
 
 HORIZONS = (30, 60, 90)
 #: The day the committee began approving momentum entries (commit 416a732);
 #: larger daily batches and short calls followed within a day.
 CHANGE = datetime(2026, 8, 18, 6, tzinfo=timezone.utc)
-STEP = 21          # trading days between rankings, and held
 MIN_GROUP = 12
 MIN_PERIODS = 4
 
@@ -318,8 +317,6 @@ async def test_calls(db) -> Dict[str, Any]:
             "calls": len([c for c in calls if c.get("x30") is not None])}
 
 
-# ── 3: the ranking that fills the pool ───────────────────────────────────────
-
 def _rank(x: np.ndarray) -> np.ndarray:
     """Percentile among the finite values; missing stays missing."""
     out = np.full(len(x), np.nan)
@@ -330,127 +327,28 @@ def _rank(x: np.ndarray) -> np.ndarray:
     return out
 
 
-RULES = [
-    ("now", "הדירוג של היום (עלייה ב־3 וב־6 חודשים + מחזור)", "Today's ranking (3- and 6-month rise + volume)"),
-    ("calm_now", "הדירוג של היום, בלי מניות שברחו מעל הממוצע", "Today's ranking, without overstretched stocks"),
-    ("mom12", "עלייה בשנה, בלי החודש האחרון", "One-year rise, skipping the last month"),
-    ("smooth", "עלייה בשנה ביחס לתנודתיות", "One-year rise relative to volatility"),
-    ("dip", "ירידה בחודש האחרון בתוך מגמת עלייה ארוכה", "Last month's fall within a long uptrend"),
-    ("lowvol", "המניות הרגועות ביותר", "The calmest stocks"),
-]
-
-
-def scores_at(C: np.ndarray, V: np.ndarray, i: int) -> Dict[str, np.ndarray]:
-    """Every rule's score for every stock at the close of day i. Uses rows up
-    to and including i only."""
-    with np.errstate(all="ignore"):
-        px = C[i]
-        m3, m6 = px / C[i - 62] - 1, px / C[i - 125] - 1
-        vt = np.nanmean(V[i - 19:i + 1], axis=0) / np.nanmean(V[i - 59:i - 19], axis=0)
-        now = _rank(m3) * .5 + _rank(m6) * .3 + _rank(vt) * .2
-        ma50, ma200 = np.nanmean(C[i - 49:i + 1], axis=0), np.nanmean(C[i - 199:i + 1], axis=0)
-        vol = np.nanstd(np.diff(np.log(C[i - 60:i + 1]), axis=0), axis=0)
-        m12 = C[i - 21] / C[i - 251] - 1
-        up = (px > ma200) & (ma50 > ma200)
-        return {
-            "now": now, "calm_now": np.where(px / ma50 - 1 <= .10, now, np.nan),
-            "mom12": m12, "smooth": m12 / vol,
-            "dip": np.where(up, -(px / C[i - 21] - 1), np.nan), "lowvol": -vol,
-        }
-
-
-def replay_pool(dates: np.ndarray, O: np.ndarray, C: np.ndarray, V: np.ndarray, spy: np.ndarray,
-                min_price: float, min_volume: float, top: float = 0.10) -> Dict[str, Any]:
-    """Each month: rank, take the top tenth, enter at the next open, hold a
-    month. Compared with the average of all eligible stocks, which cancels
-    most of the flattery of using today's list of companies."""
-    got: Dict[str, List[float]] = {k: [] for k, *_ in RULES}
-    when: List[str] = []
-    market: List[bool] = []
-    pool: List[float] = []
-    for i in range(252, len(dates) - STEP - 1, STEP):
-        with np.errstate(all="ignore"):
-            fwd = C[i + STEP] / O[i + 1] - 1
-            liquid = (C[i] >= min_price) & (np.nanmean(V[i - 19:i + 1], axis=0) >= min_volume)
-        ok = liquid & np.isfinite(fwd) & (O[i + 1] > 0) & np.isfinite(C[i - 251])
-        if ok.sum() < 50:
-            continue
-        # Ranked among eligible stocks, as the live screener does.
-        Ci, Vi = np.where(ok, C[i - 252:i + 1], np.nan), np.where(ok, V[i - 252:i + 1], np.nan)
-        sc = scores_at(Ci, Vi, 252)
-        base = float(fwd[ok].mean() * 100)
-        k = max(10, int(ok.sum() * top))
-        for name in got:
-            s = np.where(ok, sc[name], np.nan)
-            order = np.argsort(np.where(np.isfinite(s), -s, np.inf))[:k]
-            order = order[np.isfinite(s[order])]
-            got[name].append(float(fwd[order].mean() * 100) - base if len(order) else np.nan)
-        when.append(str(dates[i]))
-        market.append(bool(spy[i] > spy[max(0, i - 199):i + 1].mean()))
-        pool.append(base)
-    up = np.array(market)
-    rules = []
-    for name, he, en in RULES:
-        x = np.array(got[name])
-        ok = np.isfinite(x)
-        half = len(x) // 2
-        mean = lambda m: round(float(x[m & ok].mean()), 2) if (m & ok).any() else None  # noqa: E731
-        early = np.arange(len(x)) < half
-        years = sorted({w[:4] for w in when})
-        rules.append({"key": name, "he": he, "en": en,
-                      **summary(x[ok].tolist(), np.array(when)[ok].tolist()),
-                      "early": mean(early), "late": mean(~early),
-                      "market_up": mean(up) if len(up) else None, "market_down": mean(~up) if len(up) else None,
-                      "years": {y: mean(np.array([w.startswith(y) for w in when])) for y in years}})
-    return {"rules": rules, "months": len(when), "from": when[0] if when else None,
-            "to": when[-1] if when else None, "stocks": int(C.shape[1])}
-
-
-async def test_pool(symbols: List[str], years: int, on) -> Dict[str, Any]:
-    from app.workers.pre_screener import MIN_AVG_VOLUME, MIN_PRICE
-    symbols = [s for s in symbols if not s.endswith(".TA") and s != "SPY"]
-    series = await _load(["SPY"] + symbols, years * 365 + 400, on)
-    spy = series.pop("SPY", None)
-    if spy is None or len(spy.dates) < 400:
-        raise RuntimeError("no S&P 500 history")
-
-    def run():
-        dates, names = spy.dates, sorted(series)
-        O, C, V = (np.full((len(dates), len(names)), np.nan) for _ in range(3))
-        for j, name in enumerate(names):
-            s = series[name]
-            pos = np.searchsorted(dates, s.dates)
-            keep = (pos < len(dates)) & (dates[np.minimum(pos, len(dates) - 1)] == s.dates)
-            O[pos[keep], j], C[pos[keep], j], V[pos[keep], j] = s.o[keep], s.c[keep], s.v[keep]
-        C[C <= 0] = np.nan
-        return replay_pool(dates, O, C, V, spy.c, MIN_PRICE, MIN_AVG_VOLUME)
-    return await asyncio.get_running_loop().run_in_executor(None, run)
-
-
 async def _status(r, **f) -> None:
     await r.set(REDIS_STATUS, json.dumps({**f, "at": datetime.now(timezone.utc).isoformat()}), ex=7 * 86400)
 
 
-async def run_all(years: int = 5) -> None:
+async def run_all() -> None:
     """Runs in the background and stores one report. Changes nothing else."""
     import redis.asyncio as aioredis
-    from sqlalchemy import select
     from app.core.config import settings
     from app.core.database import AsyncSessionLocal
-    from app.db.models.asset import Asset
 
     r = aioredis.from_url(settings.REDIS_URL)
     try:
         await _status(r, state="running", step="calls")
         async with AsyncSessionLocal() as db:
             calls = await test_calls(db)
-            symbols = sorted((await db.execute(select(Asset.symbol).where(Asset.in_universe == True))).scalars().all())  # noqa: E712
         report: Dict[str, Any] = {"calls": calls, "pool": None}
 
         async def on(done, total):
             await _status(r, state="running", step="pool", done=done, total=total)
         try:
-            report["pool"] = await test_pool(symbols, years, on)
+            from app.services import ranking_test
+            report["pool"] = await ranking_test.run(on)
         except Exception as exc:
             logger.warning("[quality] pool test failed", error=str(exc))
             report["pool_error"] = str(exc)[:200]
