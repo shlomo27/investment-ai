@@ -323,7 +323,6 @@ export interface ThesisBreaker {
 
 export interface FundamentalAnalysis {
   recommendation_type: RecommendationType;
-  direction_bias?: "LONG" | "SHORT" | "NEUTRAL";
   confidence_score: number;
   valuation_assessment: "UNDERVALUED" | "FAIRLY_VALUED" | "OVERVALUED";
   financial_health: "EXCELLENT" | "GOOD" | "FAIR" | "POOR";
@@ -552,7 +551,6 @@ export interface PoolStock {
   symbol: string;
   name: string;
   score: number;
-  direction_bias: string;
   last_analyzed_at?: string | null;
   analysis: {
     recommendation_id: number;

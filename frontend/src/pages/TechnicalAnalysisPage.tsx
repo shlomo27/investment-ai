@@ -138,15 +138,15 @@ const FibPanel: React.FC<{ fib: FibonacciLevels; current: number }> = ({ fib, cu
 // ─── Score breakdown chart ────────────────────────────────────────────────────
 
 const BreakdownChart: React.FC<{ items: AnalysisModule[] }> = ({ items }) => {
-  const data = items.map(m => ({
+  // The parts that make up the score. The rest are listed below as context.
+  const counted = items.filter(m => m.score_impact);
+  const data = counted.map(m => ({
     name: m.name.length > 16 ? m.name.slice(0, 15) + "…" : m.name,
     score: m.score_impact,
-    bull: m.signal === "BULLISH",
-    neutral: m.signal === "NEUTRAL",
   }));
 
   return (
-    <ResponsiveContainer width="100%" height={items.length * 34 + 20}>
+    <ResponsiveContainer width="100%" height={counted.length * 34 + 20}>
       <BarChart data={data} layout="vertical" margin={{ top: 0, right: 36, left: 0, bottom: 0 }} barSize={12}>
         <XAxis type="number" domain={[-26, 26]} hide />
         <YAxis type="category" dataKey="name" width={130} tick={{ fill: "#6b7280", fontSize: 10, fontFamily: "monospace" }} />
@@ -158,7 +158,7 @@ const BreakdownChart: React.FC<{ items: AnalysisModule[] }> = ({ items }) => {
         />
         <Bar dataKey="score" radius={[0, 4, 4, 0]} minPointSize={3}>
           {data.map((d, i) => (
-            <Cell key={i} fill={d.bull ? "#22c55e" : d.neutral ? "#eab308" : "#ef4444"} />
+            <Cell key={i} fill={d.score > 0 ? "#22c55e" : "#ef4444"} />
           ))}
         </Bar>
       </BarChart>
@@ -188,7 +188,7 @@ const ModuleCard: React.FC<{ mod: AnalysisModule }> = ({ mod }) => {
       <div className={`text-xs font-bold flex-shrink-0 w-10 text-right ${
         mod.score_impact > 0 ? "text-green-400" : mod.score_impact < 0 ? "text-red-400" : "text-gray-600"
       }`}>
-        {mod.score_impact > 0 ? "+" : ""}{mod.score_impact}
+        {mod.score_impact ? `${mod.score_impact > 0 ? "+" : ""}${mod.score_impact}` : <span title={t("Not part of the score", "לא חלק מהציון")}>·</span>}
       </div>
     </div>
   );
@@ -469,8 +469,8 @@ const TechnicalAnalysisPage: React.FC = () => {
 
       {archived && (
         <div dir="auto" className="bg-gray-900 border border-gray-700 rounded-xl px-4 py-3 text-sm text-gray-300 leading-relaxed font-sans">
-          📁 {t("The technical analysis here is current. The older research on this stock is archived, so its recommendation, target and stop are not shown.",
-                "הניתוח הטכני כאן עדכני. המחקר הישן על המניה נמצא בארכיון, ולכן ההמלצה, היעד והסטופ שלו לא מוצגים.")}
+          📁 {t("The technical analysis here is current. The older research on this stock is archived, so its conclusion, target and stop are not shown.",
+                "הניתוח הטכני כאן עדכני. המחקר הישן על המניה נמצא בארכיון, ולכן המסקנה, היעד והסטופ שלו לא מוצגים.")}
         </div>
       )}
 
@@ -537,10 +537,10 @@ const TechnicalAnalysisPage: React.FC = () => {
       {ta?.trend_warning && (
         <div className="rounded-xl border border-orange-800/40 bg-orange-950/30 px-4 py-3 text-sm text-orange-200">
           {ta.trend_warning.rule === "DOWNTREND"
-            ? t("Buy against the trend: the stock is in a downtrend. These buys carry more risk; follow the stop loss closely.",
-                "קנייה נגד המגמה: המניה במגמת ירידה. בקנייה כזו הסיכון גבוה יותר, ולכן חשוב לעקוב אחרי הסטופ.")
-            : t("Sell against the trend: the stock is in an uptrend.",
-                "מכירה נגד המגמה: המניה במגמת עלייה.")}
+            ? t("Positive momentum against the main trend: the stock is in a downtrend, so the risk is higher.",
+                "מומנטום חיובי נגד המגמה הראשית: המניה במגמת ירידה, ולכן הסיכון גבוה יותר.")
+            : t("Negative momentum against the main trend: the stock is in an uptrend.",
+                "מומנטום שלילי נגד המגמה הראשית: המניה במגמת עלייה.")}
         </div>
       )}
       {ta?.signal_gate && (() => {

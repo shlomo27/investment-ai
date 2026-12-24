@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import UserStatsPanel from "../components/Admin/UserStatsPanel";
 import SignalBacktestPanel from "../components/Admin/SignalBacktestPanel";
+import EvidencePanel from "../components/Admin/EvidencePanel";
 import QualityTestsPanel from "../components/Admin/QualityTestsPanel";
 import OutcomeAuditPanel from "../components/Admin/OutcomeAuditPanel";
 import { useT, useLocale } from "../i18n/t";
@@ -16,23 +17,19 @@ import StockComparison from "../components/StockComparison";
 import PerformanceComparisonChart from "../components/Charts/PerformanceComparisonChart";
 import PerformanceTimelineChart from "../components/Charts/PerformanceTimelineChart";
 
-/** One side of the signal summary. The two cards were identical apart from
- *  colour, and both truncated at three rows with no way to reach the rest. */
+/** The live positive analyses, three at first. */
 const SignalSummaryCard: React.FC<{
   title: string;
   recs: any[];
-  tone: "long" | "short";
   subtitle: string;
   isHe: boolean;
-}> = ({ title, recs, tone, subtitle, isHe }) => {
+}> = ({ title, recs, subtitle, isHe }) => {
   const t = useT();
   const locale = useLocale();
   const [expanded, setExpanded] = useState(false);
   const COLLAPSED = 3;
   const visible = expanded ? recs : recs.slice(0, COLLAPSED);
-  const c = tone === "long"
-    ? { border: "border-green-900/40", dot: "bg-green-400", label: "text-green-300", num: "text-green-400", pct: "text-green-400" }
-    : { border: "border-red-900/40",   dot: "bg-red-400",   label: "text-red-300",   num: "text-red-400",   pct: "text-red-400" };
+  const c = { border: "border-green-900/40", dot: "bg-green-400", label: "text-green-300", num: "text-green-400", pct: "text-green-400" };
 
   return (
     <div className={`bg-gray-900 rounded-2xl p-5 border ${c.border}`}>
@@ -516,9 +513,6 @@ const FundDashboard: React.FC = () => {
   const longRecs = approvedRecs.filter(
     (r) => r.recommendation_type === RecommendationType.BUY || r.recommendation_type === RecommendationType.STRONG_BUY
   );
-  const shortRecs = approvedRecs.filter(
-    (r) => r.recommendation_type === RecommendationType.SELL || r.recommendation_type === RecommendationType.STRONG_SELL
-  );
 
   return (
     <div dir={isHe ? "rtl" : "ltr"} className="space-y-6">
@@ -594,6 +588,7 @@ const FundDashboard: React.FC = () => {
       <UserStatsPanel />
 
       {/* Time machine: how the technical signals did over past years. */}
+      <EvidencePanel />
       <OutcomeAuditPanel />
       <QualityTestsPanel />
       <SignalBacktestPanel />
@@ -635,15 +630,7 @@ const FundDashboard: React.FC = () => {
         <SignalSummaryCard
           title={t("LONG Signals", "המלצות LONG")}
           recs={longRecs}
-          tone="long"
           subtitle={t("Active BUY/STRONG_BUY", "המלצות BUY/STRONG_BUY פעילות")}
-          isHe={isHe}
-        />
-        <SignalSummaryCard
-          title={t("SHORT Signals", "המלצות SHORT")}
-          recs={shortRecs}
-          tone="short"
-          subtitle={t("Active SELL/STRONG_SELL", "המלצות SELL/STRONG_SELL פעילות")}
           isHe={isHe}
         />
       </div>
@@ -978,10 +965,10 @@ const FundDashboard: React.FC = () => {
                         </span>
                       </p>
                       <p className="text-gray-300">
-                        <span className="text-gray-500">{t("Cooldown: ", "צינון פעיל: ")}</span>
+                        <span className="text-gray-500">{t("Last change: ", "שינוי אחרון: ")}</span>
                         <span dir="ltr">
-                          {sigState.cooldown_signal
-                            ? `${sigState.cooldown_signal} · ${Math.ceil((sigState.cooldown_expires_in_seconds || 0) / 60)}m`
+                          {sigState.last_change
+                            ? `${sigState.last_change.from ?? "—"} → ${sigState.last_change.to} · ${new Date(sigState.last_change.at).toLocaleString()}`
                             : (t("none", "אין"))}
                         </span>
                       </p>
@@ -1556,9 +1543,6 @@ const FundDashboard: React.FC = () => {
                         >
                           <span className="font-mono font-bold text-white w-16 shrink-0">{s.symbol}</span>
                           <span className="text-gray-500 truncate flex-1 min-w-0">{s.name}</span>
-                          {s.direction_bias === "SHORT" && (
-                            <span className="text-orange-400 shrink-0">📉</span>
-                          )}
                           <span
                             className={`shrink-0 ${
                               buySide ? "text-green-400" : sellSide ? "text-red-400" : "text-gray-500"

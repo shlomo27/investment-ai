@@ -7,22 +7,23 @@ import type { TFunction } from "./t";
 
 export function timingLabel(t: TFunction, signal?: string | null): string {
   switch ((signal || "").toUpperCase()) {
-    case "STRONG_BUY": return t("Strong buy", "קנייה חזקה");
-    case "BUY_NOW": return t("Buy", "קנייה");
-    case "WAIT": return t("Wait", "המתנה");
-    case "SELL_NOW": return t("Sell", "מכירה");
-    case "STRONG_SELL": return t("Strong sell", "מכירה חזקה");
+    case "STRONG_BUY": return t("Strong positive momentum", "מומנטום חיובי חזק");
+    case "BUY_NOW": return t("Positive momentum", "מומנטום חיובי");
+    case "WAIT": return t("Neutral", "ניטרלי");
+    case "SELL_NOW": return t("Negative momentum", "מומנטום שלילי");
+    case "STRONG_SELL": return t("Strong negative momentum", "מומנטום שלילי חזק");
     default: return (signal || "—").replace(/_/g, " ");
   }
 }
 
+/** What the analysis concluded. A view of the company, not an instruction. */
 export function recTypeLabel(t: TFunction, type?: string | null): string {
   switch ((type || "").toUpperCase()) {
-    case "STRONG_BUY": return t("Strong buy", "קנייה חזקה");
-    case "BUY": return t("Buy", "קנייה");
-    case "HOLD": return t("Hold", "החזקה");
-    case "SELL": return t("Sell", "מכירה");
-    case "STRONG_SELL": return t("Strong sell", "מכירה חזקה");
+    case "STRONG_BUY": return t("Very positive", "חיובי מאוד");
+    case "BUY": return t("Positive", "חיובי");
+    case "HOLD": return t("Neutral", "ניטרלי");
+    case "SELL": return t("Negative", "שלילי");
+    case "STRONG_SELL": return t("Very negative", "שלילי מאוד");
     default: return (type || "—").replace(/_/g, " ");
   }
 }
@@ -59,12 +60,12 @@ export function gateText(
   gate?: { rule: string; exit_below?: number; exit_above?: number } | null
 ): string | null {
   if (gate?.rule === "HOLD_BUY")
-    return t("The buy signal stays until the score falls below {n}, so small moves around the threshold do not flip it.",
-             "סיגנל הקנייה נשמר עד שהציון יורד מתחת ל-{n}, כדי שתזוזות קטנות סביב הסף לא יהפכו אותו.",
+    return t("The positive reading stays until the score falls below {n}, so small moves around the threshold do not flip it.",
+             "המצב החיובי נשמר עד שהציון יורד מתחת ל-{n}, כדי שתזוזות קטנות סביב הסף לא יהפכו אותו.",
              { n: gate.exit_below ?? 55 });
   if (gate?.rule === "HOLD_SELL")
-    return t("The sell signal stays until the score rises above {n}, so small moves around the threshold do not flip it.",
-             "סיגנל המכירה נשמר עד שהציון עולה מעל {n}, כדי שתזוזות קטנות סביב הסף לא יהפכו אותו.",
+    return t("The negative reading stays until the score rises above {n}, so small moves around the threshold do not flip it.",
+             "המצב השלילי נשמר עד שהציון עולה מעל {n}, כדי שתזוזות קטנות סביב הסף לא יהפכו אותו.",
              { n: gate.exit_above ?? 45 });
   return null;
 }

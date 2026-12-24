@@ -40,12 +40,6 @@ class CapTier(str, enum.Enum):
     MICRO = "MICRO"    # <$300M
 
 
-class DirectionBias(str, enum.Enum):
-    LONG = "LONG"
-    SHORT = "SHORT"
-    NEUTRAL = "NEUTRAL"
-
-
 class Asset(Base):
     __tablename__ = "assets"
 

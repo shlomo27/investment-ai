@@ -66,7 +66,7 @@ const FollowButton: React.FC<{ symbol: string; size?: "sm" | "lg" }> = ({ symbol
       <button
         onClick={follow}
         disabled={state === "busy"}
-        title={t("Get alerts on this stock's trend changes, stop and target", "קבל התראות על שינויי מגמה, סטופ ויעד במניה הזו")}
+        title={t("Get alerts on this stock's stop, target, news and earnings", "קבל התראות על סטופ, יעד, חדשות ודוחות של המניה הזו")}
         className={
           size === "lg"
             ? "w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-xl py-3 font-medium"

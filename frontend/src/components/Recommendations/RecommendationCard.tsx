@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import FollowButton from "./FollowButton";
 import { useMarketRegime } from "../Market/useMarketRegime";
 import { Recommendation, RecommendationType, OrderType, TechnicalAnalysis } from "../../types";
-import { timingLabel } from "../../i18n/labels";
+import { recTypeLabel, timingLabel } from "../../i18n/labels";
 
 interface Props {
   recommendation: Recommendation;
@@ -117,26 +117,26 @@ const RecommendationCard: React.FC<Props> = ({
                 </span>
               ) : weakBuy ? (
                 <span className="text-sm font-bold px-2 py-0.5 rounded bg-amber-800/40 text-amber-300">
-                  {t("Weak buy", "קנייה חלשה")}
+                  {t("Weakly positive", "חיובי חלש")}
                 </span>
               ) : (
                 <span className={`text-sm font-bold px-2 py-0.5 rounded ${isBuy ? "bg-green-800/50" : isSell ? "bg-red-800/50" : "bg-yellow-800/50"} ${recColor.split(" ")[0]}`}>
-                  {rec.recommendation_type}
+                  {t("Analysis", "ניתוח")}: {recTypeLabel(t, rec.recommendation_type)}
                 </span>
               )}
             </div>
             {rec.asset_name && <p className="text-sm text-gray-400">{rec.asset_name}</p>}
             {archived && (
               <p className="mt-1 text-[11px] text-gray-400 leading-relaxed">
-                {t("Analysis from {d}, before the latest earnings. Target, stop and recommendation are hidden until it is re-analysed.",
-                   "ניתוח מ־{d}, לפני הדוחות האחרונים. היעד, הסטופ וההמלצה מוסתרים עד ניתוח חדש.", { d: archivedOn })}
+                {t("Analysis from {d}, before the latest earnings. Its conclusion, target and stop are hidden until it is re-analysed.",
+                   "ניתוח מ־{d}, לפני הדוחות האחרונים. המסקנה, היעד והסטופ מוסתרים עד ניתוח חדש.", { d: archivedOn })}
               </p>
             )}
             {weakBuy && !archived && (
               <p className="mt-1 text-[11px] text-amber-300/90 leading-relaxed">
                 {t(
-                  "The analysis leans positive, but not convincingly ({confidence}% confidence). Suited only to a small position, or to waiting for it to strengthen.",
-                  "הניתוח מצא יותר יתרונות מחסרונות, אבל לא באופן משכנע (ביטחון {confidence}%). מתאים רק לפוזיציה קטנה, או להמתנה לחיזוק.",
+                  "The analysis leans positive, but not convincingly ({confidence}% confidence).",
+                  "הניתוח מצא יותר יתרונות מחסרונות, אבל לא באופן משכנע (ביטחון {confidence}%).",
                   { confidence: rec.confidence_score.toFixed(0) }
                 )}
               </p>
@@ -148,16 +148,16 @@ const RecommendationCard: React.FC<Props> = ({
               <span className="inline-block mt-1 mr-1 text-xs px-2 py-0.5 rounded-full bg-red-900/50 text-red-300 border border-red-600/50">
                 🛑 {hitWhen
                   ? t("Stop broken on {d} (close {p}) — not valid until re-analysed",
-                      "הסטופ נשבר ב־{d} (סגירה {p}) — ההמלצה לא בתוקף עד ניתוח חדש", { d: hitWhen, p: hitPx })
-                  : t("Stop broken — not valid until re-analysed", "הסטופ נשבר — ההמלצה לא בתוקף עד ניתוח חדש")}
+                      "הסטופ נשבר ב־{d} (סגירה {p}) — הניתוח לא בתוקף עד ניתוח חדש", { d: hitWhen, p: hitPx })
+                  : t("Stop broken — not valid until re-analysed", "הסטופ נשבר — הניתוח לא בתוקף עד ניתוח חדש")}
               </span>
             )}
             {targetHit && !stopHit && !archived && (
               <span className="inline-block mt-1 mr-1 text-xs px-2 py-0.5 rounded-full bg-green-900/50 text-green-300 border border-green-600/50">
                 🎯 {rec.level_hit === "TARGET" && hitWhen
-                  ? t("Reached the target on {d} ({p}) — consider taking profit",
-                      "נגע ביעד ב־{d} ({p}) — שקול לממש רווח", { d: hitWhen, p: hitPx })
-                  : t("Target reached — consider taking profit", "היעד הושג — שקול לממש רווח")}
+                  ? t("Reached the target on {d} ({p})",
+                      "הגיעה ליעד ב־{d} ({p})", { d: hitWhen, p: hitPx })
+                  : t("Target reached", "היעד הושג")}
               </span>
             )}
             {archived && (() => {
@@ -196,10 +196,10 @@ const RecommendationCard: React.FC<Props> = ({
                 const against = (tech?.trend_warning || rec.technical_analysis?.trend_warning)?.rule === "DOWNTREND";
                 if (against || weakMarket) {
                   return <span className="inline-block mt-1 mr-1 text-xs px-2 py-0.5 rounded-full bg-orange-900/40 text-orange-300 border border-orange-700/40">⚠️ {
-                    against ? t("Entry against the trend: higher risk", "כניסה נגד המגמה: סיכון גבוה")
-                            : t("Entry in a weak market: higher risk", "כניסה בשוק חלש: סיכון גבוה")}</span>;
+                    against ? t("Momentum against the main trend: higher risk", "מומנטום נגד המגמה הראשית: סיכון גבוה")
+                            : t("Weak market: higher risk", "שוק חלש: סיכון גבוה")}</span>;
                 }
-                return <span className="inline-block mt-1 mr-1 text-xs px-2 py-0.5 rounded-full bg-green-900/50 text-green-300 border border-green-600/50">🟢 {t("Good entry", "נקודת כניסה טובה")}</span>;
+                return <span className="inline-block mt-1 mr-1 text-xs px-2 py-0.5 rounded-full bg-green-900/50 text-green-300 border border-green-600/50">🟢 {t("Analysis and momentum positive", "הניתוח והמומנטום חיוביים")}</span>;
               }
               // WAIT and SELL are NOT the same state and must not share a
               // badge. WAIT means the technical has not confirmed entry yet.
@@ -389,7 +389,7 @@ const RecommendationCard: React.FC<Props> = ({
                 return <span className="inline-block mt-1 text-xs px-2 py-0.5 rounded-full bg-orange-900/40 text-orange-300 border border-orange-700/40"
                              title={t(
                                "The target and stop were set {days} days ago, before subsequent price moves and possibly before an earnings report. It is queued for re-analysis and will be retired at 45 days if not re-checked. Until then do not act on these numbers without checking the current price.",
-                               "יעד המחיר והסטופ נקבעו לפני {days} ימים, לפני שינויי מחיר ואולי לפני דוח רבעוני. המניה בתור לניתוח מחדש; אם לא תיבדק עד גיל 45 יום ההמלצה תוסר מהפיד. עד אז אל תפעל לפי המספרים האלה בלי לבדוק את המחיר הנוכחי.",
+                               "יעד המחיר והסטופ נקבעו לפני {days} ימים, לפני שינויי מחיר ואולי לפני דוח רבעוני. המניה בתור לניתוח מחדש; אם לא תיבדק עד גיל 45 יום הניתוח יוסר מהרשימה. עד אז אל תפעל לפי המספרים האלה בלי לבדוק את המחיר הנוכחי.",
                                { days: ageDays })}>🟠 {t("{days}-day-old analysis — verify price first", "ניתוח בן {days} ימים — אמת מחיר לפני פעולה", { days: ageDays })}</span>;
               }
             })()}
@@ -408,16 +408,16 @@ const RecommendationCard: React.FC<Props> = ({
             {rec.confidence_track_record && (
               rec.confidence_track_record.win_rate_pct != null ? (
                 <p className="text-[10px] text-gray-400 leading-tight"
-                   title={t("Of {n} recommendations at this confidence level, this share were winners 30 days later (up for a buy, down for a short).",
-                            "מתוך {n} המלצות ברמת ביטחון זו, זה האחוז שהצליחו אחרי 30 יום (עלו בקנייה, ירדו בשורט).",
+                   title={t("Of {n} analyses at this confidence level, this share were right 30 days later.",
+                            "מתוך {n} ניתוחים ברמת ביטחון זו, זה האחוז שהתברר כנכון אחרי 30 יום.",
                             { n: rec.confidence_track_record.measured })}>
                   {t("Succeeded {rate}% ({n})", "הצליחו {rate}% ({n})",
                      { rate: rec.confidence_track_record.win_rate_pct, n: rec.confidence_track_record.measured })}
                 </p>
               ) : (
                 <p className="text-[10px] text-gray-600 leading-tight"
-                   title={t("The success rate for this confidence level is shown once at least 30 such recommendations have a 30-day result.",
-                            "אחוז ההצלחה לרמת ביטחון זו יוצג כשיהיו לפחות 30 המלצות כאלה עם תוצאה אחרי 30 יום.")}>
+                   title={t("The success rate for this confidence level is shown once at least 30 such analyses have a 30-day result.",
+                            "אחוז ההצלחה לרמת ביטחון זו יוצג כשיהיו לפחות 30 ניתוחים כאלה עם תוצאה אחרי 30 יום.")}>
                   {t("Track record: being measured", "הצלחה בעבר: בבדיקה")}
                 </p>
               )
@@ -465,7 +465,7 @@ const RecommendationCard: React.FC<Props> = ({
                 return (
                   <>
                     <p className="text-xs text-gray-400" title={t("The price the analysis was written against, not a live quote", "המחיר שעליו נכתב הניתוח, לא מחיר השוק כרגע")}>
-                      {t("Price at recommendation", "מחיר בעת ההמלצה")}
+                      {t("Price at analysis", "מחיר בעת הניתוח")}
                     </p>
                     <p className="font-bold">{archived ? "—" : fmt(entry)}</p>
                   </>
@@ -480,7 +480,7 @@ const RecommendationCard: React.FC<Props> = ({
                   <p className="font-bold">{fmt(live)}</p>
                   {entry != null && !archived && (
                     <p className="text-[10px] text-gray-500 num" dir="ltr">
-                      {t("entry {price}", "בהמלצה {price}", { price: fmt(entry) })}
+                      {t("at analysis {price}", "בניתוח {price}", { price: fmt(entry) })}
                       {drift !== null && ` (${drift >= 0 ? "+" : ""}${drift.toFixed(1)}%)`}
                     </p>
                   )}
@@ -589,7 +589,7 @@ const RecommendationCard: React.FC<Props> = ({
                 : "text-orange-400";
               const basis = fromLive
                 ? t("from the current price", "מהמחיר הנוכחי")
-                : t("from the price at recommendation", "ממחיר ההמלצה");
+                : t("from the price at analysis", "מהמחיר בעת הניתוח");
               return (
                 <>
                   <p

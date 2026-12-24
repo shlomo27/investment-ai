@@ -56,7 +56,7 @@ const Dashboard: React.FC = () => {
   const signalOf = (w: WatchlistItem) =>
     String(w.technical_signal || w.last_technical_analysis?.timing_signal || "").toUpperCase();
 
-  // Same rule as the "Enter now" filter in Signals: a BUY at 60%+ whose
+  // Same rule as the "Both positive" filter in Signals: a BUY at 60%+ whose
   // technical is BUY, stop intact, target not yet reached.
   const isEntry = (w: WatchlistItem) => {
     const r = recBySymbol.get(w.symbol);
@@ -86,10 +86,10 @@ const Dashboard: React.FC = () => {
 
   // Direct t() calls: the string scanner only sees literals passed to t().
   const sigStyle = (sig: string) =>
-    sig.includes("BUY") ? { cls: "text-green-400", label: t("Buy", "קנה") }
-    : sig.includes("SELL") ? { cls: "text-red-400", label: t("Sell", "מכור") }
-    : sig ? { cls: "text-yellow-400", label: t("Wait", "המתן") }
-    // Not read yet is not "Wait".
+    sig.includes("BUY") ? { cls: "text-green-400", label: t("Positive momentum", "מומנטום חיובי") }
+    : sig.includes("SELL") ? { cls: "text-red-400", label: t("Negative momentum", "מומנטום שלילי") }
+    : sig ? { cls: "text-yellow-400", label: t("Neutral", "ניטרלי") }
+    // Not read yet is not "neutral".
     : { cls: "text-gray-500", label: "—" };
 
   return (
@@ -132,7 +132,7 @@ const Dashboard: React.FC = () => {
       <div className="grid grid-cols-3 gap-3">
         {[
           { to: "/watchlist", value: watch === null ? "…" : watched.length, label: t("Following", "במעקב"), cls: "text-white" },
-          { to: "/recommendations", value: watch === null ? "…" : entryCount, label: t("Followed, at an entry point", "מהמעקב, בנקודת כניסה"), cls: entryCount > 0 ? "text-green-400" : "text-white" },
+          { to: "/recommendations", value: watch === null ? "…" : entryCount, label: t("Followed, analysis and momentum positive", "מהמעקב, ניתוח ומומנטום חיוביים"), cls: entryCount > 0 ? "text-green-400" : "text-white" },
           { to: "/recommendations", value: unreadCount ?? 0, label: t("New alerts", "התראות חדשות"), cls: (unreadCount ?? 0) > 0 ? "text-blue-400" : "text-white" },
         ].map((c) => (
           <Link key={c.label} to={c.to} className="bg-gray-900 hover:bg-gray-800 rounded-2xl p-4 border border-gray-800 text-center transition-colors">
@@ -190,7 +190,7 @@ const Dashboard: React.FC = () => {
                     </div>
                     <div className="text-end shrink-0">
                       <p className={`text-sm font-bold ${entry ? "text-green-400" : sig.cls}`}>
-                        {entry ? `🟢 ${t("Enter now", "כניסה עכשיו")}` : sig.label}
+                        {entry ? `🟢 ${t("Both positive", "שניהם חיוביים")}` : sig.label}
                       </p>
                       {typeof w.current_price === "number" && (
                         <p className="text-xs text-gray-400 num" dir="ltr">${w.current_price.toFixed(2)}</p>
@@ -265,7 +265,7 @@ const Dashboard: React.FC = () => {
       {perfSummary && perfSummary.total_tracked > 0 && (
         <div className="bg-gray-900 rounded-2xl p-5 border border-gray-800">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="font-bold text-sm">{t("AI Performance Tracker", "ביצועי AI — מעקב המלצות")}</h2>
+            <h2 className="font-bold text-sm">{t("AI Performance Tracker", "ביצועי הניתוחים")}</h2>
             <Link to="/performance" className="text-xs text-blue-400 hover:text-blue-300">
               {t("Details →", "פרטים ←")}
             </Link>
@@ -301,7 +301,7 @@ const Dashboard: React.FC = () => {
       {/* Quick Actions */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
-          { to: "/recommendations", icon: "💡", label: t("AI Recommendations", "המלצות AI") },
+          { to: "/recommendations", icon: "💡", label: t("AI analyses", "ניתוחי AI") },
           { to: "/watchlist", icon: "👁", label: t("Watchlist", "רשימת מעקב") },
         ].map((action) => (
           <Link

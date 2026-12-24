@@ -210,7 +210,8 @@ async def test_calls(db) -> Dict[str, Any]:
     rows = (await db.execute(select(
         R.id, R.symbol, R.status, R.recommendation_type, R.confidence_score, R.created_at, R.approved_at,
         R.current_price_at_recommendation.label("price"), raw["price"].as_string().label("raw_price"),
-        raw["abort_reason"].as_string().label("aborted"), fa["confidence_score"].as_string().label("analyst"),
+        raw["abort_reason"].as_string().label("aborted"),
+        raw["below_bar"].as_string().label("below_bar"), R.senior_review_notes.label("notes"), fa["confidence_score"].as_string().label("analyst"),
         fa["valuation_assessment"].as_string().label("valuation"), fa["data_completeness"].as_string().label("complete"),
         Asset.sector,
     ).join(Asset, Asset.id == R.asset_id, isouter=True).where(
@@ -234,7 +235,10 @@ async def test_calls(db) -> Dict[str, Any]:
             calls.append(dict(base))
         # A run that stopped before anyone judged the stock is not a refusal.
         if r.status == S.REJECTED:
-            if not r.aborted and (num(r.analyst) or 0) > 0:
+            # Nor is an approval that fell short of the confidence to publish.
+            # Older rows carry that only in the text.
+            below = r.below_bar == "true" or "מתחת לרף הפרסום" in (r.notes or "")
+            if not r.aborted and not below and (num(r.analyst) or 0) > 0:
                 judged.append({**base, "verdict": "refused"})
         elif r.approved_at:
             judged.append({**base, "verdict": "sell" if base["sell"] else

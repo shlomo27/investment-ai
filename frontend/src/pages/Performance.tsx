@@ -47,7 +47,7 @@ const Performance: React.FC = () => {
             {t("AI Performance Analytics", "ביצועי מערכת AI")}
           </h1>
           <p className="text-gray-400 text-sm mt-1">
-            {t("Objective comparison of AI recommendations vs the S&P 500", "השוואה אובייקטיבית בין ביצועי ההמלצות לבין S&P 500")}
+            {t("What happened after each positive analysis, against the S&P 500", "מה קרה אחרי הניתוחים, מול S&P 500")}
           </p>
         </div>
         {/* Browser printing; the phone apps have no print dialog to open. */}
@@ -100,7 +100,7 @@ const Performance: React.FC = () => {
             {
               label: t("Tracked", "סה\"כ במעקב"),
               value: summary.total_tracked,
-              sub: t("recommendations", "המלצות"),
+              sub: t("analyses", "ניתוחים"),
               color: "text-white",
             },
           ].map((kpi) => (
@@ -114,8 +114,8 @@ const Performance: React.FC = () => {
               51% win rate, but only 213 counted" read as an error without it. */}
           {summary.latest_month && summary.latest_month.win_rate_pct != null && (
             <p className="col-span-2 md:col-span-4 text-sm text-gray-300 bg-gray-900 border border-gray-800 rounded-xl px-4 py-3">
-              {t("Latest month measured ({month}): {rate}% win rate, {ret} average return, {n} recommendations. The figures above cover the whole period.",
-                 "החודש האחרון שנמדד ({month}): {rate}% הצלחה, תשואה ממוצעת {ret}, {n} המלצות. המספרים שלמעלה הם לכל התקופה.",
+              {t("Latest month measured ({month}): {rate}% win rate, {ret} average return, {n} analyses. The figures above cover the whole period.",
+                 "החודש האחרון שנמדד ({month}): {rate}% הצלחה, תשואה ממוצעת {ret}, {n} ניתוחים. המספרים שלמעלה הם לכל התקופה.",
                  {
                    month: monthLabel(summary.latest_month.month, locale),
                    rate: summary.latest_month.win_rate_pct,
@@ -125,14 +125,14 @@ const Performance: React.FC = () => {
             </p>
           )}
           <p className="col-span-2 md:col-span-4 text-[11px] text-gray-500 leading-relaxed">
-            {t("Buy and sell recommendations only, each measured at the closing price 30 days after it was made, in its own direction. A repeat recommendation on the same stock within those 30 days is not counted again. The win rate counts the {d} calls where the price moved; the {n} where it stayed within ±5% are neither a win nor a loss. New recommendations appear here 30 days after they are made.",
-               "המלצות קנייה ומכירה בלבד, כל אחת נמדדת לפי מחיר הסגירה 30 יום אחרי שניתנה, בכיוון שלה. המלצה חוזרת על אותה מניה בתוך 30 הימים לא נספרת שוב. אחוז ההצלחה נספר מתוך {d} ההמלצות שבהן המחיר זז; {n} שבהן המחיר נשאר בטווח ±5% אינן הצלחה ואינן כישלון. המלצות חדשות מופיעות כאן 30 יום אחרי שניתנו.",
+            {t("Positive and negative analyses only, each measured at the closing price 30 days later, in its own direction. A repeat on the same stock within those 30 days is not counted again. The win rate counts the {d} where the price moved; the {n} where it stayed within ±5% are neither a win nor a loss. New analyses appear here after 30 days.",
+               "ניתוחים חיוביים ושליליים בלבד, כל אחד נמדד לפי מחיר הסגירה אחרי 30 יום, בכיוון שלו. ניתוח חוזר של אותה מניה בתוך 30 הימים לא נספר שוב. אחוז ההצלחה נספר מתוך {d} הניתוחים שבהם המחיר זז; {n} שבהם המחיר נשאר בטווח ±5% אינם הצלחה ואינם כישלון. ניתוחים חדשים מופיעים כאן אחרי 30 יום.",
                { d: summary.win_count + summary.loss_count, n: summary.neutral_count })}
           </p>
         </div>
       ) : (
         <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800 text-center text-gray-500">
-          {t("No performance data yet. Updates 30 days after first approved recommendation.", "טרם נאספו נתוני ביצועים. יתעדכן לאחר 30 יום מאישור ההמלצה הראשונה.")}
+          {t("No results yet. They appear 30 days after the first analysis.", "אין עדיין תוצאות. הן יופיעו 30 יום אחרי הניתוח הראשון.")}
         </div>
       )}
 

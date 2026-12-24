@@ -52,7 +52,7 @@ class FMPService:
                 self._get(client, f"/profile/{symbol}"),
                 self._get(client, f"/ratios-ttm/{symbol}"),
                 self._get(client, f"/key-metrics-ttm/{symbol}"),
-                self._get(client, f"/income-statement/{symbol}", {"limit": 4, "period": "quarter"}),
+                self._get(client, f"/income-statement/{symbol}", {"limit": 5, "period": "quarter"}),
                 return_exceptions=True,
             )
 
@@ -72,7 +72,6 @@ class FMPService:
             result["fifty_two_week_low"]  = float(q.get("yearLow") or 0)
             result["pe_ratio"]          = q.get("pe")
             result["earnings_per_share"] = q.get("eps")
-            result["analyst_target_price"] = q.get("priceAvg200")  # rough proxy
             result["name"]              = q.get("name", symbol)
 
         # ── Profile ──────────────────────────────────────────────────────────
@@ -97,7 +96,9 @@ class FMPService:
             result["peg_ratio"]         = r.get("pegRatioTTM") or r.get("priceEarningsToGrowthRatioTTM")
             result["price_to_book"]     = r.get("priceToBookRatioTTM")
             result["price_to_sales"]    = r.get("priceToSalesRatioTTM")
-            result["debt_to_equity"]    = r.get("debtEquityRatioTTM")
+            # Percent, as Yahoo reports it and every reader expects.
+            de = r.get("debtEquityRatioTTM")
+            result["debt_to_equity"]    = float(de) * 100 if de is not None else None
             result["current_ratio"]     = r.get("currentRatioTTM")
             result["quick_ratio"]       = r.get("quickRatioTTM")
             result["profit_margin"]     = r.get("netProfitMarginTTM")
@@ -115,16 +116,17 @@ class FMPService:
             shares  = float(q.get("sharesOutstanding") or 0) if q else 0
             if fcf_ps and shares:
                 result["free_cash_flow"] = float(fcf_ps) * shares
-            result["institutional_ownership"] = m.get("roicTTM")  # not exact but available
             result["short_interest"] = None  # FMP free doesn't expose this
 
         # ── Income Statements: compute revenue/earnings growth ────────────────
         if isinstance(income_data, list) and len(income_data) >= 2:
             try:
                 latest = income_data[0]
-                prior  = income_data[1]
+                # The same quarter a year earlier. Against the previous
+                # quarter this measured the season, not growth.
+                prior  = income_data[4] if len(income_data) >= 5 else {}
                 rev_latest = float(latest.get("revenue") or 0)
-                rev_prior  = float(prior.get("revenue") or 1)
+                rev_prior  = float(prior.get("revenue") or 0)
                 if rev_prior:
                     result["revenue_growth"] = (rev_latest - rev_prior) / abs(rev_prior)
                 eps_latest = float(latest.get("eps") or 0)

@@ -38,7 +38,7 @@ type Props = {
 // third array, and this is the screen that asks people for money.
 const BENEFITS: Array<[string, string]> = [
   ["Follow unlimited stocks", "מעקב אחרי מניות ללא הגבלה"],
-  ["Every live recommendation, not just the top five", "כל ההמלצות החיות, לא רק החמש המובילות"],
+  ["Every current analysis, not just the top five", "כל הניתוחים העדכניים, לא רק החמישה המובילים"],
   ["Full fundamental analysis and committee reasoning", "הניתוח הכלכלי המלא ונימוקי ועדת ההשקעות"],
   ["Alerts on every stock you follow", "התראות על כל המניות שאתה עוקב אחריהן"],
 ];
@@ -46,7 +46,7 @@ const BENEFITS: Array<[string, string]> = [
 const REASONS: Record<string, [string, string]> = {
   watchlist: ["You've reached the free plan's stock limit.", "הגעת למכסת המניות בתוכנית החינמית."],
   research: ["The full analysis is available to subscribers.", "הניתוח המלא זמין למנויים."],
-  recommendations: ["There are more live recommendations than the free plan shows.", "יש עוד המלצות חיות שלא מוצגות בתוכנית החינמית."],
+  recommendations: ["There are more current analyses than the free plan shows.", "יש עוד ניתוחים עדכניים שלא מוצגים בתוכנית החינמית."],
 };
 
 const Paywall: React.FC<Props> = ({ isHe, reason, onClose, onUpgraded }) => {

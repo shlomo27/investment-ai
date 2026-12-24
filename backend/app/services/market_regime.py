@@ -360,14 +360,11 @@ async def current(redis_client) -> Optional[Dict[str, Any]]:
         return None
 
 
-async def context_line(redis_client=None, buy: bool = False) -> str:
+async def context_line(redis_client=None) -> str:
     """One Hebrew sentence on the market for a stock alert, or "" when the
     market is healthy or the regime unknown.
 
-    A buy in a weak market is marked high risk: the stock's own indicators
-    cannot tell a falling market from a healthy one. Every other alert gets a
-    plain statement of the regime, since it bears on whether to keep holding.
-    Never raises: an alert must not be lost to this.
+    It bears on whether to keep holding. Never raises: an alert must not be lost to this.
     """
     own = redis_client is None
     try:
@@ -379,9 +376,6 @@ async def context_line(redis_client=None, buy: bool = False) -> str:
         if not state or state.get("regime") == HEALTHY:
             return ""
         label, emoji = LABELS[state["regime"]][1], LABELS[state["regime"]][2]
-        if buy:
-            return (f" ⚠️ סיכון גבוה: השוק הכללי במצב {label} {emoji}, ובשוק כזה "
-                    f"הסיכון בכל קנייה גבוה מהרגיל.")
         return f" מצב השוק הכללי: {label} {emoji}."
     except Exception:
         return ""

@@ -512,7 +512,6 @@ async def _run_scan_background(symbols_with_meta: list[dict]) -> None:
                     run_investment_workflow(
                         symbol=s["symbol"],
                         exchange=s["exchange"],
-                        direction_bias=s.get("direction_bias"),
                     )
                     for s in batch
                 ],
@@ -580,7 +579,7 @@ async def scan_pool_now(
         return {"started": False, "error": "No assets in active pool. Run the screener first."}
 
     symbols_meta = [
-        {"symbol": a.symbol, "exchange": a.exchange.value, "direction_bias": getattr(a, "direction_bias", None)}
+        {"symbol": a.symbol, "exchange": a.exchange.value}
         for a in assets
     ]
 
@@ -841,7 +840,7 @@ async def universe_pool(
     from app.db.models.recommendation import Recommendation
 
     rows = await db.execute(
-        select(Asset.symbol, Asset.name, Asset.long_score, Asset.direction_bias,
+        select(Asset.symbol, Asset.name, Asset.long_score,
                Asset.last_analyzed_at)
         .where(Asset.is_active_in_pool == True)
         .order_by(Asset.long_score.desc(), Asset.symbol.asc())
@@ -866,13 +865,12 @@ async def universe_pool(
     by_symbol = {r[0]: r for r in latest.all()}
 
     stocks = []
-    for symbol, name, score, bias, analyzed_at in pool:
+    for symbol, name, score, analyzed_at in pool:
         rec = by_symbol.get(symbol)
         stocks.append({
             "symbol": symbol,
             "name": name,
             "score": round(score or 0, 1),
-            "direction_bias": bias,
             "last_analyzed_at": analyzed_at.isoformat() if analyzed_at else None,
             "analysis": None if rec is None else {
                 "recommendation_id": rec[1],
@@ -1715,19 +1713,43 @@ async def scheduler_state(current_user: User = Depends(get_current_active_user))
     }
 
 
+@router.get("/diagnostics/evidence")
+async def evidence_check(symbols: str, current_user: User = Depends(get_current_active_user)):
+    """Admin: the evidence an analysis of these stocks would stand on, exactly
+    as the analyst would read it. Free: no AI is called."""
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+    from app.agents.data_fetcher.agent import get_data_fetcher_agent
+    from app.agents.evidence import MIN_COMPLETENESS, evidence_block
+
+    fetcher = get_data_fetcher_agent()
+
+    async def one(sym: str) -> Dict[str, Any]:
+        errors: List[str] = []
+        try:
+            data = dict(await fetcher._fetch_price_and_fundamentals(sym, False))
+            news = await fetcher.news_service.get_news(sym)
+            data.update(await fetcher._gather_evidence(sym, False, data, news, errors))
+        except Exception as exc:
+            return {"symbol": sym, "pct": 0, "missing": [], "errors": [f"{type(exc).__name__}: {exc}"[:200]], "text": ""}
+        return {"symbol": sym, "pct": data["completeness"]["pct"], "missing": data["completeness"]["missing"],
+                "sector": data.get("sector"), "errors": [e[:200] for e in errors],
+                "text": evidence_block(data)}
+
+    wanted = [s.strip().upper() for s in symbols.split(",") if s.strip()][:8]
+    out = []
+    for sym in wanted:  # one at a time, to stay inside the providers' limits
+        out.append(await one(sym))
+    return {"required_pct": MIN_COMPLETENESS, "stocks": out}
+
+
 @router.get("/diagnostics/signal-state/{symbol}")
 async def signal_state(
     symbol: str,
     current_user: User = Depends(get_current_active_user),
 ):
-    """The alerting state machine for one symbol, as it actually stands.
-
-    "I did not get an alert" has several possible causes that look identical
-    from outside: the confirmed baseline already equals the current signal, a
-    change is still awaiting confirmation, the same signal alerted recently and
-    is inside its cooldown, or nobody is subscribed. Show all four rather than
-    reasoning about which it might be.
-    """
+    """One symbol's technical signal as the system holds it: confirmed,
+    awaiting confirmation, and the last change the morning brief reports."""
     if not current_user.is_admin:
         raise HTTPException(status_code=403, detail="Admin access required")
     from app.core.config import settings
@@ -1745,8 +1767,7 @@ async def signal_state(
         confirmed = await r.get(f"investment_ai:ta_last_signal:{sym}")
         confirmed_ttl = await r.ttl(f"investment_ai:ta_last_signal:{sym}")
         pending_raw = await r.get(f"investment_ai:ta_pending_signal:{sym}")
-        cooldown = await r.get(f"investment_ai:ta_alert:{sym}")
-        cooldown_ttl = await r.ttl(f"investment_ai:ta_alert:{sym}")
+        change_raw = await r.get(f"investment_ai:ta_change:{sym}")
         restore_raw = await r.get("investment_ai:maintenance:restore_paused_expiries:v1")
     finally:
         await r.aclose()
@@ -1828,8 +1849,7 @@ async def signal_state(
         "last_scanned_seconds_ago": last_seen,
         "scan_is_covering_this_symbol": last_seen is not None and last_seen < 2 * 3600,
         "pending_change": pending,
-        "cooldown_signal": _dec(cooldown),
-        "cooldown_expires_in_seconds": cooldown_ttl if cooldown_ttl and cooldown_ttl > 0 else None,
+        "last_change": _json.loads(change_raw) if change_raw else None,
         "recipients": {
             "holders": len(holders),
             "watchers_with_alerts_on": len(watchers),

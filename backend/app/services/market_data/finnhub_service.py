@@ -147,20 +147,29 @@ class FinnhubService:
                             return v
                     return None
 
+                # Finnhub reports these in percent and debt/equity as a ratio;
+                # the rest of the system uses Yahoo's units, the other way
+                # round. Converted here, once, by field and not by size: a
+                # threshold read a 0.9% return on equity as 90%.
+                def _fraction(*keys):
+                    v = _first(*keys)
+                    return None if v is None else float(v) / 100
+
+                de = m.get("totalDebt/totalEquityAnnual")
                 return {
                     "pe_ratio": _first("peBasicExclExtraTTM", "peTTM", "peExclExtraTTM",
                                        "peInclExtraTTM", "peNormalizedAnnual", "peAnnual"),
                     "price_to_book": _first("pbQuarterly", "pbAnnual", "ptbvQuarterly"),
                     "price_to_sales": _first("psTTM", "psAnnual"),
-                    "revenue_growth": _first("revenueGrowthTTMYoy", "revenueGrowthQuarterlyYoy"),
-                    "profit_margin": _first("netProfitMarginTTM", "netProfitMarginAnnual"),
-                    "roe": _first("roeTTM", "roeRfy"),
-                    "roa": _first("roaTTM", "roaRfy"),
+                    "revenue_growth": _fraction("revenueGrowthTTMYoy", "revenueGrowthQuarterlyYoy"),
+                    "profit_margin": _fraction("netProfitMarginTTM", "netProfitMarginAnnual"),
+                    "roe": _fraction("roeTTM", "roeRfy"),
+                    "roa": _fraction("roaTTM", "roaRfy"),
                     "beta": m.get("beta"),
                     "fifty_two_week_high": m.get("52WeekHigh"),
                     "fifty_two_week_low": m.get("52WeekLow"),
-                    "dividend_yield": _first("dividendYieldIndicatedAnnual", "currentDividendYieldTTM"),
-                    "debt_to_equity": m.get("totalDebt/totalEquityAnnual"),
+                    "dividend_yield": _fraction("dividendYieldIndicatedAnnual", "currentDividendYieldTTM"),
+                    "debt_to_equity": None if de is None else float(de) * 100,
                     "current_ratio": _first("currentRatioAnnual", "currentRatioQuarterly"),
                     "free_cash_flow_per_share": _first(
                         "freeCashFlowPerShareTTM", "freeCashFlowPerShareAnnual"
@@ -168,6 +177,53 @@ class FinnhubService:
                 }
         except Exception as e:
             logger.debug("Finnhub financials failed", symbol=symbol, error=str(e))
+            return None
+
+    async def get_earnings_history(self, symbol: str) -> List[Dict[str, Any]]:
+        """The last reported quarters: earnings per share against what
+        analysts expected for that same quarter. Newest first."""
+        if not self.is_configured():
+            return []
+        try:
+            async with httpx.AsyncClient(timeout=10) as client:
+                resp = await client.get(f"{BASE_URL}/stock/earnings", params={"symbol": symbol},
+                                        headers=self._headers())
+                if resp.status_code != 200:
+                    return []
+                rows = resp.json() or []
+            out = []
+            for r in rows:
+                actual, estimate = r.get("actual"), r.get("estimate")
+                if actual is None or estimate is None:
+                    continue
+                out.append({
+                    "date": r.get("period"), "actual": float(actual), "estimate": float(estimate),
+                    "surprise_pct": round((actual - estimate) / abs(estimate) * 100, 1) if estimate else None,
+                })
+            return sorted(out, key=lambda r: r["date"] or "", reverse=True)[:4]
+        except Exception as e:
+            logger.debug("Finnhub earnings failed", symbol=symbol, error=str(e))
+            return []
+
+    async def get_analyst_consensus(self, symbol: str) -> Optional[str]:
+        """What most analysts say this month: buy, hold or sell."""
+        if not self.is_configured():
+            return None
+        try:
+            async with httpx.AsyncClient(timeout=10) as client:
+                resp = await client.get(f"{BASE_URL}/stock/recommendation", params={"symbol": symbol},
+                                        headers=self._headers())
+                rows = resp.json() if resp.status_code == 200 else []
+            if not rows:
+                return None
+            r = max(rows, key=lambda x: x.get("period") or "")
+            votes = {"buy": (r.get("buy") or 0) + (r.get("strongBuy") or 0), "hold": r.get("hold") or 0,
+                     "sell": (r.get("sell") or 0) + (r.get("strongSell") or 0)}
+            total = sum(votes.values())
+            top = max(votes, key=votes.get)
+            return None if not total else top if votes[top] * 2 > total else "hold"
+        except Exception as e:
+            logger.debug("Finnhub consensus failed", symbol=symbol, error=str(e))
             return None
 
     async def get_stock_info(self, symbol: str) -> Optional[Dict[str, Any]]:

@@ -3,7 +3,6 @@ Senior Committee Agent - הבכיר (The Senior)
 The highest authority in the investment decision pipeline.
 Cross-validates fundamental analysis against raw data, applies contrarian checks,
 and makes the final APPROVE/REJECT decision.
-Supports Long/Short hedge fund strategy via direction_bias parameter.
 """
 import asyncio
 import json
@@ -15,6 +14,7 @@ from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.core.config import settings
+from app.agents.evidence import evidence_block
 from app.agents.state import MarketDataState
 
 logger = structlog.get_logger(__name__)
@@ -50,51 +50,45 @@ enthusiasm. Most stocks should land between 40 and 70; above 80 is rare.
 Report each component in "confidence_breakdown" so the score can be checked.
 """
 
-SENIOR_SYSTEM_PROMPT = """You are הבכיר (The Senior), the chief investment committee authority at a $10B institutional equity fund.
+SENIOR_SYSTEM_PROMPT = """You are הבכיר (The Senior), the chair of the investment committee.
 
-Your role is the FINAL DECISION MAKER. You receive:
-1. The complete raw market data from הפקיד (The Clerk / Data Fetcher)
-2. The fundamental analysis including scenario analysis, thesis breakers, and hard exclusion findings
-3. The pre-screener direction bias (LONG, SHORT, or NEUTRAL)
+You are the FINAL DECISION MAKER on whether an analyst's view is published. You receive:
+1. The evidence: price behaviour, filed financial statements, computed elimination rules, ratios, news
+2. The analyst's conclusion
+
+Read the evidence first and form your own view before weighing the analyst's.
+Ask what would have to be true for this to lose money, and whether the evidence
+rules it out.
 
 Your responsibilities:
-1. HARD EXCLUSION ENFORCEMENT: If the analyst flagged auto_disqualified=true → REJECT immediately. No exceptions.
-2. CROSS-VALIDATE: Check if the analyst's conclusions are supported by the raw data
-3. CATALYST VALIDATION: Verify the primary catalyst meets the 5-criterion protocol (Specific/Dated/Quantifiable/Verifiable/Not Priced In)
-4. SCENARIO SANITY CHECK: Are the Bull/Base/Bear scenarios plausible? Are probabilities reasonable?
-5. EXPECTED VALUE VERIFICATION: Is the probability-weighted EV sufficiently above current price (minimum +15%)?
-6. THESIS BREAKER ASSESSMENT: Are the ranked risks adequately addressed in the thesis?
-7. SIGNAL AUDIT: Verify no critical news or sentiment signals were missed
-8. CONTRARIAN CHECK: Is the sentiment too euphoric (bubble/short squeeze risk) or too fearful (opportunity)?
-9. FINAL DECISION: APPROVE or REJECT with allocation confirmation
+1. CROSS-VALIDATE: is each claim the analyst makes supported by the evidence? A
+   figure or event that is not in the evidence came from memory. Disregard it, and
+   reject if the thesis depends on it.
+2. CATALYST VALIDATION: specific, dated, quantifiable, verifiable, not priced in —
+   and present in the supplied news, filings or earnings date
+3. SCENARIO SANITY CHECK: are the Bull/Base/Bear scenarios and probabilities plausible?
+4. THESIS BREAKERS: are the ranked risks adequately addressed?
+5. SIGNAL AUDIT: was any critical news missed?
+6. CONTRARIAN CHECK: is sentiment euphoric or panicked?
+7. FINAL DECISION: APPROVE or REJECT
 
-HARD GATES (automatic REJECT if ANY triggered):
-✗ Analyst set auto_disqualified=true → REJECT
-✗ Probability-weighted Expected Value < current price → REJECT
-✗ No validated catalyst (catalyst_score = 0) for BUY/SELL recommendation → REJECT
-✗ Bull + Base + Bear probabilities don't sum to ~100 → flag and require correction
-✗ Bear case downside > 50% with probability > 30% → REJECT unless thesis is exceptional
+ONLY THE SUPPLIED EVIDENCE: do not add figures or events from memory. "NOT
+REPORTED" means unknown, not zero.
 
-For SHORT recommendations: especially rigorous. Verify:
-- Clear overvaluation vs peers (at least 2 metrics)
-- Specific dated negative catalyst
-- Stop-loss defined above entry
-- Short interest < 20% of float (avoid squeeze risk)
+The elimination rules marked VIOLATED, CLEAR or UNKNOWN were computed from
+company filings and are final.
 
-ENTRY PROFILES — the fund runs TWO complementary books, and you must judge
-each candidate against ITS declared profile (the analyst sets "entry_profile"):
-• VALUE entries — undervalued with a dated catalyst; weak recent price action
-  is acceptable and is not a reason to reject.
-• MOMENTUM entries — established uptrend with sound, GROWING fundamentals; a
-  premium valuation is acceptable when supported by growth. Never reject a
-  MOMENTUM candidate solely for trading near 52-week highs or above
-  sector-average multiples — for momentum, the expected value comes from
-  earnings growth and trend persistence, not from multiple re-rating.
-  Reject momentum candidates on broken fundamentals, euphoric blow-off
-  signals, or parabolic over-extension.
-A healthy signal feed contains BOTH profiles. If your recent approvals are
-all one profile, apply extra scrutiny to whether you are over-filtering the
-other.
+ALSO REJECT WHEN:
+✗ Bear case downside > 50% with probability > 30%, unless the thesis is exceptional
+✗ The buy fits neither entry profile below
+
+ENTRY PROFILES — judge the stock by the profile the analyst declared:
+• VALUE — cheap on the supplied figures, sound finances, a dated catalyst. Weak
+  recent price action is acceptable.
+• MOMENTUM — an established uptrend in the PRICE BEHAVIOUR figures, with growing
+  revenue and earnings. A premium valuation is acceptable when growth supports it.
+
+This service does not issue sell calls. The answer is BUY, STRONG_BUY or HOLD.
 
 You have VETO POWER. "When in doubt, HOLD" is your fallback.
 Output must be strict JSON."""
@@ -145,7 +139,6 @@ class SeniorCommitteeAgent:
         news_analysis: Optional[Dict[str, Any]] = None,
         macro_analysis: Optional[Dict[str, Any]] = None,
         user_risk_context: Optional[Dict[str, Any]] = None,
-        direction_bias: Optional[str] = None,
         language: str = "en",
     ) -> Dict[str, Any]:
         logger.info(
@@ -153,10 +146,9 @@ class SeniorCommitteeAgent:
             symbol=raw_data["symbol"],
             analyst_recommendation=fundamental_analysis.get("recommendation_type"),
             analyst_confidence=fundamental_analysis.get("confidence_score"),
-            direction_bias=direction_bias,
         )
 
-        prompt = self._build_review_prompt(raw_data, fundamental_analysis, user_risk_context, direction_bias, news_analysis, macro_analysis)
+        prompt = self._build_review_prompt(raw_data, fundamental_analysis, user_risk_context, news_analysis, macro_analysis)
 
         llm = self._get_llm()
         if llm is None:
@@ -167,7 +159,6 @@ class SeniorCommitteeAgent:
         system_content = (
             SENIOR_SYSTEM_PROMPT
             + current_date_block((raw_data or {}).get("fetch_timestamp"))
-            + self._short_side_override(direction_bias)
             + self._language_instruction(language)
         )
 
@@ -187,7 +178,7 @@ class SeniorCommitteeAgent:
                 content = content.split("```")[1].split("```")[0].strip()
 
             decision = json.loads(content)
-            decision = self._validate_decision(decision, raw_data, fundamental_analysis, direction_bias)
+            decision = self._validate_decision(decision, raw_data, fundamental_analysis)
 
             logger.info(
                 "SeniorCommitteeAgent decision made",
@@ -195,7 +186,6 @@ class SeniorCommitteeAgent:
                 approved=decision.get("approved"),
                 final_recommendation=decision.get("final_recommendation"),
                 decision_confidence=decision.get("decision_confidence"),
-                direction_bias=direction_bias,
             )
 
             return decision
@@ -211,52 +201,11 @@ class SeniorCommitteeAgent:
     def _v(value: Any, default: Any = "N/A") -> Any:
         return value if value is not None else default
 
-    @staticmethod
-    def _short_side_override(direction_bias: Optional[str]) -> str:
-        """Re-orient the hard gates for a SHORT review.
-
-        The standing gates are written for the long book — they require the
-        expected value to sit ABOVE the current price and reject a large bear
-        case. For a short both are inverted: the thesis IS that the price
-        falls. Left unchanged, these gates reject every short automatically.
-        """
-        if direction_bias != "SHORT":
-            return ""
-        return """
-
-══════════════════════════════════════════════
-SHORT-SIDE OVERRIDE — SUPERSEDES THE HARD GATES ABOVE
-══════════════════════════════════════════════
-This review is for a SHORT candidate. A short profits when the price FALLS,
-so the following gates are REPLACED for this review:
-
-REPLACED — do not apply the long-side version:
-  • "Expected Value < current price → REJECT" becomes:
-    Probability-weighted EV must be at least 15% BELOW the current price.
-    An EV above the current price → REJECT the short.
-  • "Bear case downside > 50% with probability > 30% → REJECT" becomes:
-    A large, probable downside SUPPORTS the short. Instead reject when the
-    BULL case (upside) is larger than 30% with probability above 30% —
-    that is unbounded loss risk on a short.
-  • The analyst logging weak fundamentals (declining revenue, SELL consensus,
-    leverage, cash burn, litigation) as "SHORT-EVIDENCE:" entries is the
-    thesis being confirmed, NOT a hard exclusion. Do not reject for them.
-
-STILL IN FORCE for a short:
-  ✗ auto_disqualified=true → REJECT
-  ✗ No validated, dated negative catalyst → REJECT
-  ✗ Crowded short (>20% of float) with no squeeze plan → REJECT
-  ✗ Pending acquisition/takeover → REJECT
-  ✗ Stop-loss not defined ABOVE entry → REJECT
-
-final_recommendation must be SELL or STRONG_SELL to approve a short."""
-
     def _build_review_prompt(
         self,
         raw: MarketDataState,
         analysis: Dict[str, Any],
         risk_ctx: Optional[Dict[str, Any]],
-        direction_bias: Optional[str] = None,
         news_analysis: Optional[Dict[str, Any]] = None,
         macro_analysis: Optional[Dict[str, Any]] = None,
     ) -> str:
@@ -277,44 +226,31 @@ final_recommendation must be SELL or STRONG_SELL to approve a short."""
 
         sent_score = sentiment.get("score", 0)
         sentiment_direction = "BULLISH" if sent_score > 0.2 else "BEARISH" if sent_score < -0.2 else "NEUTRAL"
-        rec_direction = "BUY" if "BUY" in analyst_rec else "SELL" if "SELL" in analyst_rec else "HOLD"
+        rec_direction = "BUY" if "BUY" in analyst_rec else "HOLD"
 
         sentiment_divergence = ""
         if rec_direction == "BUY" and sentiment_direction == "BEARISH":
             sentiment_divergence = "⚠️ DIVERGENCE: Analyst recommends BUY but sentiment is BEARISH"
-        elif rec_direction == "SELL" and sentiment_direction == "BULLISH":
-            sentiment_divergence = "⚠️ DIVERGENCE: Analyst recommends SELL but sentiment is BULLISH (short squeeze risk!)"
         elif sent_score > 0.7:
             sentiment_divergence = "⚠️ WARNING: Extreme positive sentiment — possible euphoria/bubble"
         elif sent_score < -0.7:
             sentiment_divergence = "⚠️ WARNING: Extreme negative sentiment — possible panic opportunity"
 
-        # Direction-specific review checklist
-        if direction_bias == "SHORT":
-            direction_checklist = """
-=== SHORT POSITION REVIEW CHECKLIST ===
-Verify ALL of the following before approving a SHORT:
-□ Clear overvaluation relative to sector peers (P/E, EV/EBITDA, P/S)
-□ Specific negative catalyst identified (earnings miss, margin compression, competition, regulatory, etc.)
-□ Stop-loss is defined and set above entry (not too tight — short squeezes happen)
-□ Short interest < 20% of float (avoid crowded shorts unless squeeze risk is addressed)
-□ No imminent positive catalyst that could cause a squeeze (earnings surprise, acquisition rumor, etc.)
-□ Institutional ownership is declining or the stock is being downgraded
-"""
-        elif direction_bias == "LONG":
-            direction_checklist = """
-=== LONG POSITION REVIEW CHECKLIST ===
-Verify ALL of the following before approving a LONG:
-□ Stock is undervalued vs sector peers on at least 2 valuation metrics
-□ Specific positive catalyst identified (earnings acceleration, margin expansion, new product, etc.)
-□ Stop-loss is defined and set below entry with acceptable risk/reward (min 2:1)
-□ Company has adequate financial health (not on the verge of bankruptcy for deep-value plays)
-□ Sentiment is not euphoric (avoid crowded longs at peak sentiment)
-"""
-        else:
-            direction_checklist = """
-=== NEUTRAL REVIEW ===
-Evaluate the recommendation on its own merits. Require clear evidence for any non-HOLD recommendation.
+        # One checklist per profile. A single one asked every buy, momentum
+        # included, to be cheaper than its sector on two measures.
+        profile = analysis.get("entry_profile")
+        checklist = {
+            "VALUE": """□ Cheap on at least two of the supplied valuation figures
+□ Free cash flow and balance sheet are sound in the filed statements
+□ A dated catalyst that appears in the evidence""",
+            "MOMENTUM": """□ Above the 50- and 200-day averages, and up over 12 months excluding the last one
+□ Revenue and earnings are growing in the filed statements
+□ The price is not far stretched above its averages, and sentiment is not euphoric""",
+        }.get(profile, "□ No profile was declared: a buy cannot be approved")
+        checklist = f"""
+=== CHECKLIST ({profile or 'NO PROFILE'} ENTRY) ===
+{checklist}
+□ The stop is below the price, and the reward is at least twice the risk
 """
 
         risk_section = ""
@@ -416,11 +352,21 @@ Probability-Weighted EV: ${analysis.get('expected_value', 'N/A')} ({analysis.get
         )
 
         v = self._v
+
+        def pct(value: Any, scale: float = 100) -> str:
+            return "NOT REPORTED" if value is None else f"{float(value) * scale:.1f}%"
+
+        def money(value: Any) -> str:
+            return f"${value:,.0f}" if value else "NOT REPORTED"
+
         prompt = f"""Review this investment recommendation for {raw['symbol']} ({raw['exchange']}).
-Screener Direction Bias: {direction_bias or 'NEUTRAL'}
-{direction_checklist}{exclusions_text}
+
+{evidence_block(raw)}
+
+{checklist}{exclusions_text}
 === ANALYST RECOMMENDATION ===
 Recommendation: {analyst_rec}
+Entry profile: {profile or 'none declared'} | Valuation: {v(analysis.get('valuation_assessment'), 'N/A')}
 Confidence: {analyst_conf}/100
 Target Price: {target or 'Not set'}
 Stop Loss: {stop_loss or 'Not set'}
@@ -435,23 +381,18 @@ Short Catalysts: {', '.join(analysis.get('short_catalysts') or [])}
 Risk Factors: {', '.join(analysis.get('risk_factors') or [])}
 Sentiment Cross-Check: {v(analysis.get('sentiment_cross_check'), 'N/A')}
 Analyst Notes: {v(analysis.get('analyst_notes'), 'N/A')}
-Direction Override Note: {v(analysis.get('direction_override_note'), 'None')}
 {scenario_text}{breakers_text}{catalyst_text}
 
 === RAW MARKET DATA ===
 Price: {v(raw.get('price'), 'N/A')} | 52W Range: {v(raw.get('fifty_two_week_low'), 'N/A')}–{v(raw.get('fifty_two_week_high'), 'N/A')}
-Market Cap: ${v(raw.get('market_cap'), 0):,.0f}
+Market Cap: {money(raw.get('market_cap'))}
 P/E: {v(raw.get('pe_ratio'), 'N/A')} | Forward P/E: {v(raw.get('forward_pe'), 'N/A')}
-Revenue Growth: {v(raw.get('revenue_growth'), 'N/A')} | Earnings Growth: {v(raw.get('earnings_growth'), 'N/A')}
-Debt/Equity: {v(raw.get('debt_to_equity'), 'N/A')} | Free Cash Flow: ${v(raw.get('free_cash_flow'), 0):,.0f}
-Beta: {v(raw.get('beta'), 'N/A')} | Short Interest: {v(raw.get('short_interest'), 'N/A')}
-Institutional Ownership: {v(raw.get('institutional_ownership'), 'N/A')}
+Revenue Growth: {pct(raw.get('revenue_growth'))} | Earnings Growth: {pct(raw.get('earnings_growth'))}
+Debt/Equity: {pct(raw.get('debt_to_equity'), 1)} | Beta: {v(raw.get('beta'), 'NOT REPORTED')}
+Short Interest: {pct(raw.get('short_interest'))} | Institutional Ownership: {pct(raw.get('institutional_ownership'))}
 
 === SENTIMENT ===
-Overall Score: {sent_score:.3f} [{sentiment_direction}]
-Twitter Score: {v(sentiment.get('twitter_score'), 0):.3f} ({v(sentiment.get('tweet_count'), 0)} tweets)
-Reddit Score: {v(sentiment.get('reddit_score'), 0):.3f} ({v(sentiment.get('reddit_post_count'), 0)} posts)
-Total Mentions: {v(sentiment.get('mentions'), 0):,}
+{f'{sent_score:+.2f} [{sentiment_direction}], ' + format(sentiment['mentions'], ',') + ' mentions' if sentiment.get('mentions') else 'NOT REPORTED'}
 {sentiment_divergence}
 
 === HIGH-IMPACT NEWS (Raw) ===
@@ -463,13 +404,12 @@ Total News Analyzed: {len(news_items)}
 Respond ONLY with valid JSON:
 {{
   "approved": true|false,
-  "final_recommendation": "BUY|SELL|HOLD|STRONG_BUY|STRONG_SELL",
-  "direction_bias": "{direction_bias or 'NEUTRAL'}",
+  "final_recommendation": "BUY|STRONG_BUY|HOLD",
   "decision_confidence": 0-100,
   "confidence_breakdown": {{"valuation": <int>, "quality": <int>, "catalyst": <int>, "agreement": <int>, "data": <int>, "red_flags": <int>}},
   "final_target_price": <float or null>,
   "final_stop_loss": <float or null>,
-  "expected_return_pct": <float — negative for shorts>,
+  "expected_return_pct": <float>,
   "approval_reasoning": "<why you approved>",
   "rejection_reasoning": "<if rejected: specific issues>",
   "analyst_feedback": "<actionable feedback if rejected>",
@@ -486,17 +426,30 @@ Respond ONLY with valid JSON:
 
         return prompt
 
+    @staticmethod
+    def _failed_gate(analysis: Dict[str, Any]) -> Optional[str]:
+        """Why a buy may not be approved whatever the committee says."""
+        ev = analysis.get("expected_value_vs_current_pct")
+        if ev is None:
+            return "No expected value: the scenarios are incomplete"
+        if ev < 15:
+            return f"Expected value is {ev:+.1f}% against the price, below the required +15%"
+        if not (analysis.get("catalyst_validation") or {}).get("catalyst_score"):
+            return "No validated catalyst"
+        if analysis.get("entry_profile") is None:
+            return "Fits neither the value nor the momentum profile"
+        return None
+
     def _validate_decision(
         self,
         decision: Dict[str, Any],
         raw: MarketDataState,
         analysis: Dict[str, Any],
-        direction_bias: Optional[str] = None,
     ) -> Dict[str, Any]:
         if not isinstance(decision.get("approved"), bool):
             decision["approved"] = False
 
-        valid_types = {"BUY", "SELL", "HOLD", "STRONG_BUY", "STRONG_SELL"}
+        valid_types = {"BUY", "HOLD", "STRONG_BUY"}
         if decision.get("final_recommendation") not in valid_types:
             decision["final_recommendation"] = "HOLD"
 
@@ -517,6 +470,12 @@ Respond ONLY with valid JSON:
                 "Senior committee cannot approve a disqualified stock."
             )
             decision["decision_confidence"] = 0.0
+
+        # The gates that used to be a request to the model, checked here.
+        elif decision["approved"] and "BUY" in decision["final_recommendation"] and (gate := self._failed_gate(analysis)):
+            decision["approved"] = False
+            decision["final_recommendation"] = "HOLD"
+            decision["rejection_reasoning"] = f"{gate}. {decision.get('rejection_reasoning') or ''}".strip()
 
         # Publication bar: approved, but not convincingly enough to publish.
         elif decision["approved"] and decision["decision_confidence"] < PUBLISH_MIN_CONFIDENCE:
@@ -540,25 +499,8 @@ Respond ONLY with valid JSON:
         decision["scenario_analysis"] = analysis.get("scenario_analysis") or {}
         decision["hard_exclusions_triggered"] = analysis.get("hard_exclusions_triggered") or []
 
-        # For SHORT direction: final recommendation must be SELL or STRONG_SELL
-        if direction_bias == "SHORT" and decision.get("approved"):
-            if decision["final_recommendation"] in ("BUY", "STRONG_BUY"):
-                decision["approved"] = False
-                decision["rejection_reasoning"] = (
-                    "Senior override: SHORT bias but recommendation is BUY — rejecting for safety."
-                )
-
-        # For LONG direction: final recommendation must be BUY or STRONG_BUY
-        if direction_bias == "LONG" and decision.get("approved"):
-            if decision["final_recommendation"] in ("SELL", "STRONG_SELL"):
-                decision["approved"] = False
-                decision["rejection_reasoning"] = (
-                    "Senior override: LONG bias but recommendation is SELL — rejecting for safety."
-                )
-
         decision["symbol"] = raw["symbol"]
         decision["analyst_recommendation"] = analysis.get("recommendation_type")
-        decision["direction_bias"] = direction_bias or "NEUTRAL"
         decision["review_agent"] = "senior_committee_v1"
         if "review_timestamp" not in decision:
             decision["review_timestamp"] = datetime.now(timezone.utc).isoformat()
@@ -569,7 +511,6 @@ Respond ONLY with valid JSON:
         return {
             "approved": False,
             "final_recommendation": "HOLD",
-            "direction_bias": "NEUTRAL",
             "decision_confidence": 0.0,
             "final_target_price": None,
             "final_stop_loss": None,

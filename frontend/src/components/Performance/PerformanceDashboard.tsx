@@ -82,7 +82,7 @@ export default function PerformanceDashboard({ isHebrew = true }: Props) {
         <div>
           {summary.total_tracked === 0 ? (
             <div style={{ color: "#888", textAlign: "center", padding: 40 }}>
-              {t("No tracked outcomes yet (appear 30 days after approval)", "אין עדיין המלצות במעקב (יופיעו לאחר 30 יום מיום האישור)")}
+              {t("No tracked outcomes yet (appear 30 days after approval)", "אין עדיין תוצאות (הן מופיעות 30 יום אחרי הניתוח)")}
             </div>
           ) : (
             <>
@@ -132,7 +132,7 @@ export default function PerformanceDashboard({ isHebrew = true }: Props) {
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
             <thead>
               <tr style={{ color: "#64748b", borderBottom: "1px solid #334155" }}>
-                {[t("Symbol", "סימול"), t("Type", "המלצה"), t("Entry", "מחיר כניסה"),
+                {[t("Symbol", "סימול"), t("Type", "סוג"), t("Entry", "מחיר כניסה"),
                   t("Exit", "מחיר יציאה"), t("Return", "תשואה"), t("vs Mkt", "vs שוק"), t("Result", "תוצאה")]
                   .map((h) => <th key={h} style={{ padding: "8px 12px", textAlign: "left" }}>{h}</th>)}
               </tr>

@@ -67,7 +67,7 @@ const BacktestChart: React.FC<Props> = ({ isHe }) => {
         </p>
         <p className="text-gray-600 text-sm mt-1">
           {data?.message ||
-            (t("Available after 2+ recommendations with outcomes", "יהיו זמינים לאחר 2+ המלצות עם תוצאות"))}
+            (t("Available after 2+ analyses with results", "יהיו זמינים לאחר 2+ ניתוחים עם תוצאות"))}
         </p>
       </div>
     );
@@ -110,8 +110,8 @@ const BacktestChart: React.FC<Props> = ({ isHe }) => {
             {t("Backtest Simulation", "בדיקה רטרוספקטיבית (בקטסט)")}
           </h3>
           <p className="text-xs text-gray-500 mt-0.5">
-            {t("{capital} equal-weight across {trades} recommendations",
-                "{capital} מושקע שווה בכל {trades} המלצות",
+            {t("{capital} equal-weight across {trades} analyses",
+                "{capital} בחלוקה שווה בין {trades} ניתוחים",
                 { capital: `$${initial_capital?.toLocaleString("en")}`, trades: total_trades })}
           </p>
         </div>
@@ -173,7 +173,7 @@ const BacktestChart: React.FC<Props> = ({ isHe }) => {
       </div>
 
       <p className="text-xs text-gray-600 mt-3 text-center">
-        {t("* Equal-weight simulation across all recommendations. Past performance does not guarantee future results.", "* הבקטסט מחולק שווה בין כל ההמלצות. ביצועי העבר אינם מבטיחים תוצאות עתידיות.")}
+        {t("* Equal-weight simulation across all analyses. Past performance does not guarantee future results.", "* סימולציה בחלוקה שווה בין כל הניתוחים. ביצועי העבר אינם מבטיחים תוצאות עתידיות.")}
       </p>
     </div>
   );

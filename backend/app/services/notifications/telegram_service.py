@@ -126,10 +126,9 @@ class TelegramService:
             )
 
         if language == "he":
-            direction = "קנייה" if "BUY" in rec_type else "מכירה" if "SELL" in rec_type else "המתנה"
-            strength = " חזקה" if "STRONG" in rec_type else ""
+            view = "חיובי" if "BUY" in rec_type else "שלילי" if "SELL" in rec_type else "ניטרלי"
             text = (
-                f"🤖 <b>InvestAI — סיגנל {direction}{strength}</b>\n\n"
+                f"🔎 <b>InvestAI — ניתוח {view}</b>\n\n"
                 f"📊 <b>מניה:</b> <code>{symbol}</code>\n"
                 f"{trade_he}"
                 f"🎯 <b>ביטחון:</b> {confidence:.0f}%\n\n"
@@ -137,7 +136,7 @@ class TelegramService:
             )
         else:
             text = (
-                f"🤖 <b>InvestAI Signal</b>\n\n"
+                f"🔎 <b>InvestAI — new analysis</b>\n\n"
                 f"📊 <b>Symbol:</b> <code>{symbol}</code>\n"
                 f"{trade_en}"
                 f"🎯 <b>Confidence:</b> {confidence:.0f}%\n\n"
@@ -147,7 +146,7 @@ class TelegramService:
 
     async def send_test_message(self) -> bool:
         return await self.send_message(
-            "🧪 <b>InvestAI — Telegram מחובר בהצלחה!</b>\n\nתקבל כאן התראות השקעה בזמן אמת."
+            "🧪 <b>InvestAI — Telegram מחובר בהצלחה!</b>\n\nכאן יגיעו ההתראות ועדכון הבוקר."
         )
 
 

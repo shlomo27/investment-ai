@@ -40,25 +40,15 @@ ACTIONABLE = {"BUY_NOW", "STRONG_BUY", "SELL_NOW", "STRONG_SELL"}
 #: Signals that ask the reader to do the same thing. Moving within one of these
 #: changes strength, not direction, and is not alerted.
 SIDES = ({"BUY_NOW", "STRONG_BUY"}, {"SELL_NOW", "STRONG_SELL"})
-#: Below this committee confidence (0-100) a BUY is a "weak buy": shown as such,
-#: and never announced as an entry point.
-WEAK_BUY_BELOW = 60
 #: Redis key prefix marking that a recommendation's stop or target was reached:
 #: f"{LEVEL_HIT_PREFIX}{rec_id}:STOP" / ":TARGET".
 LEVEL_HIT_PREFIX = "investment_ai:rec_level_hit:"
-SIGNAL_COOLDOWN_SEC = 4 * 3600
 # A signal change must still hold on the next scan (scans run every 30 min)
-# before a holder is told about it.
+# before it counts.
 CONFIRM_SECONDS = 20 * 60
-#: A BUY within this % below the previous BUY alert is an ordinary alert;
-#: further below, it is sent as "back to buy, but lower — not a new entry".
-REBUY_TOLERANCE_PCT = 3.0
-SIGNAL_LABELS = {
-    "BUY_NOW":     "📈 קנה",
-    "STRONG_BUY":  "🚀 קנה חזק",
-    "SELL_NOW":    "📉 מכור",
-    "STRONG_SELL": "⚠️ מכור חזק",
-}
+#: A stock's last confirmed change of technical signal, read by the morning
+#: brief: {"from", "to", "at"}.
+SIGNAL_CHANGE_KEY = "investment_ai:ta_change:"
 
 
 def _last_bar_date(ta: dict) -> str | None:
@@ -98,22 +88,18 @@ async def is_stale_analysis(r, symbol: str, ta: dict) -> bool:
 
 async def process_signal_transition(symbol: str, ta: dict, redis_client=None) -> bool:
     """
-    Shared alerting core for technical signals — fed by BOTH the 30-min scan
-    and on-demand analyses (page opens/refreshes). A 30-min sampler can miss a
-    short-lived flip that a user-triggered analysis catches on screen; routing
-    every analysis through here means whatever the system SEES, holders HEAR.
+    Tracks each stock's technical signal, fed by both the 30-minute scan and
+    on-demand analyses. A confirmed change is kept for the next morning brief
+    and measured. Returns True when there was one.
 
-    Tracks the previous signal per symbol, alerts holders on upgrades to an
-    actionable signal AND on downgrades from one (momentum fading), applies
-    the 4h same-signal cooldown. Returns True if an alert was sent.
+    It messages nobody. Over five years of prices, the stock did as well after
+    a "buy" as after a "sell" or on any other day, and a stock changed signal
+    about 38 times a year: an alert for each asked people to act, promptly and
+    often, on something that did not say which way the price would go. Stops,
+    targets, price alerts, earnings and the market's condition still alert at
+    once.
     """
     from app.core.config import settings
-    from app.core.database import AsyncSessionLocal
-    from app.db.models.portfolio import Portfolio
-    from app.db.models.watchlist import Watchlist
-    from app.db.models.notification import NotificationType
-    from app.services.notifications.service import NotificationService
-    from sqlalchemy import select
     import redis.asyncio as aioredis
 
     signal = (ta or {}).get("timing_signal")
@@ -242,416 +228,45 @@ async def process_signal_transition(symbol: str, ta: dict, redis_client=None) ->
                          f"awaiting confirmation (count={pending.get('count')})")
             return False
 
-        # Confirmed: the change held. Commit it and alert.
+        # Confirmed: the change held.
         await r.delete(pending_key)
         await r.set(last_signal_key, signal, ex=7 * 24 * 3600)
 
-        cooldown_key = f"investment_ai:ta_alert:{symbol}"
-        last = await r.get(cooldown_key)
-        if last and last.decode() == signal:
-            return False
-
-        async with AsyncSessionLocal() as db:
-            holders = await db.execute(
-                select(Portfolio.user_id).where(Portfolio.symbol == symbol, Portfolio.quantity > 0).distinct()
-            )
-            # Watchlist users who opted into technical alerts also get trend
-            # changes — lets a user track a feed rec (e.g. ADBE) without
-            # pretending to hold it.
-            watchers = await db.execute(
-                select(Watchlist.user_id).where(
-                    Watchlist.symbol == symbol,
-                    Watchlist.alert_on_technical_signal == True,
-                ).distinct()
-            )
-            user_ids = list(
-                {row[0] for row in holders.all()} | {row[0] for row in watchers.all()}
-            )
-
-        await r.set(cooldown_key, signal, ex=SIGNAL_COOLDOWN_SEC)
-        if not user_ids:
-            return False
-
-        score = ta.get("technical_score", 0)
-        price = ta.get("current_price")
-        price_str = f" | מחיר נוכחי: ${price:.2f}" if price else ""
-
-        # The company name, alongside the ticker. GOOG and GOOGL are different
-        # stocks with separate analyses and separate signals, and a message
-        # carrying only a ticker leaves the reader to spot a one-letter
-        # difference before acting on a sell.
-        from app.db.models.asset import Asset as _Asset
-        async with AsyncSessionLocal() as db:
-            company = (await db.execute(
-                select(_Asset.name).where(_Asset.symbol == symbol)
-            )).scalar_one_or_none()
-        name_str = f" ({company})" if company else ""
-
-        # The live recommendation, if any: its call, its confidence, its stop.
-        from app.db.models.recommendation import (
-            Recommendation, RecommendationStatus, RecommendationType, archive_cutoff)
-        async with AsyncSessionLocal() as db:
-            live_rec = (await db.execute(
-                select(Recommendation.id, Recommendation.recommendation_type,
-                       Recommendation.confidence_score, Recommendation.stop_loss,
-                       Recommendation.target_price)
-                .where(
-                    Recommendation.symbol == symbol,
-                    Recommendation.status.in_([
-                        RecommendationStatus.APPROVED,
-                        RecommendationStatus.PRESENTED_TO_USER,
-                        RecommendationStatus.ACTIONED,
-                    ]),
-                    # An archived call (see ARCHIVE_AFTER_DAYS) is not a
-                    # thesis anyone should enter on: the alert is technical.
-                    Recommendation.created_at >= archive_cutoff(),
-                )
-                .order_by(Recommendation.created_at.desc())
-                .limit(1)
-            )).first()
-        live_buy = live_rec is not None and live_rec.recommendation_type in (
-            RecommendationType.BUY, RecommendationType.STRONG_BUY)
-        stop_hit = past_target = False
-        if live_rec is not None:
-            stop_hit = bool(await r.get(f"{LEVEL_HIT_PREFIX}{live_rec.id}:STOP"))
-            # Past the target, by the close check or by the live price: the
-            # move the recommendation was about has happened, and a new buyer
-            # is not being offered it.
-            past_target = bool(await r.get(f"{LEVEL_HIT_PREFIX}{live_rec.id}:TARGET")) or bool(
-                live_buy and price and live_rec.target_price and price >= live_rec.target_price)
-
-        # A BUY is not repeated lower down as though it were news. BMRN was
-        # called a buy at $64, $60 and $56 on the way down: each bounce
-        # re-crossed the threshold and re-sent the same message at a worse
-        # price, which reads as the system doubling down on a falling stock.
-        #
-        # Silence was the wrong cure, though. The WAIT that preceded the bounce
-        # had been sent, so the reader's last word was "wait" while the app
-        # showed "buy": NVDA was alerted BUY at $218.01, WAIT overnight, and
-        # back to BUY at $217.64 the next day without a word — a 0.2% gap that
-        # is noise, not a falling stock. So: within REBUY_TOLERANCE_PCT of the
-        # last BUY alert it is an ordinary alert; further below, the reader is
-        # still told, but in words that say this is not a new entry point.
-        buy_alert_key = f"investment_ai:ta_last_buy_alert:{symbol}"
-        lower_rebuy = None  # price of the earlier, higher BUY alert
-        prev_buy_price = 0.0
-        if signal in ("BUY_NOW", "STRONG_BUY") and price:
-            prev_buy = _load_pending(await r.get(buy_alert_key))
-            prev_buy_price = float(prev_buy.get("price") or 0)
-            if prev_buy_price and price < prev_buy_price * (1 - REBUY_TOLERANCE_PCT / 100):
-                lower_rebuy = prev_buy_price
-
-        # Entry-point moment: the stock has a LIVE BUY recommendation
-        # (fundamental YES) and its technical just turned positive. That's the
-        # "both agree" window a watcher waited for — frame it as such. Only
-        # for a recommendation the committee was confident in, and only while
-        # its stop has not been broken: a 52%-confidence call or a broken stop
-        # is not an agreement anyone should be told to act on.
-        weak_buy = live_buy and (live_rec.confidence_score or 0) < WEAK_BUY_BELOW
-        entry_point = (signal in ("BUY_NOW", "STRONG_BUY") and live_buy
-                       and not weak_buy and not stop_hit and not past_target
-                       and lower_rebuy is None)
-
-        # Never claim agreement over a negative news read. The entry-point
-        # message weighed the fundamental call against the technical signal and
-        # nothing else, so GOOGL could be told "both sides agree" in the same
-        # minute the news watcher reported a credibility crisis and labelled it
-        # "conflicting signals — examine". Of the two messages the confident
-        # one was the less informed, which is the worst way round.
-        news_negative = False
-        news_note = ""
-        if entry_point:
-            try:
-                import json as _json
-                raw_view = await r.get(f"investment_ai:news_view:{symbol}")
-                view = _json.loads(raw_view) if raw_view else {}
-                if (view.get("action") == "SELL"
-                        or str(view.get("sentiment", "")).upper() in ("NEGATIVE", "BEARISH")):
-                    news_negative = True
-                    news_note = str(view.get("summary") or "")[:140]
-            except Exception:
-                pass
-
-        if downgraded:
-            prev_label = SIGNAL_LABELS.get(prev_signal, prev_signal)
-            # Two opposite transitions both land on WAIT, and they must not
-            # share a message.
-            #
-            #   BUY  → WAIT   the entry window closed. A weakening.
-            #   SELL → WAIT   the selling pressure eased. An IMPROVEMENT.
-            #
-            # One wording covered both, so a reader who had been told to sell
-            # an hour earlier was then told the signal had "weakened" and that
-            # "this is not a sell signal — holders need do nothing". Both
-            # halves contradicted the message that preceded them: nothing
-            # weakened, it recovered, and a sell signal had in fact just been
-            # sent. The system appeared to disagree with itself about the same
-            # stock within the hour.
-            #
-            # "היה X, עכשיו Y" rather than an inline arrow: an arrow between
-            # Hebrew words is direction-ambiguous in RTL and gets misread.
-            was_bearish = prev_signal in ("SELL_NOW", "STRONG_SELL")
-            if was_bearish:
-                title = (
-                    f"🔄 {symbol}{name_str}: הלחץ השלילי נחלש — היה: {prev_label}, עכשיו: המתנה"
-                    f"{price_str} (ניתוח טכני, ציון {score:.0f}/100). "
-                    f"זהו שיפור לעומת המצב הקודם, אך עדיין לא סיגנל קנייה. "
-                    f"מי שמחזיק — הלחץ למכור הוקל. מי שממתין לכניסה — ייתכן "
-                    f"שהמגמה מתהפכת, אך כדאי להמתין לאישור. אם תיפתח נקודת "
-                    f"כניסה, תישלח על כך הודעה נפרדת."
-                )
-            else:
-                # WAIT means wait. The earlier wording here — a down arrow and
-                # "the signal weakened" — read to a holder as a reason to get
-                # out, and someone who had bought a day earlier could sell on
-                # it within minutes. The three states have to map to three
-                # plain instructions: buy means buy, sell means sell, and wait
-                # means do nothing. Say the last one out loud, because the
-                # reader will otherwise supply the scarier reading themselves.
-                #
-                # But "no action needed" was itself a promise the system could
-                # not keep: BMRN's holders were told it at $59 and then heard
-                # nothing as it fell to $56, because a sell signal never came
-                # and nothing watched the stop. What decides whether to keep
-                # holding is the stop, so say where it is.
-                why = ""
-                stop = live_rec.stop_loss if live_rec is not None else None
-                if stop and price:
-                    gap = (price - stop) / price * 100
-                    hold_line = (f"מי שמחזיק — ההחלטה תלויה בסטופ לוס ${stop:.2f} "
-                                 f"({gap:.1f}% מתחת למחיר). אם המניה תיסגר מתחתיו, תישלח התראה.")
-                else:
-                    hold_line = "מי שמחזיק — זה הזמן לוודא שיש לך סטופ לוס."
-                title = (
-                    f"⏸️ {symbol}{name_str}: הסיגנל הטכני נחלש — היה: {prev_label}, עכשיו: המתנה"
-                    f"{price_str} (ניתוח טכני, ציון {score:.0f}/100).{why} "
-                    f"זה אינו סיגנל מכירה. {hold_line} "
-                    f"מי שממתין לכניסה — כדאי להמתין."
-                )
-        elif lower_rebuy is not None:
-            drop = (lower_rebuy - price) / lower_rebuy * 100
-            title = (f"📈 {symbol}{name_str}: הסיגנל הטכני חזר לקנייה{price_str} "
-                     f"(ציון {score:.0f}/100), אבל במחיר נמוך ב-{drop:.1f}% מסיגנל הקנייה "
-                     f"הקודם (${lower_rebuy:.2f}). המניה עדיין בירידה, ולכן זו אינה "
-                     f"נקודת כניסה חדשה. 👈 בדוק במערכת.")
-        elif entry_point and news_negative:
-            title = (f"⚡ {symbol}{name_str}: הסיגנל הטכני חיובי וההמלצה עדיין קנייה, "
-                     f"אבל החדשות האחרונות שליליות — אין כאן הסכמה מלאה"
-                     f"{price_str} (ציון טכני {score:.0f}/100)."
-                     + (f" {news_note}" if news_note else "")
-                     + " 👈 בדוק את הניתוח המלא לפני פעולה.")
-        elif entry_point:
-            title = (f"🟢 {symbol}{name_str}: נקודת הכניסה הגיעה — ההמלצה (קנייה) נפגשה עם סיגנל טכני חיובי. "
-                     f"שני הצדדים מסכימים{price_str} (ציון טכני {score:.0f}/100). 👈 בדוק במערכת.")
-        elif signal in ("BUY_NOW", "STRONG_BUY") and live_buy and (weak_buy or stop_hit or past_target):
-            reason = (f"הסטופ לוס של ההמלצה כבר נשבר — היא אינה בתוקף עד ניתוח חדש"
-                      if stop_hit else
-                      f"המניה כבר עברה את מחיר היעד (${live_rec.target_price:.2f}) — העלייה שההמלצה צפתה כבר קרתה"
-                      if past_target else
-                      f"ההמלצה הכלכלית על המניה חלשה (ביטחון {live_rec.confidence_score:.0f}%)")
-            title = (f"📈 {symbol}{name_str}: סיגנל טכני חיובי{price_str} (ציון {score:.0f}/100). "
-                     f"שים לב: {reason}, ולכן זו אינה נקודת כניסה מאושרת. 👈 בדוק במערכת.")
-        else:
-            # Say plainly that this is the technical read alone, and how it
-            # stands against the fundamental call. "📈 Buy — NVDA" with no
-            # recommendation on NVDA read as a full buy recommendation; the
-            # reader then looked for NVDA under "Enter now" and it was not
-            # there, because only one of the two analyses had said buy.
-            label = SIGNAL_LABELS.get(signal, signal)
-            prev_str = f" (קודם: {SIGNAL_LABELS.get(prev_signal, 'המתנה')})" if prev_signal else ""
-            sig_dir = "buy" if signal in ("BUY_NOW", "STRONG_BUY") else "sell"
-            rec_dir = None
-            if live_rec is not None:
-                if live_rec.recommendation_type in (RecommendationType.BUY, RecommendationType.STRONG_BUY):
-                    rec_dir = "buy"
-                elif live_rec.recommendation_type in (RecommendationType.SELL, RecommendationType.STRONG_SELL):
-                    rec_dir = "sell"
-            if rec_dir is None:
-                context = "זהו סיגנל טכני בלבד — אין על המניה המלצה כלכלית פעילה."
-            elif rec_dir == sig_dir:
-                context = "תואם להמלצה הכלכלית על המניה."
-            else:
-                context = (f"שים לב: הסיגנל הטכני מנוגד להמלצה הכלכלית על המניה "
-                           f"({'קנייה' if rec_dir == 'buy' else 'מכירה'}).")
-            title = (f"{label} — סיגנל טכני | {symbol}{name_str}{price_str}{prev_str} "
-                     f"(ציון {score:.0f}/100). {context}")
-
-        # A buy in a falling market is a different proposition from the same
-        # buy in a healthy one; the stock's own indicators cannot know which.
-        # Every other change gets the regime too: it bears on holding.
-        from app.services.market_regime import context_line
-        title += await context_line(r, buy=signal in ("BUY_NOW", "STRONG_BUY"))
-        trend_rule = ((ta or {}).get("trend_warning") or {}).get("rule")
-        if trend_rule == "DOWNTREND" and signal in ("BUY_NOW", "STRONG_BUY"):
-            title += " ↘ שים לב: המניה במגמת ירידה, וזו קנייה נגד המגמה."
-        elif trend_rule == "UPTREND" and signal in ("SELL_NOW", "STRONG_SELL"):
-            title += " ↗ שים לב: המניה במגמת עלייה, וזו מכירה נגד המגמה."
-        if ((ta or {}).get("squeeze") or {}).get("level") == "HIGH":
-            from app.agents.technical.squeeze import HE_LINE
-            title += HE_LINE
-
-        svc = NotificationService()
-        async with AsyncSessionLocal() as db:
-            for uid in user_ids:
-                await svc.send_notification(
-                    user_id=uid, recommendation_id=None,
-                    internal_detail={"symbol": symbol, "signal": signal,
-                                     "previous_signal": prev_signal,
-                                     "technical_score": score,
-                                     "current_price": price, "trigger": "TA_SCAN"},
-                    db=db, notification_type=NotificationType.ALERT, title=title,
-                )
-        # The reference only moves up. A lower re-buy, or one a little below
-        # within the tolerance, keeps the earlier price, so a stock sliding in
-        # small steps is still measured against where the first BUY was sent.
-        if (signal in ("BUY_NOW", "STRONG_BUY") and price and lower_rebuy is None
-                and price >= prev_buy_price):
-            await r.set(buy_alert_key, _json.dumps({"price": price, "ts": _time.time()}),
-                        ex=30 * 24 * 3600)
-        await record_alert_outcome(
-            symbol, "ENTRY" if entry_point else "TA", signal, price,
-            recommendation_id=live_rec.id if live_rec is not None else None,
-            ta=ta,
-        )
-        logger.info(f"[ta_signal] {symbol}: {prev_signal or '—'}→{signal} (score={score}) → {len(user_ids)} users")
+        from datetime import datetime, timezone
+        await r.set(SIGNAL_CHANGE_KEY + symbol, _json.dumps(
+            {"from": prev_signal, "to": signal, "at": datetime.now(timezone.utc).isoformat()}), ex=7 * 24 * 3600)
+        await record_alert_outcome(symbol, "TA", signal, ta.get("current_price"), ta=ta)
+        logger.info(f"[ta_signal] {symbol}: {prev_signal or '—'}→{signal} (score={ta.get('technical_score', 0)})")
         return True
     finally:
         if own_client:
             await r.aclose()
 
 
-async def notify_entry_state_on_follow(user_id: int, symbol: str) -> bool:
-    """Tell a user who just started following a stock whether it is AT a good
-    entry right now.
-
-    Technical alerts fire on transitions only, and a transition is consumed
-    once: if nobody was following when the signal flipped positive, that moment
-    is gone and the next one may be weeks away. So somebody who follows a feed
-    recommendation the day after its signal turned would hear nothing, despite
-    the entry being open. This closes that hole — following late no longer
-    costs the user the entry.
-
-    Only fires when the signal is actionable NOW. A stock still waiting stays
-    silent: the card in the feed already shows its entry-readiness badge, and
-    the transition alert will reach them when it turns.
-    """
+async def refresh_signal_on_follow(user_id: int, symbol: str) -> None:
+    """Analyse a stock the moment it is followed, so its card shows a current
+    reading rather than waiting for the next scan."""
     from app.core.database import AsyncSessionLocal
-    from app.db.models.notification import NotificationType
     from app.db.models.asset import Asset
-    from app.db.models.recommendation import (
-        Recommendation, RecommendationStatus, RecommendationType, archive_cutoff,
-    )
-    from app.services.notifications.service import NotificationService
+    from app.db.models.watchlist import Watchlist
     from app.agents.workflow import run_technical_workflow
-    from app.core.config import settings
     from sqlalchemy import select
-    import redis.asyncio as aioredis
-
-    # Once per user per symbol per day — toggling follow off and on again must
-    # not become a way to generate repeated alerts.
-    guard_key = f"investment_ai:follow_entry:{user_id}:{symbol}"
-    r = None
-    try:
-        r = aioredis.from_url(settings.REDIS_URL)
-        if await r.get(guard_key):
-            return False
-        await r.set(guard_key, "1", ex=24 * 3600)
-    except Exception:
-        pass
-    finally:
-        if r is not None:
-            try:
-                await r.aclose()
-            except Exception:
-                pass
 
     try:
         async with AsyncSessionLocal() as db:
-            asset = (await db.execute(
-                select(Asset).where(Asset.symbol == symbol)
-            )).scalar_one_or_none()
+            asset = (await db.execute(select(Asset).where(Asset.symbol == symbol))).scalar_one_or_none()
             exchange = asset.exchange.value if asset else "NASDAQ"
-
-            live_buy = (await db.execute(
-                select(Recommendation.id, Recommendation.target_price).where(
-                    Recommendation.symbol == symbol,
-                    Recommendation.recommendation_type.in_(
-                        [RecommendationType.BUY, RecommendationType.STRONG_BUY]
-                    ),
-                    Recommendation.status.in_([
-                        RecommendationStatus.APPROVED,
-                        RecommendationStatus.PRESENTED_TO_USER,
-                        RecommendationStatus.ACTIONED,
-                    ]),
-                    # Same bar as the transition alert: a weak buy is never
-                    # announced as an entry point.
-                    Recommendation.confidence_score >= WEAK_BUY_BELOW,
-                    Recommendation.created_at >= archive_cutoff(),
-                ).limit(1)
-            )).first()
-        if live_buy is not None:
-            r2 = aioredis.from_url(settings.REDIS_URL)
-            try:
-                if await r2.get(f"{LEVEL_HIT_PREFIX}{live_buy.id}:STOP"):
-                    live_buy = None  # stop broken: not an entry
-            except Exception:
-                pass
-            finally:
-                await r2.aclose()
-
-        result = await run_technical_workflow(symbol=symbol, exchange=exchange)
-        ta = (result or {}).get("technical_analysis") or {}
-        signal = ta.get("timing_signal", "WAIT")
-        # Keep the reading this check is about to speak from, so the watchlist
-        # and the dashboard show the same signal the message names.
-        if ta.get("timing_signal"):
-            from app.db.models.watchlist import Watchlist
-            async with AsyncSessionLocal() as db:
-                row = (await db.execute(select(Watchlist).where(
-                    Watchlist.user_id == user_id, Watchlist.symbol == symbol
-                ))).scalar_one_or_none()
-                if row is not None:
-                    row.last_technical_analysis = ta
-                    await db.commit()
-        if signal not in ACTIONABLE:
-            return False
-        # Past its target: not an entry, whatever the technical says.
-        if (live_buy is not None and live_buy.target_price and ta.get("current_price")
-                and ta["current_price"] >= live_buy.target_price):
-            live_buy = None
-
-        score = ta.get("technical_score", 0)
-        price = ta.get("current_price")
-        price_str = f" | מחיר נוכחי: ${price:.2f}" if price else ""
-
-        if live_buy is not None and signal in ("BUY_NOW", "STRONG_BUY"):
-            title = (
-                f"🟢 {symbol} נוספה למעקב — והיא כבר בנקודת כניסה. "
-                f"ההמלצה (קנייה) והסיגנל הטכני מסכימים ברגע זה"
-                f"{price_str} (ציון טכני {score:.0f}/100). 👈 בדוק במערכת."
-            )
-        else:
-            label = SIGNAL_LABELS.get(signal, signal)
-            title = (
-                f"{label} — {symbol} נוספה למעקב והסיגנל הטכני שלה כבר פעיל כרגע"
-                f"{price_str} (ציון טכני {score:.0f}/100)."
-            )
-        from app.services.market_regime import context_line
-        title += await context_line(buy=signal in ("BUY_NOW", "STRONG_BUY"))
-
+        ta = ((await run_technical_workflow(symbol=symbol, exchange=exchange)) or {}).get("technical_analysis") or {}
+        if not ta.get("timing_signal"):
+            return
         async with AsyncSessionLocal() as db:
-            await NotificationService().send_notification(
-                user_id=user_id, recommendation_id=None,
-                internal_detail={"symbol": symbol, "signal": signal,
-                                 "technical_score": score, "current_price": price,
-                                 "trigger": "FOLLOW_ENTRY_CHECK"},
-                db=db, notification_type=NotificationType.ALERT, title=title,
-            )
-        logger.info(f"[follow_entry] {symbol}: {signal} → notified user {user_id}")
-        return True
+            row = (await db.execute(select(Watchlist).where(
+                Watchlist.user_id == user_id, Watchlist.symbol == symbol))).scalar_one_or_none()
+            if row is not None:
+                row.last_technical_analysis = ta
+                await db.commit()
     except Exception as e:
-        logger.warning(f"[follow_entry] {symbol} check failed: {e}")
-        return False
+        logger.warning(f"[follow] {symbol} analysis failed: {e}")
 
 
 # ─── Job functions ────────────────────────────────────────────────────────────
@@ -659,7 +274,7 @@ async def notify_entry_state_on_follow(user_id: int, symbol: str) -> bool:
 async def job_daily_ta_scan():
     """
     Every 30 min — TA scan for all active Master List stocks (pandas-ta + yfinance, no Claude).
-    Sends alert to portfolio holders when signal changes within 4h cooldown.
+    Changes of signal are reported in the morning brief.
     """
     from app.core.config import settings
     from app.core.database import AsyncSessionLocal
@@ -950,7 +565,7 @@ async def job_retire_stale_recommendations():
 
 
 async def job_run_prescreener():
-    """Daily 08:00 IL — score universe, activate top 80 LONG + 20 SHORT.
+    """Daily 08:00 IL — score universe, activate the top 100.
 
     Shares run_pre_screener_background with the manual trigger so the daily
     run publishes the same status the dashboard polls — a scheduled failure
@@ -1102,7 +717,6 @@ async def job_run_full_scan():
                     run_investment_workflow(
                         symbol=a.symbol,
                         exchange=a.exchange.value,
-                        direction_bias=getattr(a, "direction_bias", None),
                     )
                     for a in batch
                 ],
@@ -1171,7 +785,7 @@ async def job_run_full_scan():
         total = approved + rejected + errors
         if not stopped_on_budget and total >= 10 and (errors + rejected) / total >= 0.9 and approved == 0:
             await get_telegram_service().send_admin_alert(
-                f"⚠️ <b>אזהרת מנוע</b>\nסריקה שבועית הסתיימה עם 0 המלצות — "
+                f"⚠️ <b>אזהרת מנוע</b>\nסריקה שבועית הסתיימה בלי אף ניתוח שעבר את הוועדה — "
                 f"{errors} שגיאות, {rejected} נדחו מתוך {total}.\n"
                 f"ייתכן שמנוע AI נפל או שנגמר קרדיט. בדוק לוגים + יתרות."
             )
@@ -1320,7 +934,7 @@ async def job_poll_telegram_links():
             await tg.send_message(
                 f"✅ <b>הטלגרם חובר בהצלחה!</b>\n\n"
                 f"שלום {name}, מעכשיו תקבל כאן התראות אישיות על התיק שלך — "
-                f"שינויי מגמה בהחזקות והמלצות חדשות.",
+                f"סטופ, יעד, דוחות, מצב השוק ועדכון בוקר.",
                 chat_id=chat_id,
             )
             logger.info(f"[tg_link] linked user {user_id} to chat {chat_id}")
@@ -1638,18 +1252,18 @@ async def check_recommendation_levels() -> dict:
                 entry_str = f", כניסה ${entry:.2f}" if entry else ""
                 if kind == "STOP" and long:
                     title = (f"🛑 {rec.symbol}{name_str}: נסגרה מתחת לסטופ לוס ${rec.stop_loss:.2f} "
-                             f"— מחיר סגירה ${price:.2f}. המלצת הקנייה (מ-{since}{entry_str}) כבר אינה בתוקף. "
-                             f"שקול לצאת מהפוזיציה. המניה תנותח מחדש, ואם תחזור להיות קנייה — תישלח המלצה חדשה.")
+                             f"— מחיר סגירה ${price:.2f}. הניתוח החיובי (מ-{since}{entry_str}) כבר אינו בתוקף. "
+                             f"אם אתה מחזיק, זה הזמן לבחון מחדש את הפוזיציה. המניה תנותח שוב.")
                 elif kind == "STOP":
-                    title = (f"🛑 {rec.symbol}{name_str}: נסגרה מעל הסטופ ${rec.stop_loss:.2f} של המלצת המכירה "
-                             f"— מחיר סגירה ${price:.2f}. ההמלצה (מ-{since}) כבר אינה בתוקף. "
+                    title = (f"🛑 {rec.symbol}{name_str}: נסגרה מעל הסטופ ${rec.stop_loss:.2f} של הניתוח השלילי "
+                             f"— מחיר סגירה ${price:.2f}. הניתוח (מ-{since}) כבר אינו בתוקף. "
                              f"המניה תנותח מחדש.")
                 elif long:
                     title = (f"🎯 {rec.symbol}{name_str}: הגיעה ליעד ${rec.target_price:.2f} "
-                             f"— מחיר סגירה ${price:.2f}. שקול לממש רווח, או לפחות להעלות את הסטופ לוס. "
-                             f"המניה תנותח מחדש כדי לקבוע אם יש לה יעד חדש.")
+                             f"— מחיר סגירה ${price:.2f}. העלייה שהניתוח צפה כבר קרתה. "
+                             f"אם אתה מחזיק, כדאי לבחון מחדש את היעד ואת הסטופ. המניה תנותח שוב.")
                 else:
-                    title = (f"🎯 {rec.symbol}{name_str}: ירדה ליעד ${rec.target_price:.2f} של המלצת המכירה "
+                    title = (f"🎯 {rec.symbol}{name_str}: ירדה ליעד ${rec.target_price:.2f} של הניתוח השלילי "
                              f"— מחיר סגירה ${price:.2f}. המניה תנותח מחדש.")
 
                 from app.services.market_regime import context_line
@@ -1839,7 +1453,7 @@ async def evaluate_market_regime() -> dict:
                                 f" אף אחת מ-{len(mine)} המניות שאתה עוקב אחריהן אינה קרובה לסטופ.")
                 title = (f"{emoji} מצב השוק השתנה — היה: {old_he}, עכשיו: {new_he}. "
                          f"הסיבות: {why}.{personal} "
-                         f"זו אינה המלצה למכור: זהו מידע על רמת הסיכון. מה שקובע אם להמשיך "
+                         f"זהו מידע על רמת הסיכון. מה שקובע אם להמשיך "
                          f"להחזיק מניה הוא הסטופ שלה.")
             else:
                 title = (f"{emoji} מצב השוק השתפר — היה: {old_he}, עכשיו: {new_he}. "
@@ -2657,7 +2271,7 @@ async def job_earnings_reminders():
                         else f"בעוד {days_until} ימים")
                 title = (
                     f"📅 {symbol}: דוח כספי {when} ({date_str})\n"
-                    f"זה האירוע שהכי עשוי לשנות את ההמלצה על המניה. "
+                    f"זה האירוע שהכי עשוי לשנות את הניתוח של המניה. "
                     f"המערכת תנתח אותה מחדש מיד עם פרסום התוצאות."
                 )
                 from app.services.market_regime import context_line

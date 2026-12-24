@@ -80,8 +80,18 @@ async def node_fetch_data(state: AgentWorkflowState) -> AgentWorkflowState:
         # Deliberately NOT required: P/E (legitimately absent for loss-making
         # companies) and dividend yield (absent for non-payers). Requiring
         # those would reject healthy candidates for telling the truth.
-        missing = [f for f in CRITICAL_FUNDAMENTALS if (market_data or {}).get(f) is None]
-        if len(missing) > len(CRITICAL_FUNDAMENTALS) // 2:
+        # US companies: measured against everything the analysis relies on (see
+        # evidence.completeness). Tel Aviv has no such sources; the short list
+        # stands there.
+        from app.agents.evidence import MIN_COMPLETENESS
+        found = (market_data or {}).get("completeness") or {}
+        if state["exchange"] == "TASE":
+            missing = [f for f in CRITICAL_FUNDAMENTALS if (market_data or {}).get(f) is None]
+            too_little = len(missing) > len(CRITICAL_FUNDAMENTALS) // 2
+        else:
+            missing = found.get("missing") or []
+            too_little = found.get("pct", 0) < MIN_COMPLETENESS
+        if too_little:
             logger.error(
                 "Too many fundamentals missing — aborting analysis",
                 symbol=state["asset_symbol"], missing=missing,
@@ -177,7 +187,6 @@ async def node_fundamental_analysis(state: AgentWorkflowState) -> AgentWorkflowS
             portfolio_context=state.get("portfolio_context"),
             news_analysis=state.get("news_analysis"),
             macro_analysis=state.get("macro_analysis"),
-            direction_bias=state.get("direction_bias"),
             language=state.get("language", "en"),
         )
         return {
@@ -228,7 +237,6 @@ async def node_senior_review(state: AgentWorkflowState) -> AgentWorkflowState:
             news_analysis=state.get("news_analysis"),
             macro_analysis=state.get("macro_analysis"),
             user_risk_context=state.get("user_risk_context"),
-            direction_bias=state.get("direction_bias"),
             language=state.get("language", "en"),
         )
         new_status = "approved" if decision.get("approved") else "rejected"
@@ -376,6 +384,11 @@ async def node_save_recommendation(state: AgentWorkflowState) -> AgentWorkflowSt
                     # card had no volatility figure to show even for a stock
                     # that had just been analysed.
                     "beta": raw.get("beta"),
+                    # What the decision was based on, kept as it was that day.
+                    "price_stats": raw.get("price_stats"),
+                    "company_facts": raw.get("company_facts"),
+                    "rules": raw.get("rules"),
+                    "completeness": raw.get("completeness"),
                     "sentiment": raw.get("social_sentiment"),
                     "fetch_timestamp": raw.get("fetch_timestamp"),
                     "fetch_errors": raw.get("fetch_errors"),
@@ -461,25 +474,19 @@ async def _notify_recommendation_removed(symbol: str, old_type: str, new_type: s
     from app.services.notifications.service import NotificationService
     from sqlalchemy import select
 
-    old_label = {"BUY": "📈 קנייה", "STRONG_BUY": "🚀 קנייה חזקה"}.get(old_type, old_type)
     nt = (new_type or "").upper()
     urgent = nt in ("SELL", "STRONG_SELL")
     if urgent:
-        headline = f"🔴 {symbol}: ההמלצה התהפכה למכירה"
-        action = "הוועדה הפכה שלילית על המניה — שקול למכור, לא להחזיק."
+        headline = f"🔴 {symbol}: הניתוח הפך לשלילי"
     elif nt in ("REJECTED", "REJECT"):
-        headline = f"🔻 {symbol}: ההמלצה בוטלה"
-        action = "המניה כבר לא עומדת בקריטריונים של הוועדה. שקול לבחון מחדש את הפוזיציה."
+        headline = f"🔻 {symbol}: הניתוח החיובי בוטל"
     elif nt == "EXPIRED":
         # Retired by age: nothing was decided about the stock, the system
         # simply could not re-check it in time. Saying "cancelled" would imply
         # a negative verdict that was never reached.
-        headline = f"⏳ {symbol}: ההמלצה הוסרה — לא עודכנה בזמן"
-        action = ("הניתוח ישן מדי ולא הצלחנו לאמת אותו מחדש. זו לא המלצה למכור — "
-                  "המניה תחזור לרשימה אם ניתוח חדש ימליץ עליה.")
+        headline = f"⏳ {symbol}: הניתוח הוסר, כי לא עודכן בזמן"
     else:  # HOLD
-        headline = f"🔻 {symbol}: כבר לא {old_label} — עברה ל'החזק'"
-        action = "אין סיבה חדה למכור, אבל גם לא לקנות עוד. סביר להמשיך להחזיק ולעקוב."
+        headline = f"🔻 {symbol}: הניתוח ירד מחיובי לניטרלי"
 
     try:
         async with AsyncSessionLocal() as db:
@@ -521,10 +528,8 @@ async def _notify_recommendation_removed(symbol: str, old_type: str, new_type: s
 
 
 _REC_LABELS = {
-    "STRONG_BUY":  "🚀 קנייה חזקה",
-    "BUY":         "📈 קנייה",
-    "SELL":        "📉 מכירה",
-    "STRONG_SELL": "⚠️ מכירה חזקה",
+    "STRONG_BUY": "🔎 ניתוח חיובי מאוד",
+    "BUY":        "🔎 ניתוח חיובי",
 }
 
 
@@ -583,7 +588,7 @@ async def node_notify_users(state: AgentWorkflowState) -> AgentWorkflowState:
             (state.get("data_fetcher_output") or {}).get("price"),
         )
 
-    if rec_type not in ("BUY", "STRONG_BUY", "SELL", "STRONG_SELL"):
+    if rec_type not in ("BUY", "STRONG_BUY"):
         logger.info("notify_users skipped for non-actionable recommendation", rec_type=rec_type)
         return {**state, "workflow_status": "completed"}
 
@@ -739,8 +744,14 @@ async def node_log_rejection(state: AgentWorkflowState) -> AgentWorkflowState:
                         # Read by the scan log to tell "never judged" apart from
                         # "judged and turned down".
                         "abort_reason": abort_reason,
+                        # Approved, but short of the confidence to publish:
+                        # not a stock the committee turned down.
+                        "below_bar": bool(senior.get("below_publication_bar")),
+                        "price_stats": raw.get("price_stats"),
+                        "completeness": raw.get("completeness"),
                     },
-                    fundamental_analysis={"confidence_score": fundamental.get("confidence_score")},
+                    fundamental_analysis={"confidence_score": fundamental.get("confidence_score"),
+                                          "entry_profile": fundamental.get("entry_profile")},
                     senior_review_notes=notes,
                     senior_notes=senior.get("senior_notes"),
                     trigger_type=state.get("trigger_type", "SCHEDULED"),
@@ -1001,7 +1012,6 @@ async def run_investment_workflow(
     user_risk_context: Optional[Dict[str, Any]] = None,
     trigger_type: Optional[str] = "SCHEDULED",
     trigger_details: Optional[str] = None,
-    direction_bias: Optional[str] = None,
     language: str = "he",
 ) -> AgentWorkflowState:
     """
@@ -1034,7 +1044,6 @@ async def run_investment_workflow(
         "user_risk_context": user_risk_context,
         "trigger_type": trigger_type,
         "trigger_details": trigger_details,
-        "direction_bias": direction_bias,
         "language": language,
     }
 

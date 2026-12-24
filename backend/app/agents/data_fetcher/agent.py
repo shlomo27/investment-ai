@@ -13,6 +13,7 @@ from langchain_anthropic import ChatAnthropic
 from langchain.tools import tool
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from app.agents.evidence import MIN_COMPLETENESS, apply_rules, completeness, price_stats
 from app.core.config import settings
 from app.agents.state import MarketDataState, NewsItem, SocialSentiment, EarningsData
 from app.services.market_data.yahoo_service import YahooFinanceService
@@ -106,6 +107,15 @@ class DataFetcherAgent:
             logger.warning("SEC fetch failed", symbol=symbol, error=str(sec_result))
             sec_result = None
 
+        price_data = dict(price_data)  # the price service caches the original
+        evidence = await self._gather_evidence(symbol, is_tase, price_data, news_result, fetch_errors)
+
+        # Too little to analyse: stop before the first paid call.
+        if not is_tase and evidence["completeness"]["pct"] < MIN_COMPLETENESS:
+            logger.warning("Not enough evidence", symbol=symbol, **evidence["completeness"])
+            return self._state(symbol, exchange, price_data, sentiment_result, news_result,
+                               insider_result, sec_result, None, fetch_errors, evidence)
+
         # Use Claude to summarize and validate the raw data
         summarized_context = await self._summarize_with_claude(
             symbol=symbol,
@@ -115,7 +125,23 @@ class DataFetcherAgent:
             fetch_errors=fetch_errors,
         )
 
-        state: MarketDataState = {
+        state = self._state(symbol, exchange, price_data, sentiment_result, news_result, insider_result,
+                            sec_result, summarized_context.get("company_summary"), fetch_errors, evidence)
+        logger.info(
+            "DataFetcherAgent completed",
+            symbol=symbol,
+            price=state["price"],
+            sentiment_score=state["social_sentiment"]["score"],
+            news_count=len(state["news_items"]),
+            errors=len(fetch_errors),
+        )
+
+        return state
+
+    @staticmethod
+    def _state(symbol, exchange, price_data, sentiment_result, news_result, insider_result,
+               sec_result, company_summary, fetch_errors, evidence) -> MarketDataState:
+        return {
             "symbol": symbol,
             "exchange": exchange,
             "price": price_data.get("price", 0.0),
@@ -150,7 +176,7 @@ class DataFetcherAgent:
             "industry": price_data.get("industry"),
             "country": price_data.get("country", "US"),
             "currency": price_data.get("currency", "USD"),
-            "company_description": summarized_context.get("company_summary"),
+            "company_description": company_summary,
             "analyst_target_price": price_data.get("analyst_target_price"),
             "analyst_recommendation": price_data.get("analyst_recommendation"),
             "institutional_ownership": price_data.get("institutional_ownership"),
@@ -159,18 +185,67 @@ class DataFetcherAgent:
             "sec_filings": sec_result,
             "fetch_timestamp": datetime.now(timezone.utc).isoformat(),
             "fetch_errors": fetch_errors,
+            **evidence,
         }
 
-        logger.info(
-            "DataFetcherAgent completed",
-            symbol=symbol,
-            price=state["price"],
-            sentiment_score=state["social_sentiment"]["score"],
-            news_count=len(state["news_items"]),
-            errors=len(fetch_errors),
-        )
+    async def _gather_evidence(self, symbol: str, is_tase: bool, price_data: Dict[str, Any],
+                               news: Any, fetch_errors: List[str]) -> Dict[str, Any]:
+        """Price behaviour, filed statements, real earnings surprises, and the
+        rules computed from them. All free. See app/agents/evidence.py."""
+        stats = facts = None
+        history: List[Dict[str, Any]] = []
+        if not is_tase:
+            from app.services.market_data.company_facts import get_company_facts
 
-        return state
+            async def closes():
+                bars = await get_alpaca_service().get_bars_multi([symbol], days=400)
+                return price_stats([b["close"] for b in bars.get(symbol) or []])
+
+            stats, facts, history = await asyncio.gather(
+                closes(), get_company_facts(symbol), get_finnhub_service().get_earnings_history(symbol),
+                return_exceptions=True)
+            for name, value in (("Price history", stats), ("SEC statements", facts), ("Earnings history", history)):
+                if isinstance(value, Exception):
+                    logger.warning(f"{name} fetch failed", symbol=symbol, error=str(value))
+                    fetch_errors.append(f"{name}: {value}")
+            stats = None if isinstance(stats, Exception) else stats
+            facts = None if isinstance(facts, Exception) else facts
+            history = [] if isinstance(history, Exception) else history
+
+        if not price_data.get("sector"):
+            price_data["sector"] = await self._stored_sector(symbol)
+        if not price_data.get("analyst_recommendation") and not is_tase:
+            price_data["analyst_recommendation"] = await get_finnhub_service().get_analyst_consensus(symbol)
+        if history:
+            earnings = dict(price_data.get("earnings_data") or {})
+            earnings.update(earnings_history=history, eps_surprise_pct=history[0]["surprise_pct"])
+            price_data["earnings_data"] = earnings
+        # The company's own filing outranks a vendor's copy of it.
+        if facts:
+            if facts.get("fcf_ttm") is not None:
+                price_data["free_cash_flow"] = facts["fcf_ttm"]
+            latest = (facts.get("quarters") or [{}])[-1].get("revenue_yoy_pct")
+            if latest is not None:
+                price_data["revenue_growth"] = latest / 100
+            if facts.get("revenue_ttm") and facts.get("net_income_ttm") is not None:
+                price_data["profit_margin"] = facts["net_income_ttm"] / facts["revenue_ttm"]
+
+        seen = {**price_data, "price_stats": stats, "company_facts": facts,
+                "news_items": news if isinstance(news, list) else []}
+        return {"price_stats": stats, "company_facts": facts, "rules": apply_rules(seen),
+                "completeness": completeness(seen)}
+
+    @staticmethod
+    async def _stored_sector(symbol: str) -> Optional[str]:
+        """The sector from our own stock list, when no provider named one."""
+        try:
+            from sqlalchemy import select
+            from app.core.database import AsyncSessionLocal
+            from app.db.models.asset import Asset
+            async with AsyncSessionLocal() as db:
+                return (await db.execute(select(Asset.sector).where(Asset.symbol == symbol))).scalar_one_or_none()
+        except Exception:
+            return None
 
     async def _fetch_price_and_fundamentals(self, symbol: str, is_tase: bool) -> Dict[str, Any]:
         """
@@ -353,14 +428,11 @@ Respond in JSON format:
         }
 
     # Fields worth back-filling from Finnhub when Yahoo returns them empty.
-    # Scale-free ratios are used as-is; percent-style fields are normalized to
-    # fractions to match Yahoo's convention (Finnhub reports e.g. roe=18.6 = 18.6%).
     _GAP_FIELDS = (
         "pe_ratio", "price_to_book", "price_to_sales", "beta", "current_ratio",
         "profit_margin", "roe", "roa", "revenue_growth", "dividend_yield",
         "debt_to_equity",
     )
-    _PERCENT_STYLE_FIELDS = {"profit_margin", "roe", "roa", "revenue_growth", "dividend_yield"}
 
     # Fields critical enough to justify the FMP last-resort call (5 API calls
     # per symbol on a 250/day free tier — fire sparingly). These are the fields
@@ -396,10 +468,6 @@ Respond in JSON format:
                     value = (extra or {}).get(f)
                     if value is None:
                         continue
-                    if f in self._PERCENT_STYLE_FIELDS and abs(value) > 1.5:
-                        value = value / 100.0  # percent → fraction, Yahoo convention
-                    elif f == "debt_to_equity" and 0 < value < 15:
-                        value = value * 100.0  # Finnhub ratio → Yahoo's percent-style D/E
                     data[f] = value
                     filled.append(f)
 
@@ -449,8 +517,6 @@ Respond in JSON format:
                     value = fmp.get(f)
                     if not value:
                         continue
-                    if f == "debt_to_equity" and 0 < value < 15:
-                        value = value * 100.0  # ratio → Yahoo's percent-style D/E
                     data[f] = value
                     filled.append(f"{f}(fmp)")
 

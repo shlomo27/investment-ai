@@ -794,6 +794,12 @@ export const marketApi = {
     return response.data;
   },
 
+  /** Admin: the evidence analyses of these stocks would stand on. No AI. */
+  evidence: async (symbols: string): Promise<EvidenceReport> => {
+    const response = await api.get("/market/diagnostics/evidence", { params: { symbols }, timeout: 240000 });
+    return response.data;
+  },
+
   getSignalState: async (symbol: string): Promise<any> => {
     const response = await api.get(`/market/diagnostics/signal-state/${symbol}`);
     return response.data;
@@ -1033,6 +1039,11 @@ export const watchlistApi = {
 };
 
 // ─── Performance API ──────────────────────────────────────────────────────────
+
+export type EvidenceReport = {
+  required_pct: number;
+  stocks: { symbol: string; pct: number; missing: string[]; sector?: string | null; errors: string[]; text: string }[];
+};
 
 export type QualityRow = {
   key?: string; he?: string; en?: string; section?: string;

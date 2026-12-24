@@ -540,8 +540,9 @@ async def get_recommendations(
     _short_types = (RecommendationType.SELL, RecommendationType.STRONG_SELL)
     _volatile_levels = (RiskLevel.HIGH, RiskLevel.VERY_HIGH)
 
-    if not current_user.allows_short:
-        query = query.where(Recommendation.recommendation_type.notin_(_short_types))
+    # The service no longer makes sell calls; the ones it made stay in the
+    # track record only.
+    query = query.where(Recommendation.recommendation_type.notin_(_short_types))
 
     if not current_user.allows_volatile:
         volatile_symbols = (
@@ -744,20 +745,14 @@ async def hidden_by_preferences(
         )
         return (await db.execute(q)).scalar() or 0
 
-    hidden_short = 0
-    if not current_user.allows_short:
-        hidden_short = await _count(Recommendation.recommendation_type.in_(_short_types))
-
     hidden_volatile = 0
     if not current_user.allows_volatile:
         volatile_symbols = (
             select(Asset.symbol).where(Asset.risk_level.in_(_volatile_levels))
         ).scalar_subquery()
-        # Exclude ones already counted as short so the total is not double-counted.
-        cond = Recommendation.symbol.in_(volatile_symbols)
-        if not current_user.allows_short:
-            cond = and_(cond, Recommendation.recommendation_type.notin_(_short_types))
-        hidden_volatile = await _count(cond)
+        hidden_volatile = await _count(and_(
+            Recommendation.symbol.in_(volatile_symbols),
+            Recommendation.recommendation_type.notin_(_short_types)))
 
     # How many the subscription tier withholds, as opposed to the user's own
     # display settings. Kept as a separate number: "you chose to hide these"
@@ -767,12 +762,8 @@ async def hidden_by_preferences(
     locked_by_tier = 0
     if ent.recommendation_limit is not None:
         visible_q = select(sqlfunc.count(Recommendation.id)).where(
-            Recommendation.status.in_(live)
+            Recommendation.status.in_(live), Recommendation.recommendation_type.notin_(_short_types)
         )
-        if not current_user.allows_short:
-            visible_q = visible_q.where(
-                Recommendation.recommendation_type.notin_(_short_types)
-            )
         if not current_user.allows_volatile:
             volatile_symbols = (
                 select(Asset.symbol).where(Asset.risk_level.in_(_volatile_levels))
@@ -782,8 +773,8 @@ async def hidden_by_preferences(
         locked_by_tier = max(0, eligible - ent.recommendation_limit)
 
     return {
-        "hidden_total": hidden_short + hidden_volatile,
-        "hidden_short": hidden_short,
+        "hidden_total": hidden_volatile,
+        "hidden_short": 0,  # read by installed apps
         "hidden_volatile": hidden_volatile,
         "locked_by_tier": locked_by_tier,
         "tier": ent.tier,

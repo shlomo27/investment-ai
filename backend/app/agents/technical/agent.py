@@ -157,9 +157,17 @@ class TechnicalAnalystAgent:
 
             # Adjust signal score based on candlestick patterns
             try:
-                signal["score"] = self.candlestick_adjusted(signal["score"], candlestick_data)
+                before = signal["score"]
+                signal["score"] = self.candlestick_adjusted(before, candlestick_data)
+                signal["parts"]["Candlestick Patterns"] = signal["score"] - before
             except Exception:
                 pass
+
+            # What each module really added. The breakdown carried numbers of
+            # its own: patterns, Fibonacci, Wyckoff and Elliott showed points
+            # that never reached the score.
+            for module in breakdown:
+                module["score_impact"] = round(signal["parts"].get(module["name"], 0))
 
             # Ex-dividend awareness: on the ex-div day a stock drops ~the
             # dividend amount mechanically — not a bearish move. Flag it, and if
@@ -677,7 +685,13 @@ class TechnicalAnalystAgent:
         df: pd.DataFrame,
     ) -> Dict[str, Any]:
         """Compute overall timing signal from all indicators."""
-        score = 50.0  # Neutral
+        #: Points each part gives, under the name the breakdown shows it by.
+        #: The score is 50 plus these and nothing else.
+        parts: Dict[str, float] = {}
+
+        def add(name: str, points: float) -> None:
+            parts[name] = parts.get(name, 0) + points
+
         reasons: List[str] = []
         current_price = float(df["Close"].iloc[-1])
 
@@ -685,57 +699,57 @@ class TechnicalAnalystAgent:
         rsi = indicators.get("rsi_14")
         if rsi is not None:
             if rsi < 30:
-                score += 15
+                add("RSI", 15)
                 reasons.append(f"RSI oversold ({rsi:.1f})")
             elif rsi < 40:
-                score += 8
+                add("RSI", 8)
                 reasons.append(f"RSI approaching oversold ({rsi:.1f})")
             elif rsi > 70:
-                score -= 15
+                add("RSI", -15)
                 reasons.append(f"RSI overbought ({rsi:.1f})")
             elif rsi > 60:
-                score -= 8
+                add("RSI", -8)
                 reasons.append(f"RSI approaching overbought ({rsi:.1f})")
 
         # MACD signals
         macd_cross = indicators.get("macd_crossover")
         macd_hist = indicators.get("macd_histogram")
         if macd_cross == "BULLISH":
-            score += 12
+            add("MACD", 12)
             reasons.append("MACD bullish crossover")
         elif macd_cross == "BEARISH":
-            score -= 12
+            add("MACD", -12)
             reasons.append("MACD bearish crossover")
         if macd_hist is not None:
             if macd_hist > 0:
-                score += 5
+                add("MACD", 5)
             elif macd_hist < 0:
-                score -= 5
+                add("MACD", -5)
 
         # MA trend
         ma_trend = indicators.get("ma_trend")
         if ma_trend == "BULLISH":
-            score += 10
+            add("Moving Averages", 10)
             reasons.append("Price above 50MA > 200MA (golden cross zone)")
         elif ma_trend == "BEARISH":
-            score -= 10
+            add("Moving Averages", -10)
             reasons.append("50MA below 200MA (death cross zone)")
 
         if indicators.get("golden_cross"):
-            score += 15
+            add("Moving Averages", 15)
             reasons.append("Golden cross just occurred")
         if indicators.get("death_cross"):
-            score -= 15
+            add("Moving Averages", -15)
             reasons.append("Death cross just occurred")
 
         # Bollinger bands
         bb_pos = indicators.get("bb_position")
         if bb_pos is not None:
             if bb_pos < 10:
-                score += 10
+                add("Bollinger Bands", 10)
                 reasons.append("Price near lower Bollinger Band (oversold)")
             elif bb_pos > 90:
-                score -= 10
+                add("Bollinger Bands", -10)
                 reasons.append("Price near upper Bollinger Band (overbought)")
 
         # Volume confirmation
@@ -745,14 +759,14 @@ class TechnicalAnalystAgent:
 
         # Support/resistance context
         if support and current_price <= support[0] * 1.02:
-            score += 8
+            add("Support & Resistance", 8)
             reasons.append(f"Price near key support ${support[0]:.2f}")
         if resistance and current_price >= resistance[0] * 0.98:
-            score -= 8
+            add("Support & Resistance", -8)
             reasons.append(f"Price near key resistance ${resistance[0]:.2f}")
 
         # Clamp score
-        score = max(0.0, min(100.0, score))
+        score = max(0.0, min(100.0, 50.0 + sum(parts.values())))
 
         # Determine signal (WAIT zone narrowed to 42-58 for more actionable signals)
         if score >= 70:
@@ -784,6 +798,7 @@ class TechnicalAnalystAgent:
             "score": round(score, 1),
             "strength": strength,
             "entry_price": entry_price,
+            "parts": parts,
             "reasoning": "; ".join(reasons) if reasons else "No strong technical signals",
         }
 

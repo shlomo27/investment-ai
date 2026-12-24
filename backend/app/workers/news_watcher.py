@@ -154,104 +154,22 @@ def _should_check_x(sym: str, movement: dict, last_checked_iso) -> tuple[bool, s
         return True, "בדיקה יומית"
     return False, ""
 
-_COMBINED = {
-    ("BUY",  "STRONG_BUY"):  ("🚀", "קנה חזק"),
-    ("BUY",  "BUY_NOW"):     ("📈", "קנה"),
-    ("BUY",  "WAIT"):        ("📈", "נטייה לקנות — עקוב"),
-    ("BUY",  "SELL_NOW"):    ("⚡", "סיגנלים מעורבים — בחן"),
-    ("BUY",  "STRONG_SELL"): ("⚡", "סיגנלים מנוגדים — בחן"),
-    ("SELL", "STRONG_SELL"): ("🔴", "מכור חזק"),
-    ("SELL", "SELL_NOW"):    ("⚠️", "שקול למכור"),
-    ("SELL", "WAIT"):        ("⚠️", "חדשות שליליות — עקוב"),
-    ("SELL", "BUY_NOW"):     ("⚡", "סיגנלים מנוגדים — בחן"),
-    ("SELL", "STRONG_BUY"):  ("⚡", "סיגנלים מנוגדים — בחן"),
-    ("WAIT", "STRONG_BUY"):  ("📈", "קנה חזק (TA)"),
-    ("WAIT", "BUY_NOW"):     ("📈", "קנה (TA)"),
-    ("WAIT", "SELL_NOW"):    ("⚠️", "שקול למכור (TA)"),
-    ("WAIT", "STRONG_SELL"): ("🔴", "מכור חזק (TA)"),
-    ("WAIT", "WAIT"):        ("😴", "המתן — אין סיגנל ברור"),
-}
+#: What the news says. The technical reading is shown beside it, and neither
+#: is turned into an instruction.
+_NEWS_LABEL = {"BUY": ("📰", "חדשות חיוביות"), "SELL": ("⚠️", "חדשות שליליות")}
 
 
 def _guidance(news_action: str, ta_signal: str) -> dict:
-    """What the reader should take from this alert.
-
-    The alert stated a label — "negative news — monitor" — and left it there.
-    "Monitor" is not an instruction: a holder reading it does not know whether
-    they are being told to sell, and someone considering entry does not know
-    whether to wait. Both need to hear it in the same three states the rest of
-    the product uses, and they need DIFFERENT answers, because a fact that
-    means "no action" for a holder can still mean "do not enter" for everyone
-    else.
-    """
-    bearish_ta = ta_signal in ("SELL_NOW", "STRONG_SELL")
-    bullish_ta = ta_signal in ("BUY_NOW", "STRONG_BUY")
-
-    # Telling someone "no action needed" and stopping leaves them to decide how
-    # often to come back and check — which is the work the system exists to do
-    # for them. Every branch that ends in waiting says who is watching, how
-    # often, and what would trigger the next message. It is a promise the
-    # system actually keeps: this symbol is held or followed by the reader, so
-    # both the technical scan and the news read cover it every 30 minutes and
-    # alert on a confirmed change.
-    WATCHING = ("המערכת ממשיכה לעקוב אחרי המניה כל 30 דקות. "
-                "אם הסיגנל הטכני או קריאת החדשות ישתנו — תקבל התראה. "
-                "עד אז אין צורך לבדוק ידנית.")
-    # Short form for the branches that end in a call to act. Every branch has
-    # to close the loop, positive ones included: a reader told "this is a
-    # possible entry point" and nothing more does not know whether they must
-    # decide now or will hear again if it changes. The long form would blunt a
-    # call to act by ending on "no need to check"; this states the follow-up
-    # without softening the instruction.
-    WATCHING_SHORT = "אם המצב ישתנה — תקבל התראה."
-
-    if news_action == "SELL" and bearish_ta:
-        return {
-            "holder": "החדשות והניתוח הטכני שליליים שניהם. זהו סיגנל מכירה — "
-                      "שקול לצמצם או לצאת. " + WATCHING_SHORT,
-            "watcher": "אל תיכנס כעת. " + WATCHING,
-        }
-    if news_action == "SELL" and bullish_ta:
-        return {
-            "holder": "החדשות שליליות אך הטכני חיובי. אין כאן סיגנל מכירה, אבל גם אין הסכמה — "
-                      "קרא את הניתוח המלא לפני שאתה פועל. " + WATCHING,
-            "watcher": "המתן. שני הצדדים אינם מסכימים. " + WATCHING,
-        }
+    """What the reader should take from a news alert, as a holder or not."""
+    momentum = ("חיובי" if ta_signal in ("BUY_NOW", "STRONG_BUY")
+                else "שלילי" if ta_signal in ("SELL_NOW", "STRONG_SELL") else "ניטרלי")
+    tail = (f" המומנטום הטכני כרגע {momentum}. אם קריאת החדשות תתהפך, תקבל התראה. "
+            f"שינוי במומנטום יופיע בעדכון הבוקר.")
     if news_action == "SELL":
-        return {
-            "holder": "חדשות שליליות, הניתוח הטכני נייטרלי. זה אינו סיגנל מכירה — "
-                      "אין פעולה נדרשת כרגע, אך שווה לקרוא את הכתבה. " + WATCHING,
-            "watcher": "המתן עד שהתמונה תתבהר. " + WATCHING,
-        }
-    if news_action == "BUY" and bullish_ta:
-        return {
-            "holder": "החדשות והטכני חיוביים שניהם. אם אתה מחזיק — אין סיבה לשנות. " + WATCHING,
-            "watcher": "זו נקודת כניסה אפשרית. בדוק את הניתוח המלא, את יעד המחיר "
-                       "ואת הסטופ. " + WATCHING_SHORT,
-        }
-    if news_action == "BUY" and bearish_ta:
-        return {
-            "holder": "החדשות חיוביות אך הטכני שלילי — התזמון אינו תומך. אין פעולה נדרשת. " + WATCHING,
-            "watcher": "המתן לייצוב הסיגנל הטכני. " + WATCHING,
-        }
-    if news_action == "BUY":
-        return {
-            "holder": "חדשות חיוביות, הטכני נייטרלי. אין פעולה נדרשת. " + WATCHING,
-            "watcher": "עדיין לא נקודת כניסה — הטכני לא אישר. " + WATCHING,
-        }
-    if bearish_ta:
-        return {
-            "holder": "הסיגנל הטכני שלילי, ללא חדשות מהותיות. שקול לבדוק את הפוזיציה. "
-                      + WATCHING_SHORT,
-            "watcher": "אל תיכנס כעת. " + WATCHING,
-        }
-    if bullish_ta:
-        return {
-            "holder": "הסיגנל הטכני חיובי, ללא חדשות מהותיות. אין פעולה נדרשת. " + WATCHING,
-            "watcher": "התזמון תומך, אך אין כאן אישור מהחדשות. בדוק את הניתוח המלא. "
-                       + WATCHING_SHORT,
-        }
-    return {"holder": "אין פעולה נדרשת. " + WATCHING, "watcher": "המתן. " + WATCHING}
+        return {"holder": "כדאי לקרוא את הכתבה ולוודא שיש לך סטופ." + tail,
+                "watcher": "כדאי לקרוא את הכתבה לפני שמחליטים." + tail}
+    return {"holder": "אין צורך לעשות דבר." + tail,
+            "watcher": "חדשות טובות לבדן אינן סיבה לקנות. כדאי לבדוק את הניתוח המלא." + tail}
 
 
 async def _analyze_news_with_llm(symbol: str, articles: list) -> dict:
@@ -405,25 +323,6 @@ async def _run_news_watch() -> dict:
             summary     = analysis.get("summary", "")
             confidence  = analysis.get("confidence", "LOW")
 
-            # Publish the news read so the technical path can see it. The
-            # entry-point alert announces that "both sides agree" from the
-            # fundamental call and the technical signal alone, and had no way
-            # to know the news watcher had just flagged the opposite — so a
-            # stock could receive "conflicting signals, examine" and "both
-            # sides agree" within the same minute. Stored on every run, alert
-            # or not, since a negative read that is too weak to alert on is
-            # exactly what must still temper a confident entry call.
-            try:
-                import json as _json
-                await redis_client.set(
-                    f"investment_ai:news_view:{symbol}",
-                    _json.dumps({"action": news_action, "sentiment": sentiment,
-                                 "summary": summary[:200]}),
-                    ex=24 * 3600,
-                )
-            except Exception:
-                pass
-
             ta_signal, ta_score = "WAIT", 50
             try:
                 from app.agents.workflow import run_technical_workflow
@@ -470,13 +369,10 @@ async def _run_news_watch() -> dict:
                 except Exception as ins_exc:
                     logger.debug(f"[news_watcher] insider context failed for {symbol}: {ins_exc}")
 
-            emoji, decision = _COMBINED.get((news_action, ta_signal), ("📊", "עקוב"))
-
-            # When BOTH news and TA say WAIT there is no actionable direction —
-            # "אין סיגנל ברור" is noise, never worth an alert (even with X buzz,
-            # since we still have nothing directional to tell the holder).
-            if news_action == "WAIT" and ta_signal == "WAIT":
+            # The news has to say something. A technical change is not news.
+            if news_action not in _NEWS_LABEL:
                 continue
+            emoji, decision = _NEWS_LABEL[news_action]
 
             # Alert on a CHANGE of direction, not on the passage of time.
             #
@@ -727,8 +623,7 @@ async def _social_buzz_pass(redis_client, notifier) -> int:
                 continue
 
             mood = "חיובי 🔥" if score > 0 else "שלילי 🧊"
-            direction = ("סנטימנט חיובי — ייתכן לחץ קנייה" if score > 0
-                         else "סנטימנט שלילי — ייתכן לחץ מכירה")
+            direction = "הסנטימנט חיובי" if score > 0 else "הסנטימנט שלילי"
             # Clean multi-line layout — Hebrew lines kept separate from the
             # English tweet sample so RTL doesn't scramble them.
             lines = [

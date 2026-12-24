@@ -78,7 +78,7 @@ const PerformanceComparisonChart: React.FC<Props> = ({ isHe = false }) => {
       <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800 flex flex-col items-center justify-center h-80 text-center gap-3">
         <span className="text-4xl">📊</span>
         <p className="text-gray-400 text-sm">
-          {t("Chart appears once enough recommendations have tracked outcomes (30 days post-approval)", "הגרף יופיע לאחר שמספיק המלצות יצברו תוצאות (30 יום מאישור)")}
+          {t("The chart appears once enough analyses have a 30-day result", "הגרף יופיע כשיהיו מספיק ניתוחים עם תוצאה אחרי 30 יום")}
         </p>
       </div>
     );
@@ -138,8 +138,8 @@ const PerformanceComparisonChart: React.FC<Props> = ({ isHe = false }) => {
         {/* This figure and the "excess return per trade" tile above can point
             in opposite directions, and both are right. */}
         <p className="text-[11px] text-gray-500 leading-relaxed mb-3">
-          {t("Here every month counts the same and the results are compounded month after month. The average per trade above counts every recommendation the same, so months with many recommendations weigh more. That is why the two can differ, even in direction.",
-             "כאן כל חודש נספר במשקל שווה, והתוצאות מצטברות מחודש לחודש. בממוצע לעסקה שלמעלה כל המלצה נספרת במשקל שווה, ולכן לחודשים עם הרבה המלצות יש יותר משקל. לכן שני המספרים יכולים להיות שונים, ואפילו בכיוון הפוך.")}
+          {t("Here every month counts the same and the results are compounded month after month. The average above counts every analysis the same, so months with many of them weigh more. That is why the two can differ, even in direction.",
+             "כאן כל חודש נספר במשקל שווה, והתוצאות מצטברות מחודש לחודש. בממוצע שלמעלה כל ניתוח נספר במשקל שווה, ולכן לחודשים עם הרבה ניתוחים יש יותר משקל. לכן שני המספרים יכולים להיות שונים, ואפילו בכיוון הפוך.")}
         </p>
         <ResponsiveContainer width="100%" height={280}>
           <AreaChart data={points} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
@@ -193,7 +193,7 @@ const PerformanceComparisonChart: React.FC<Props> = ({ isHe = false }) => {
               wrapperStyle={{ fontSize: 12, paddingTop: 12 }}
               formatter={(value) => (
                 <span style={{ color: value === "AI" ? aiColor : spyColor }}>
-                  {value === "AI" ? (t("AI Recommendations", "המלצות AI")) : "S&P 500"}
+                  {value === "AI" ? (t("AI analyses", "ניתוחי AI")) : "S&P 500"}
                 </span>
               )}
             />

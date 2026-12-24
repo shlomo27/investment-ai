@@ -61,7 +61,7 @@ const PerformanceTimelineChart: React.FC<Props> = ({ isHe = false }) => {
           {t("Monthly Performance — Win Rate & Return", "ביצועים חודשיים — אחוז הצלחה ותשואה")}
         </h2>
         <p className="text-xs text-gray-500 mt-0.5">
-          {t("Month-by-month breakdown of tracked recommendations", "פירוט לפי חודש של המלצות שמעקבן הושלם")}
+          {t("Month-by-month breakdown of measured analyses", "פירוט לפי חודש של ניתוחים שנמדדו")}
         </p>
       </div>
       <div className="p-5">

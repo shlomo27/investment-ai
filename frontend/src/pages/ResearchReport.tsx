@@ -24,12 +24,6 @@ const recColor = (type: string) => {
   return "bg-gray-800 text-gray-300 border-gray-700";
 };
 
-const directionBadge = (bias?: string) => {
-  if (bias === "LONG") return "bg-green-900/40 text-green-300 border border-green-700/40";
-  if (bias === "SHORT") return "bg-red-900/40 text-red-300 border border-red-700/40";
-  return "bg-gray-800 text-gray-400 border border-gray-700";
-};
-
 const ScoreBar: React.FC<{ value: number; max?: number; color?: string }> = ({
   value, max = 100, color = "bg-blue-500",
 }) => (
@@ -138,10 +132,10 @@ const DCFModal: React.FC<{ dcf: NonNullable<QuantitativeModels["dcf"]>; onClose:
       <Section title="Required Inputs">
         <Row label="Free Cash Flow (TTM)" value={hasData ? fmtMM(dcf.fcf_base_mm) : "—"} />
         <Row label="Market Capitalization" value={hasData && dcf.shares_mm ? `${dcf.shares_mm}M shares implied` : "—"} />
-        <Row label="FCF Growth Rate (Years 1–5)" value={hasData ? `${dcf.fcf_growth_pct}% / yr` : "derived from revenue growth"} />
+        <Row label="FCF Growth Rate (Year 1, fading to terminal)" value={hasData ? `${dcf.fcf_growth_pct}%` : "derived from revenue growth"} />
         <Row label="WACC (Discount Rate)" value={hasData ? `${dcf.wacc_pct}%` : "= Risk-free 4.5% + Beta × 5.5%"} />
         <Row label="Terminal Growth Rate" value={hasData ? `${dcf.terminal_growth_pct}%` : "2.5% (default)"} />
-        <p className="text-[10px] text-gray-600 mt-1">{t("FCF growth capped at 30%. Requires positive TTM free cash flow.", "צמיחת תזרים המזומנים החופשי מוגבלת ל־30%. דורש תזרים מזומנים חופשי חיובי ב־12 החודשים האחרונים.")}</p>
+        <p className="text-[10px] text-gray-600 mt-1">{t("FCF growth starts between −10% and 20%. Requires positive free cash flow.", "צמיחת התזרים מתחילה בין ‎−10%‎ ל־20%. דורש תזרים חופשי חיובי.")}</p>
       </Section>
 
       {!hasData && <NoDataBanner reason={dcf.skipped ?? dcf.error} />}
@@ -260,18 +254,19 @@ const MonteCarloModal: React.FC<{ mc: NonNullable<QuantitativeModels["monte_carl
         <p className="text-sm text-gray-400 leading-relaxed">
           Runs 1,000 independent price paths using Geometric Brownian Motion (GBM) — the industry-standard
           stochastic model for asset prices. Each path simulates 252 trading days. Annual volatility is
-          estimated as beta × 20% (market vol proxy). Annual drift is capped at 30% from revenue growth.
+          the stock's own over the last 60 days, or beta × 20% when it is not available. Annual drift is the
+          return its risk calls for (4.5% + beta × 5.5%), less half the variance.
           Final prices are ranked to produce the percentile distribution.
         </p>
       </Section>
 
       <Section title="Parameters">
         <Row label="Current Price" value={fmtUsd(mc.current_price)} />
-        <Row label="Annual Volatility (σ)" value={mc.annual_vol_pct != null ? `${mc.annual_vol_pct}%` : "= beta × 20%"} />
-        <Row label="Annual Drift (μ)" value={mc.annual_drift_pct != null ? `${mc.annual_drift_pct}%` : "= revenue growth"} />
+        <Row label="Annual Volatility (σ)" value={mc.annual_vol_pct != null ? `${mc.annual_vol_pct}%` : "= last 60 days"} />
+        <Row label="Annual Drift (μ)" value={mc.annual_drift_pct != null ? `${mc.annual_drift_pct}%` : "= cost of equity − σ²/2"} />
         <Row label="Simulations" value={mc.simulations ? mc.simulations.toLocaleString() : "1,000"} />
         <Row label="Horizon" value={mc.horizon_days ? `${mc.horizon_days} trading days (1 year)` : "252 days"} />
-        <p className="text-[10px] text-gray-600 mt-1">σ = beta × market vol 20%. μ = revenue growth (capped 30%).</p>
+        <p className="text-[10px] text-gray-600 mt-1">A picture of the range, not a forecast.</p>
       </Section>
 
       {!hasData && <NoDataBanner reason={mc.skipped ?? mc.error} />}
@@ -724,7 +719,7 @@ const ResearchReport: React.FC = () => {
       if (value) structuredNumbers.push({ label, value });
     };
     const entry = rec.current_price_at_recommendation;
-    push(t("Price at recommendation", "מחיר בעת ההמלצה"), entry ? `$${entry.toFixed(2)}` : null);
+    push(t("Price at analysis", "מחיר בעת הניתוח"), entry ? `$${entry.toFixed(2)}` : null);
     push(t("Target price", "מחיר יעד"), rec.target_price ? `$${rec.target_price.toFixed(2)}` : null);
     push(t("Stop loss", "סטופ לוס"), rec.stop_loss ? `$${rec.stop_loss.toFixed(2)}` : null);
     push(
@@ -773,11 +768,6 @@ const ResearchReport: React.FC = () => {
   ).filter((r) => !measuredLabels.has(r.label));
 
   const isShort = rec.recommendation_type === RecommendationType.SELL || rec.recommendation_type === RecommendationType.STRONG_SELL;
-  // Infer direction from recommendation type when direction_bias is absent or NEUTRAL
-  const rawBias = fa?.direction_bias;
-  const bias = rawBias && rawBias !== "NEUTRAL"
-    ? rawBias
-    : isShort ? "SHORT" : "LONG";
   const currentPrice = rec.current_price_at_recommendation;
 
   const returnPct = rec.expected_return_pct ?? fa?.expected_return_pct;
@@ -810,13 +800,13 @@ const ResearchReport: React.FC = () => {
 
       {/* Back */}
       <Link to="/recommendations" className="text-sm text-gray-400 hover:text-gray-200 flex items-center gap-1">
-        ← {t("Back to Recommendations", "חזור להמלצות")}
+        ← {t("Back to analyses", "חזור לניתוחים")}
       </Link>
 
       {rec.archived && (
         <div className="bg-gray-900 border border-gray-700 rounded-xl px-4 py-3 text-sm text-gray-300 leading-relaxed">
-          📁 {t("Archived research from {d}. The recommendation, target and stop below are from that day and are not current.",
-                "מחקר מהארכיון, מ־{d}. ההמלצה, היעד והסטופ שכאן נכונים לאותו יום ואינם עדכניים.",
+          📁 {t("Archived research from {d}. The conclusion, target and stop below are from that day and are not current.",
+                "מחקר מהארכיון, מ־{d}. המסקנה, היעד והסטופ שכאן נכונים לאותו יום ואינם עדכניים.",
                 { d: new Date(rec.approved_at || rec.created_at).toLocaleDateString(undefined, { day: "numeric", month: "numeric", year: "2-digit" }) })}
         </div>
       )}
@@ -829,9 +819,6 @@ const ResearchReport: React.FC = () => {
               <h1 className="text-3xl font-bold font-mono">{rec.symbol}</h1>
               <span className={`px-3 py-1 rounded-lg text-sm font-bold border ${recColor(rec.recommendation_type)}`}>
                 {recTypeLabel(t, rec.recommendation_type)}
-              </span>
-              <span className={`px-2 py-0.5 rounded text-xs font-medium ${directionBadge(bias)}`}>
-                {bias}
               </span>
               {trigger && (
                 <span className={`px-2 py-0.5 rounded text-xs ${trigger.cls}`}>{trigger.text}</span>
@@ -929,7 +916,7 @@ const ResearchReport: React.FC = () => {
       {/* The answer first. Everything below is the evidence for it, and is
           collapsed so the page reads as a list of headings rather than
           several screens of undifferentiated prose. */}
-      {!rec.reasoning_locked && <BottomLine rec={rec} isHe={isHe} />}
+      {!rec.reasoning_locked && <BottomLine rec={rec} />}
 
       {/* The numbers that decide the case, lifted out of the notes. */}
       {!rec.reasoning_locked && (structuredNumbers.length > 0 || ratioRows.length > 0) && (
@@ -1212,35 +1199,6 @@ const ResearchReport: React.FC = () => {
               );
             })}
           </div>
-
-          {/* Allocation Recommendation */}
-          {fa.allocation_recommendation && fa.allocation_recommendation !== "NONE" && (
-            <div className="mt-4 pt-4 border-t border-gray-800 flex items-center justify-between">
-              <div>
-                <p className="text-xs text-gray-500">{t("Allocation Recommendation", "המלצת הקצאה")}</p>
-                <p className="text-xs text-gray-400">{fa.suggested_weight_range && `${t("Suggested weight", "משקל מוצע")}: ${fa.suggested_weight_range}`}</p>
-              </div>
-              <span className={`text-sm font-bold px-3 py-1.5 rounded-lg border ${
-                fa.allocation_recommendation === "HIGH" ? "bg-green-900/40 text-green-300 border-green-700/40" :
-                fa.allocation_recommendation === "MEDIUM" ? "bg-blue-900/40 text-blue-300 border-blue-700/40" :
-                fa.allocation_recommendation === "LOW" ? "bg-yellow-900/40 text-yellow-300 border-yellow-700/40" :
-                "bg-gray-800 text-gray-400 border-gray-700"
-              }`}>
-                {(() => {
-                  // Without this every non-Hebrew reader saw the raw enum —
-                  // "MEDIUM" is a database token, not a label.
-                  const ALLOCATION: Record<string, [string, string]> = {
-                    HIGH: ["High allocation", "הקצאה גבוהה"],
-                    MEDIUM: ["Medium allocation", "הקצאה בינונית"],
-                    LOW: ["Low allocation", "הקצאה נמוכה"],
-                    HOLD: ["Hold", "המתן"],
-                  };
-                  const pair = ALLOCATION[fa.allocation_recommendation];
-                  return pair ? t(pair[0], pair[1]) : fa.allocation_recommendation;
-                })()}
-              </span>
-            </div>
-          )}
         </Collapsible>
       )}
 
@@ -1248,7 +1206,7 @@ const ResearchReport: React.FC = () => {
       {fa?.thesis_breakers && fa.thesis_breakers.length > 0 && (
         <Collapsible
           title={t("Thesis Breakers — Critical Risks", "שוברי התזה — סיכונים קריטיים")}
-          summary={`${fa.thesis_breakers.length} ${t("events that would invalidate this call", "אירועים שיבטלו את ההמלצה אם יקרו")}`}
+          summary={`${fa.thesis_breakers.length} ${t("events that would invalidate this analysis", "אירועים שיבטלו את הניתוח אם יקרו")}`}
           tone="warn"
           isHe={isHe}
         >
@@ -1280,7 +1238,7 @@ const ResearchReport: React.FC = () => {
               {t("Quantitative Models — DCF · DDM · Monte Carlo · Comps · Sensitivity", "מודלים כמותיים — DCF · DDM · Monte Carlo · Comps · Sensitivity")}
             </p>
             <p className="text-xs text-gray-500 mt-0.5">
-              {t("Not yet computed for this recommendation. Click to generate.", "לא חושבו עבור המלצה זו. לחץ להרצה.")}
+              {t("Not yet computed for this analysis. Click to generate.", "לא חושבו עבור הניתוח הזה. לחץ להרצה.")}
             </p>
           </div>
           <button

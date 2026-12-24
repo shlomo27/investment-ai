@@ -473,8 +473,6 @@ class YahooFinanceService:
         # --- Earnings data ---
         earnings_data = None
         try:
-            earnings_hist = ticker.earnings_history
-            quarterly_earnings = ticker.quarterly_earnings
             calendar = ticker.calendar
 
             eps_est = None
@@ -498,31 +496,21 @@ class YahooFinanceService:
 
             last_eps = info.get("trailingEps")
             eps_estimate = info.get("forwardEps") or eps_est
-            eps_surprise_pct = None
-            if last_eps and eps_estimate and eps_estimate != 0:
-                eps_surprise_pct = ((last_eps - eps_estimate) / abs(eps_estimate)) * 100
 
             revenue_last = info.get("totalRevenue", 0)
-            revenue_estimate = info.get("revenueEstimate", 0) or revenue_last
-
-            earnings_history = []
-            if quarterly_earnings is not None and not quarterly_earnings.empty:
-                for date, row in quarterly_earnings.tail(8).iterrows():
-                    earnings_history.append({
-                        "date": str(date),
-                        "actual": float(row.get("Earnings", 0) or 0),
-                        "estimate": float(row.get("Estimate", 0) or 0),
-                    })
 
             earnings_data = {
                 "last_eps": float(last_eps) if last_eps else None,
                 "eps_estimate": float(eps_estimate) if eps_estimate else None,
-                "eps_surprise_pct": float(eps_surprise_pct) if eps_surprise_pct else None,
+                # Not last year's earnings against next year's forecast, which
+                # is what stood here and reads as a miss for any growing
+                # company. Filled from quarterly results by the data fetcher.
+                "eps_surprise_pct": None,
                 "revenue_last": float(revenue_last) if revenue_last else 0.0,
-                "revenue_estimate": float(revenue_estimate) if revenue_estimate else 0.0,
+                "revenue_estimate": None,
                 "revenue_surprise_pct": None,
                 "earnings_date": earnings_date_str,
-                "earnings_history": earnings_history,
+                "earnings_history": [],
             }
         except Exception as e:
             logger.debug("Earnings fetch partial failure", symbol=symbol, error=str(e))
@@ -548,7 +536,9 @@ class YahooFinanceService:
             "roe": self._safe_float(info.get("returnOnEquity")),
             "roa": self._safe_float(info.get("returnOnAssets")),
             "free_cash_flow": self._safe_float(info.get("freeCashflow")),
-            "dividend_yield": self._safe_float(info.get("dividendYield")),
+            "dividend_yield": self._safe_float(
+                # A fraction. Yahoo now sends "dividendYield" in percent.
+                info.get("trailingAnnualDividendYield")),
             "beta": self._safe_float(info.get("beta")),
             "fifty_two_week_high": year_high_fast or float(info.get("fiftyTwoWeekHigh") or 0),
             "fifty_two_week_low": year_low_fast or float(info.get("fiftyTwoWeekLow") or 0),

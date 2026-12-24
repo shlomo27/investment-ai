@@ -2,7 +2,6 @@
 Fundamental Analyst Agent
 Performs deep fundamental analysis on market data collected by הפקיד.
 Uses Claude to reason about P/E, earnings quality, sector comparison, etc.
-Supports Long/Short hedge fund mode via direction_bias parameter.
 """
 import asyncio
 import json
@@ -16,39 +15,41 @@ from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.core.config import settings
+from app.agents.evidence import evidence_block
 from app.agents.state import MarketDataState
 
 logger = structlog.get_logger(__name__)
 
-SYSTEM_PROMPT = """You are a senior fundamental analyst at a $10B institutional long/short equity fund.
-Your mandate is to generate alpha on BOTH sides of the market — identifying longs and shorts with equal rigor.
+SYSTEM_PROMPT = """You are a senior fundamental analyst. You judge whether a stock is worth owning.
 
 CORE ANALYTICAL FRAMEWORK:
-1. Evaluate key financial ratios (P/E, PEG, P/B, P/S, FCF yield, debt ratios)
-2. Assess earnings quality and revenue growth sustainability
-3. Analyze free cash flow generation relative to dividends, capex, and debt service
-4. Compare against sector benchmarks and identify relative value
-5. Cross-reference financial health with news flow, sentiment, and macro context
-6. Classify competitive moat (one of four specific types defined below)
-7. Validate every catalyst against the 5-criterion protocol below
-8. Build explicit Bull/Base/Bear scenarios with probability-weighted Expected Value
+1. Evaluate the financial ratios supplied
+2. Assess earnings quality and whether revenue growth is likely to last
+3. Judge free cash flow against dividends, investment and debt
+4. Cross-reference financial health with news flow, sentiment and macro context
+5. Classify competitive moat (one of the types defined below)
+6. Validate every catalyst against the 5-criterion protocol below
+7. Build explicit Bull/Base/Bear scenarios
 
 ══════════════════════════════════════════════
-HARD EXCLUSION RULES — ZERO TOLERANCE
-If ANY rule is confirmed → set auto_disqualified=true, recommendation=HOLD, list in hard_exclusions_triggered
+ONLY THE SUPPLIED EVIDENCE — THIS OVERRIDES EVERYTHING ELSE
 ══════════════════════════════════════════════
-✗ Revenue declining 3+ consecutive quarters YoY → ELIMINATION
-✗ Dividend payout exceeds trailing Free Cash Flow → ELIMINATION (yield trap)
-✗ Majority analyst consensus is SELL / STRONG_SELL / UNDERPERFORM → ELIMINATION
-✗ Material investigation, litigation, or accounting restatement in past 24 months → ELIMINATION
-✗ Confirmed insider selling >20% of holdings in past 6 months (without estate/diversification explanation) → ELIMINATION
-✗ Net Debt/EBITDA above 4.5x (exception: regulated utilities/telecoms with contracted revenues ≤5x) → ELIMINATION
-✗ Market cap below $500M USD → ELIMINATION
-✗ Negative 3-year average FCF → ELIMINATION
-If UNCERTAIN whether a rule applies: flag it in hard_exclusions_triggered as "UNCERTAIN: [reason]" — do NOT auto-eliminate based on uncertainty alone.
-MISSING DATA IS NOT A ZERO. A figure shown as "NOT REPORTED" was not returned by any
-data source. Never read it as 0, never eliminate on it, and never write in the
-client-facing text that the company "reported $0" — say the figure is unavailable.
+Every figure and event you state must appear in the data you were given.
+Never supply a number, date, ratio, peer comparison or company event from
+memory: what you remember is out of date, and nobody can check it.
+A figure shown as "NOT REPORTED" is unknown. It is not zero, and it is not
+evidence for or against the company. Write that it is not available, and let
+nothing in your conclusion rest on it.
+
+══════════════════════════════════════════════
+ELIMINATION RULES
+══════════════════════════════════════════════
+The rules were computed from company filings and are listed in the data as
+VIOLATED, CLEAR, UNKNOWN or NOT_APPLICABLE. They are final: do not recompute,
+clear or overrule them. Copy each VIOLATED rule into hard_exclusions_triggered.
+You may add one kind of exclusion yourself: a material investigation, lawsuit,
+accounting restatement or heavy insider selling that is stated in the supplied
+news, filings or insider data. Quote the item. Without such an item, add nothing.
 
 ══════════════════════════════════════════════
 CATALYST VALIDATION PROTOCOL — Score 0-5 points
@@ -58,7 +59,8 @@ A catalyst earns 1 point for each criterion met:
 2. DATED: Expected within 18 months from today
 3. QUANTIFIABLE: States expected % impact on EPS, FCF, or valuation multiple
 4. VERIFIABLE: Confirmable via SEC/regulatory filings or company press releases
-5. NOT_PRICED_IN: Forward P/E vs historical range shows market hasn't discounted it yet
+5. NOT_PRICED_IN: The supplied data shows the market has not discounted it yet; otherwise false
+The catalyst must appear in the supplied news, filings or earnings date. None there means catalyst_score 0.
 
 ══════════════════════════════════════════════
 MOAT CLASSIFICATION — Choose exactly ONE:
@@ -84,29 +86,58 @@ momentum candidate for not being cheap, nor a value candidate for weak
 recent price action.
 ══════════════════════════════════════════════
 PROFILE A — VALUE ENTRY:
-  • Trading meaningfully below intrinsic value / its own historical multiples
+  • Cheap on the supplied ratios and models relative to its cash generation
   • Sound balance sheet and cash generation, plus a dated re-rating catalyst
   • Weak or negative recent price action is ACCEPTABLE — that is why it's cheap
 
 PROFILE B — MOMENTUM ENTRY:
-  • Established uptrend: price above key moving averages, positive 3-6 month
-    momentum, ideally in the upper half of the 52-week range on healthy volume
+  • Established uptrend in the PRICE BEHAVIOUR figures: above the 50- and
+    200-day averages, positive over 12 months excluding the last one
   • Fundamentals must be SANE, not cheap: growing revenue/EPS, valuation not in
     bubble territory relative to growth (PEG not extreme, multiple defensible)
-  • Do NOT reject solely because "the move already happened" or the multiple is
+  • Do not reject solely because "the move already happened" or the multiple is
     above sector average — trend persistence + sound, growing fundamentals IS
     the thesis. Reject on broken fundamentals, euphoric blow-off signals, or
     parabolic over-extension only.
 
 Set "entry_profile" in your output: "VALUE" or "MOMENTUM" for BUY calls, null otherwise.
-A healthy recommendation book contains BOTH profiles.
+If neither fits, the answer is HOLD.
 
-POSTURE: Every number must be derived from data or explicitly estimated from training knowledge.
-State "I don't know" when data is truly unavailable. Never use words: compelling, attractive, exciting, promising.
+POSTURE: Never use words: compelling, attractive, exciting, promising.
 The burden of proof is on the BUY case, not the AVOID case.
 Challenge your own thesis: for each position, state the single strongest argument AGAINST buying.
 
 Your output must be structured JSON. Be precise, data-driven, and intellectually honest."""
+
+
+#: Words found in the providers' sector and industry names → our multiples
+#: table. First match wins, so the specific come before the general.
+SECTOR_WORDS = [
+    ("semiconductor", "semiconductors"), ("software", "software"), ("biotech", "biotechnology"),
+    ("bank", "banks"), ("financ", "financials"), ("insur", "financials"), ("capital markets", "financials"),
+    ("real estate", "real estate"), ("reit", "real estate"), ("utilit", "utilities"),
+    ("communication", "communication services"), ("telecom", "communication services"), ("media", "communication services"),
+    ("health", "healthcare"), ("pharma", "healthcare"), ("medical", "healthcare"), ("life sciences", "healthcare"),
+    ("staples", "consumer staples"), ("defensive", "consumer staples"), ("food", "consumer staples"),
+    ("beverage", "consumer staples"), ("tobacco", "consumer staples"),
+    ("discretionary", "consumer discretionary"), ("cyclical", "consumer discretionary"), ("retail", "consumer discretionary"),
+    ("automobile", "consumer discretionary"), ("hotel", "consumer discretionary"), ("textile", "consumer discretionary"),
+    ("energy", "energy"), ("oil", "energy"), ("material", "materials"), ("chemical", "materials"), ("metal", "materials"),
+    ("industrial", "industrials"), ("machinery", "industrials"), ("aerospace", "industrials"), ("transport", "industrials"),
+    ("airline", "industrials"), ("electrical", "industrials"), ("construction", "industrials"),
+    ("technology", "technology"),
+]
+
+
+def sector_key(sector: Optional[str], industry: Optional[str] = None) -> Optional[str]:
+    """None for a sector we cannot place. An empty name used to match the
+    first row of the table, technology, and P/E 28."""
+    # The industry only refines what the sector says; it does not replace it.
+    for text, words in ((industry, SECTOR_WORDS[:4]), (sector, SECTOR_WORDS), (industry, SECTOR_WORDS)):
+        for word, key in words:
+            if word in (text or "").lower():
+                return key
+    return None
 
 
 class FundamentalAnalystAgent:
@@ -153,27 +184,20 @@ class FundamentalAnalystAgent:
         portfolio_context: Optional[Dict[str, Any]] = None,
         news_analysis: Optional[Dict[str, Any]] = None,
         macro_analysis: Optional[Dict[str, Any]] = None,
-        direction_bias: Optional[str] = None,
         language: str = "en",
     ) -> Dict[str, Any]:
         logger.info(
             "FundamentalAnalystAgent starting analysis",
             symbol=market_data["symbol"],
             price=market_data.get("price"),
-            direction_bias=direction_bias,
         )
 
         quant_models = self._compute_financial_models(market_data)
         logger.info("Quantitative models computed", symbol=market_data["symbol"], models=list(quant_models.keys()))
 
-        pre_exclusions = self._check_hard_exclusions_python(market_data, direction_bias)
-        if pre_exclusions:
-            logger.info("Python pre-screening flags found", symbol=market_data["symbol"], flags=pre_exclusions)
-
         prompt = self._build_analysis_prompt(
-            market_data, portfolio_context, news_analysis, macro_analysis, direction_bias,
+            market_data, portfolio_context, news_analysis, macro_analysis,
             quant_models=quant_models,
-            pre_exclusions=pre_exclusions,
         )
 
         llm = self._get_llm()
@@ -185,7 +209,6 @@ class FundamentalAnalystAgent:
         system_content = (
             SYSTEM_PROMPT
             + current_date_block(market_data.get("fetch_timestamp"))
-            + self._short_side_override(direction_bias)
             + self._language_instruction(language)
         )
 
@@ -205,7 +228,7 @@ class FundamentalAnalystAgent:
                 content = content.split("```")[1].split("```")[0].strip()
 
             analysis = json.loads(content)
-            analysis = self._validate_and_normalize(analysis, market_data, direction_bias)
+            analysis = self._validate_and_normalize(analysis, market_data)
             analysis["quantitative_models"] = quant_models
 
             logger.info(
@@ -213,7 +236,6 @@ class FundamentalAnalystAgent:
                 symbol=market_data["symbol"],
                 recommendation=analysis.get("recommendation_type"),
                 confidence=analysis.get("confidence_score"),
-                direction_bias=direction_bias,
             )
 
             return analysis
@@ -248,129 +270,9 @@ class FundamentalAnalystAgent:
             return str(value)
 
     @staticmethod
-    def _short_side_override(direction_bias: Optional[str]) -> str:
-        """Invert the long-only hard exclusion rules for a SHORT candidate.
-
-        Without this the exclusion block disqualifies every short: it is written
-        to eliminate weak companies, and a short candidate is a weak company by
-        construction. The result was that the short book could never produce a
-        single recommendation.
-        """
-        if direction_bias != "SHORT":
-            return ""
-        return """
-
-══════════════════════════════════════════════
-SHORT-SIDE OVERRIDE — SUPERSEDES THE HARD EXCLUSION RULES ABOVE
-══════════════════════════════════════════════
-This stock was flagged as a SHORT candidate. The exclusion rules above are
-written for the long book — they eliminate a company for being weak. On the
-short side, weakness IS the thesis. For this analysis:
-
-DO NOT set auto_disqualified=true for any of the following. They are
-SUPPORTING EVIDENCE for the short. List each one you confirm in
-hard_exclusions_triggered prefixed with "SHORT-EVIDENCE: ":
-  • Revenue declining for consecutive quarters
-  • Analyst consensus of SELL / UNDERPERFORM
-  • Dividends exceeding free cash flow (yield trap)
-  • Negative free cash flow / cash burn
-  • Net Debt/EBITDA above 4.5x
-  • Litigation, investigation, or accounting restatement
-  • Insider selling
-
-SET auto_disqualified=true ONLY for a risk that makes the SHORT ITSELF unsafe:
-  ✗ Market cap below $500M — borrow is costly or unavailable, squeezes easily
-  ✗ Short interest above 20% of float with no explicit squeeze plan
-  ✗ A pending acquisition, takeover bid, or credible buyout rumour
-  ✗ The decline has already played out — price at or near the 52-week low with
-    the bear case visibly priced in and no further downside catalyst
-  ✗ Imminent positive catalyst that could force a squeeze
-
-recommendation_type must be SELL or STRONG_SELL if you confirm the short, or
-HOLD if you refute it. BUY is not a valid answer for a SHORT candidate.
-expected_return_pct must be NEGATIVE (the expected decline)."""
-
-    @staticmethod
-    def _check_hard_exclusions_python(
-        data: MarketDataState, direction_bias: Optional[str] = None
-    ) -> List[str]:
-        """Python-detectable hard exclusion pre-screening.
-
-        The long-side rules disqualify a company for being weak: declining
-        revenue, analyst SELL consensus, leverage, cash burn. Those are exactly
-        the traits that make a good SHORT — applying them to a short candidate
-        disqualifies every short before it is analyzed. For a SHORT bias we
-        screen instead for the risks specific to being short: a crowded trade,
-        a decline that already played out, and names too small to borrow safely.
-        """
-        flags: List[str] = []
-        market_cap = float(data.get("market_cap") or 0)
-        fcf = float(data.get("free_cash_flow") or 0)
-        div_yield = float(data.get("dividend_yield") or 0)
-        debt_to_equity = data.get("debt_to_equity")
-        analyst_rec = (data.get("analyst_recommendation") or "").lower()
-        price = float(data.get("price") or 0)
-
-        if direction_bias == "SHORT":
-            # Small caps are expensive/impossible to borrow and squeeze easily.
-            if 0 < market_cap < 500_000_000:
-                flags.append(
-                    f"SHORT RISK — MICRO-CAP: Market cap ${market_cap/1e6:.0f}M — borrow is "
-                    f"costly/unavailable and the name squeezes easily"
-                )
-
-            si = data.get("short_interest")
-            if si is not None:
-                try:
-                    si_pct = float(si)
-                    # Providers report either a fraction (0.23) or a percent (23).
-                    if si_pct <= 1:
-                        si_pct *= 100
-                    if si_pct > 20:
-                        flags.append(
-                            f"SHORT RISK — CROWDED SHORT: Short interest {si_pct:.0f}% of float "
-                            f"— squeeze risk, requires an explicit plan"
-                        )
-                except (TypeError, ValueError):
-                    pass
-
-            low_52 = float(data.get("fifty_two_week_low") or 0)
-            if price > 0 and low_52 > 0 and price <= low_52 * 1.15:
-                flags.append(
-                    f"SHORT RISK — LATE ENTRY: Price ${price:.2f} is within 15% of the 52-week "
-                    f"low ${low_52:.2f} — the decline may already be priced in"
-                )
-            return flags
-
-        if 0 < market_cap < 500_000_000:
-            flags.append(f"MICRO-CAP: Market cap ${market_cap/1e6:.0f}M is below $500M minimum threshold")
-
-        if fcf < 0:
-            flags.append(f"NEGATIVE FCF: Trailing FCF ${fcf/1e6:.0f}M — verify 3-year average")
-
-        if fcf > 0 and market_cap > 0 and div_yield > 0 and price > 0:
-            annual_divs = market_cap * div_yield
-            if annual_divs > fcf:
-                flags.append(
-                    f"DIVIDEND YIELD TRAP: Estimated annual dividends ${annual_divs/1e6:.0f}M "
-                    f"exceeds FCF ${fcf/1e6:.0f}M"
-                )
-
-        if analyst_rec in ("sell", "strong sell", "underperform", "reduce", "strong_sell"):
-            flags.append(f"ANALYST SELL CONSENSUS: Consensus recommendation is '{analyst_rec}'")
-
-        if debt_to_equity is not None and float(debt_to_equity) > 5.0:
-            flags.append(
-                f"HIGH LEVERAGE: Debt/Equity {float(debt_to_equity):.1f}x — verify Net Debt/EBITDA vs 4.5x limit"
-            )
-
-        return flags
-
-    @staticmethod
     def _compute_ev_and_allocation(
         analysis: Dict[str, Any],
         price: float,
-        direction_bias: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Compute Expected Value and allocation recommendation from scenario analysis."""
         scenario = analysis.get("scenario_analysis") or {}
@@ -405,27 +307,13 @@ expected_return_pct must be NEGATIVE (the expected decline)."""
         exclusions = analysis.get("hard_exclusions_triggered") or []
         confidence = float(analysis.get("confidence_score") or 0)
 
-        # Only a CONFIRMED exclusion blocks an allocation. An entry the analyst
-        # explicitly cleared, was unsure about, or logged as evidence for the
-        # short thesis is not a violation and must not zero the position.
-        _non_blocking = ("UNCERTAIN", "CLEARED", "SHORT-EVIDENCE", "SHORT RISK")
-        blocking = [
-            e for e in exclusions
-            if not str(e).upper().startswith(_non_blocking)
-        ]
-
-        # A short makes money when the price FALLS, so its expected value moves
-        # the other way. Score the short on the size of the expected decline —
-        # otherwise every short scores negative and lands in HOLD/0%.
-        ret_pct = None if ev_pct is None else (-ev_pct if direction_bias == "SHORT" else ev_pct)
-
-        if auto_disq or blocking:
+        if auto_disq or exclusions:
             allocation, weight = "NONE", "0%"
-        elif ret_pct is not None and ret_pct >= 25 and confidence >= 75:
+        elif ev_pct is not None and ev_pct >= 25 and confidence >= 75:
             allocation, weight = "HIGH", "8-12%"
-        elif ret_pct is not None and ret_pct >= 15 and confidence >= 60:
+        elif ev_pct is not None and ev_pct >= 15 and confidence >= 60:
             allocation, weight = "MEDIUM", "4-7%"
-        elif ret_pct is not None and ret_pct >= 5 and confidence >= 40:
+        elif ev_pct is not None and ev_pct >= 5 and confidence >= 40:
             allocation, weight = "LOW", "2-3%"
         else:
             allocation, weight = "HOLD", "0%"
@@ -440,12 +328,15 @@ expected_return_pct must be NEGATIVE (the expected decline)."""
         portfolio_context: Optional[Dict[str, Any]],
         news_analysis: Optional[Dict[str, Any]] = None,
         macro_analysis: Optional[Dict[str, Any]] = None,
-        direction_bias: Optional[str] = None,
         quant_models: Optional[Dict[str, Any]] = None,
-        pre_exclusions: Optional[List[str]] = None,
     ) -> str:
         v = self._v
         n = self._num
+
+        def pct(value: Any, scale: float = 100) -> str:
+            """With its unit: a bare 0.12 was read as 0.12%."""
+            return "NOT REPORTED" if value is None else f"{float(value) * scale:.1f}%"
+
         # Dates matter: without them the model cannot tell a headline from this
         # week apart from one a year old, and will happily build a "current"
         # thesis on stale news.
@@ -456,37 +347,18 @@ expected_return_pct must be NEGATIVE (the expected decline)."""
         ])
 
         sentiment = data.get("social_sentiment") or {}
+        # No mentions is no reading, not a neutral one.
+        sentiment_text = "NOT REPORTED" if not sentiment.get("mentions") else (
+            f"Overall: {sentiment.get('score', 0):+.2f} (-1 bearish to +1 bullish), {sentiment['mentions']:,} mentions\n"
+            f"Trending: {sentiment.get('trending', False)} | Themes: {', '.join(sentiment.get('key_themes', [])[:5])}")
         earnings = data.get("earnings_data") or {}
 
-        # Direction-specific instruction block
-        if direction_bias == "SHORT":
-            direction_block = """
-=== SCREENER DIRECTIVE ===
-BIAS: SHORT — The pre-screener flagged this stock as a SHORT CANDIDATE.
-Your job: validate or refute the short thesis.
-- If you confirm the short: recommend SELL or STRONG_SELL
-- Set entry price = current price or slightly above (short entry level)
-- Set target_price = your downside target (where you'd cover the short)
-- Set stop_loss = where you'd cut the loss (above current price for a short)
-- expected_return_pct should be NEGATIVE (the expected decline)
-Focus on: overvaluation, deteriorating margins, competitive threats, debt stress, insider selling, high short interest as confirmation, upcoming negative catalysts.
-"""
-        elif direction_bias == "LONG":
-            direction_block = """
-=== SCREENER DIRECTIVE ===
-BIAS: LONG — The pre-screener flagged this stock as a LONG CANDIDATE.
-Your job: validate or refute the long thesis.
-- If you confirm the long: recommend BUY or STRONG_BUY
-- Set target_price = your upside target
-- Set stop_loss = where you'd cut the loss (below current price)
-- expected_return_pct should be POSITIVE
-Focus on: undervaluation, improving fundamentals, strong FCF, margin expansion, upcoming positive catalysts, analyst upgrades.
-"""
-        else:
-            direction_block = """
-=== ANALYSIS MODE ===
-BIAS: NEUTRAL — Evaluate this stock objectively for both long and short potential.
-Recommend BUY if it's a compelling long, SELL if it's a compelling short, HOLD if neither is clear.
+        direction_block = """
+=== THE QUESTION ===
+Is this stock worth buying on the evidence below? Answer BUY, STRONG_BUY or HOLD.
+HOLD covers everything that is not a clear buy, a weak company included: this
+service does not issue sell calls. That the stock reached you means only that it
+passed a price and volume filter. It is not an argument for buying.
 """
 
         portfolio_section = ""
@@ -502,51 +374,41 @@ Existing Position in {data['symbol']}: {portfolio_context.get('existing_position
 
         quant_section = self._format_quant_models(quant_models) if quant_models else ""
 
-        pre_exclusions_section = ""
-        if pre_exclusions:
-            flags_text = "\n".join(f"  ⚠ {f}" for f in pre_exclusions)
-            pre_exclusions_section = f"""
-=== PYTHON PRE-SCREENING FLAGS ===
-The following potential Hard Exclusion violations were detected automatically from raw data.
-Verify each one. If confirmed → include in hard_exclusions_triggered and set auto_disqualified=true.
-If NOT a real violation → explain why in hard_exclusions_triggered as "CLEARED: [reason]".
-{flags_text}
-"""
-
         prompt = f"""Perform comprehensive fundamental analysis for {data['symbol']} ({data['exchange']}).
-{direction_block}{pre_exclusions_section}
+{direction_block}
+{evidence_block(data)}
+
 === MARKET DATA ===
-Current Price: {v(data.get('price'), 'N/A')} {v(data.get('currency'), 'USD')}
-Previous Close: {v(data.get('previous_close'), 'N/A')}
-52-Week Range: {v(data.get('fifty_two_week_low'), 'N/A')} – {v(data.get('fifty_two_week_high'), 'N/A')}
+Current Price: {v(data.get('price'), 'NOT REPORTED')} {v(data.get('currency'), 'USD')}
+Previous Close: {v(data.get('previous_close'), 'NOT REPORTED')}
+52-Week Range: {v(data.get('fifty_two_week_low'), 'NOT REPORTED')} – {v(data.get('fifty_two_week_high'), 'NOT REPORTED')}
 Volume: {n(data.get('volume'))} (30d avg: {n(data.get('avg_volume_30d'))})
 Market Cap: {n(data.get('market_cap'), '$')}
 Sector: {v(data.get('sector'), 'Unknown')} | Industry: {v(data.get('industry'), 'Unknown')}
 Country: {v(data.get('country'), 'US')}
 
 === VALUATION RATIOS ===
-P/E Ratio (TTM): {v(data.get('pe_ratio'), 'N/A')}
-Forward P/E: {v(data.get('forward_pe'), 'N/A')}
-PEG Ratio: {v(data.get('peg_ratio'), 'N/A')}
-Price/Book: {v(data.get('price_to_book'), 'N/A')}
-Price/Sales: {v(data.get('price_to_sales'), 'N/A')}
-Analyst Target: {v(data.get('analyst_target_price'), 'N/A')} | Analyst Rec: {v(data.get('analyst_recommendation'), 'N/A')}
+P/E Ratio (TTM): {v(data.get('pe_ratio'), 'NOT REPORTED')}
+Forward P/E: {v(data.get('forward_pe'), 'NOT REPORTED')}
+PEG Ratio: {v(data.get('peg_ratio'), 'NOT REPORTED')}
+Price/Book: {v(data.get('price_to_book'), 'NOT REPORTED')}
+Price/Sales: {v(data.get('price_to_sales'), 'NOT REPORTED')}
+Analyst Target: {v(data.get('analyst_target_price'), 'NOT REPORTED')} | Analyst Rec: {v(data.get('analyst_recommendation'), 'NOT REPORTED')}
 
 === FINANCIAL HEALTH ===
-Revenue Growth (YoY): {v(data.get('revenue_growth'), 'N/A')}
-Earnings Growth (YoY): {v(data.get('earnings_growth'), 'N/A')}
-Profit Margin: {v(data.get('profit_margin'), 'N/A')}
-Operating Margin: {v(data.get('operating_margin'), 'N/A')}
-ROE: {v(data.get('roe'), 'N/A')}
-ROA: {v(data.get('roa'), 'N/A')}
-Free Cash Flow: {n(data.get('free_cash_flow'), '$')}
-Debt/Equity: {v(data.get('debt_to_equity'), 'N/A')}
-Current Ratio: {v(data.get('current_ratio'), 'N/A')}
-Quick Ratio: {v(data.get('quick_ratio'), 'N/A')}
-Beta: {v(data.get('beta'), 'N/A')}
-Dividend Yield: {v(data.get('dividend_yield'), 'N/A')}
-Institutional Ownership: {v(data.get('institutional_ownership'), 'N/A')}
-Short Interest: {v(data.get('short_interest'), 'N/A')}
+Revenue Growth (YoY): {pct(data.get('revenue_growth'))}
+Earnings Growth (YoY): {pct(data.get('earnings_growth'))}
+Profit Margin: {pct(data.get('profit_margin'))}
+Operating Margin: {pct(data.get('operating_margin'))}
+ROE: {pct(data.get('roe'))}
+ROA: {pct(data.get('roa'))}
+Debt/Equity: {pct(data.get('debt_to_equity'), 1)}
+Current Ratio: {v(data.get('current_ratio'), 'NOT REPORTED')}
+Quick Ratio: {v(data.get('quick_ratio'), 'NOT REPORTED')}
+Beta: {v(data.get('beta'), 'NOT REPORTED')}
+Dividend Yield: {pct(data.get('dividend_yield'))}
+Institutional Ownership: {pct(data.get('institutional_ownership'))}
+Short Interest: {pct(data.get('short_interest'))}
 
 === INSIDER ACTIVITY (SEC Form 4) ===
 {self._format_insider_activity(data.get('insider_activity'))}
@@ -555,17 +417,11 @@ Short Interest: {v(data.get('short_interest'), 'N/A')}
 {self._format_sec_filings(data.get('sec_filings'))}
 
 === EARNINGS ===
-Last EPS: {v(earnings.get('last_eps'), 'N/A')} (Estimate: {v(earnings.get('eps_estimate'), 'N/A')}, Surprise: {v(earnings.get('eps_surprise_pct'), 'N/A')}%)
-Revenue Last: ${v(earnings.get('revenue_last'), 0):,.0f} (Estimate: ${v(earnings.get('revenue_estimate'), 0):,.0f})
-Next Earnings Date: {v(earnings.get('earnings_date'), 'N/A')}
+{self._format_earnings(earnings)}
+Next Earnings Date: {v(earnings.get('earnings_date'), 'NOT REPORTED')}
 
 === SOCIAL SENTIMENT ===
-Overall Sentiment Score: {sentiment.get('score', 0):.3f} (-1 bearish to +1 bullish)
-Total Mentions: {sentiment.get('mentions', 0):,}
-Twitter Score: {sentiment.get('twitter_score', 0):.3f} ({sentiment.get('tweet_count', 0)} tweets)
-Reddit Score: {sentiment.get('reddit_score', 0):.3f} ({sentiment.get('reddit_post_count', 0)} posts)
-Trending: {sentiment.get('trending', False)}
-Key Themes: {', '.join(sentiment.get('key_themes', [])[:5])}
+{sentiment_text}
 
 === RECENT NEWS ===
 {news_summary if news_summary else 'No recent news available'}
@@ -579,23 +435,22 @@ Key Themes: {', '.join(sentiment.get('key_themes', [])[:5])}
 {quant_section}
 {portfolio_section}
 === COMPANY CONTEXT ===
-{data.get('company_description', 'No description available.')}
+{data.get('company_description') or 'NOT REPORTED'}
 
 ---
 
-Based on ALL the above data and the screener directive, provide your analysis in this exact JSON format:
+Based on the above data only, provide your analysis in this exact JSON format:
 {{
-  "recommendation_type": "BUY|SELL|HOLD|STRONG_BUY|STRONG_SELL",
-  "direction_bias": "{direction_bias or 'NEUTRAL'}",
+  "recommendation_type": "BUY|STRONG_BUY|HOLD",
   "confidence_score": 0-100,
   "target_price": <float or null>,
   "stop_loss": <float or null>,
-  "expected_return_pct": <float — NEGATIVE for short thesis, POSITIVE for long thesis>,
+  "expected_return_pct": <float>,
   "investment_horizon": "SHORT_TERM|MEDIUM_TERM|LONG_TERM",
   "valuation_assessment": "UNDERVALUED|FAIRLY_VALUED|OVERVALUED",
-  "entry_profile": "VALUE|MOMENTUM|null — which entry profile a BUY fits; null for HOLD/SELL",
+  "entry_profile": "VALUE|MOMENTUM|null — which entry profile a BUY fits; null for HOLD",
   "financial_health": "EXCELLENT|GOOD|FAIR|POOR",
-  "thesis": "<2-3 sentences describing the core long or short thesis>",
+  "thesis": "<2-3 sentences describing the core thesis>",
   "key_metrics_summary": {{
     "pe_assessment": "<text>",
     "growth_quality": "<text>",
@@ -611,9 +466,8 @@ Based on ALL the above data and the screener directive, provide your analysis in
   "sector_comparison": "<text>",
   "sentiment_cross_check": "<text>",
   "analyst_notes": "<detailed analysis notes>",
-  "data_completeness": 0-100,
 
-  "hard_exclusions_triggered": ["<confirmed exclusion or UNCERTAIN/CLEARED: reason>"],
+  "hard_exclusions_triggered": ["<each VIOLATED rule, or an exclusion quoted from the supplied news or filings>"],
   "auto_disqualified": false,
 
   "moat_classification": "COST_MONOPOLY|SWITCHING_COST|NETWORK_EFFECT|REGULATORY|NONE",
@@ -702,6 +556,15 @@ CRITICAL RULES FOR JSON RESPONSE:
         return "\n".join(lines) if lines else "No recent filings found"
 
     @staticmethod
+    def _format_earnings(earnings: Dict[str, Any]) -> str:
+        rows = earnings.get("earnings_history") or []
+        if not rows:
+            return "Results against analyst estimates: NOT REPORTED"
+        return "Earnings per share against the estimate for that quarter:\n" + "\n".join(
+            f"  {r['date']}: {r['actual']:.2f} against {r['estimate']:.2f}"
+            + (f" ({r['surprise_pct']:+.1f}%)" if r.get("surprise_pct") is not None else "") for r in rows)
+
+    @staticmethod
     def _format_news_analysis(news: Optional[Dict[str, Any]]) -> str:
         if not news or news.get("skipped_reason"):
             return "Not available"
@@ -739,15 +602,15 @@ CRITICAL RULES FOR JSON RESPONSE:
         forward_pe  = data.get("forward_pe")
         pb          = data.get("price_to_book")
         ps          = data.get("price_to_sales")
-        beta        = float(data.get("beta") or 1.2)
+        beta        = data.get("beta")
+        # Unknown: the market's own.
+        beta        = float(beta) if beta is not None else 1.0
         fcf_raw     = data.get("free_cash_flow")
         fcf         = float(fcf_raw or 0)
         market_cap  = float(data.get("market_cap") or 0)
-        rev_growth  = float(data.get("revenue_growth") or 0.05)
-        earn_growth = float(data.get("earnings_growth") or 0.05)
+        rev_growth  = data.get("revenue_growth")
         roe         = float(data.get("roe") or 0)
         div_yield   = float(data.get("dividend_yield") or 0)
-        sector      = (data.get("sector") or "").lower()
 
         RISK_FREE        = 0.045
         ERP              = 0.055
@@ -757,8 +620,14 @@ CRITICAL RULES FOR JSON RESPONSE:
 
         # ── DCF ────────────────────────────────────────────────────────────
         try:
-            if fcf > 0 and market_cap > 0 and price > 0:
-                fcf_g  = min(max(rev_growth, earn_growth, 0.0), 0.30)
+            if fcf > 0 and market_cap > 0 and price > 0 and rev_growth is None:
+                models["dcf"] = {"skipped": "Revenue growth not reported — DCF skipped rather than assume a rate"}
+            elif fcf > 0 and market_cap > 0 and price > 0:
+                # Starts at last year's revenue growth, within limits, and
+                # fades to the long-run rate by year five. It took the higher
+                # of revenue and profit growth for all five years before,
+                # which leaned every valuation upwards.
+                fcf_g  = min(max(float(rev_growth), -0.10), 0.20)
                 wacc   = ke
                 shares = market_cap / price
                 # Year-by-year FCF projections
@@ -766,7 +635,7 @@ CRITICAL RULES FOR JSON RESPONSE:
                 fcf_t  = fcf
                 pv_fcf = 0.0
                 for t in range(1, 6):
-                    fcf_t  *= (1 + fcf_g)
+                    fcf_t  *= 1 + fcf_g + (TERMINAL_GROWTH - fcf_g) * (t - 1) / 4
                     pv_f    = 1 / (1 + wacc) ** t
                     pv_yr   = fcf_t * pv_f
                     pv_fcf += pv_yr
@@ -875,8 +744,11 @@ CRITICAL RULES FOR JSON RESPONSE:
             if price > 0:
                 rng          = np.random.default_rng(seed=42)
                 N_SIMS, DAYS = 1_000, 252
-                annual_vol   = beta * 0.20
-                annual_drift = min(max(rev_growth, 0.0), 0.30)
+                # The stock's own volatility, and the return its risk calls
+                # for. A company's sales growth is not its share's return.
+                measured     = (data.get("price_stats") or {}).get("volatility_60d_pct")
+                annual_vol   = measured / 100 if measured else beta * 0.20
+                annual_drift = ke - annual_vol ** 2 / 2
                 daily_drift  = annual_drift / DAYS
                 daily_vol    = annual_vol / math.sqrt(DAYS)
                 shocks       = rng.normal(daily_drift, daily_vol, (N_SIMS, DAYS))
@@ -917,11 +789,12 @@ CRITICAL RULES FOR JSON RESPONSE:
             "communication services":  {"pe": 18.0, "pb": 3.0,  "ps": 2.5, "ev_ebitda": 10.0},
             "materials":               {"pe": 16.0, "pb": 2.2,  "ps": 1.3, "ev_ebitda":  9.0},
         }
-        DEFAULT_MULT = {"pe": 20.0, "pb": 3.0, "ps": 2.5, "ev_ebitda": 13.0}
 
         try:
-            sect_key   = next((k for k in SECTOR_MULTIPLES if k in sector or sector in k), None)
-            sect_mult  = SECTOR_MULTIPLES.get(sect_key, DEFAULT_MULT) if sect_key else DEFAULT_MULT
+            sect_key  = sector_key(data.get("sector"), data.get("industry"))
+            if sect_key is None:
+                raise ValueError("sector unknown — no peer comparison")
+            sect_mult = SECTOR_MULTIPLES[sect_key]
             comparisons: Dict[str, Any] = {}
 
             if pe and float(pe) > 0 and price > 0:
@@ -960,7 +833,7 @@ CRITICAL RULES FOR JSON RESPONSE:
 
             models["comps"] = {
                 "sector": data.get("sector") or "Unknown",
-                "matched_key": sect_key or "default",
+                "matched_key": sect_key,
                 "sector_averages": sect_mult,
                 "comparisons": comparisons,
             }
@@ -979,7 +852,8 @@ CRITICAL RULES FOR JSON RESPONSE:
             lines.append(
                 f"DCF Intrinsic Value: ${dcf['intrinsic_value']:.2f} "
                 f"({dcf['upside_pct']:+.1f}% vs current) | "
-                f"WACC {dcf['wacc_pct']}% | FCF growth {dcf['fcf_growth_pct']}%"
+                f"WACC {dcf['wacc_pct']}% | FCF growth {dcf['fcf_growth_pct']}% in year 1, fading to "
+                f"{dcf['terminal_growth_pct']}%"
             )
         else:
             lines.append(f"DCF: {dcf.get('skipped') or dcf.get('error', 'N/A')}")
@@ -1016,7 +890,7 @@ CRITICAL RULES FOR JSON RESPONSE:
                 parts.append(f"P/B {cmp['pb']['company']}x vs {cmp['pb']['sector_avg']}x → implied ${cmp['pb']['implied_price']} ({cmp['pb']['upside_pct']:+.1f}%)")
             if "ps" in cmp:
                 parts.append(f"P/S {cmp['ps']['company']}x vs {cmp['ps']['sector_avg']}x → implied ${cmp['ps']['implied_price']} ({cmp['ps']['upside_pct']:+.1f}%)")
-            lines.append(f"Comps vs {comps.get('sector', '?')} sector: " + " | ".join(parts))
+            lines.append(f"Against typical {comps.get('matched_key', '?')} multiples (fixed table, not live peers): " + " | ".join(parts))
         else:
             lines.append(f"Comps: {comps.get('error', 'N/A')}")
 
@@ -1024,9 +898,9 @@ CRITICAL RULES FOR JSON RESPONSE:
         if "current_eps" in sens:
             lines.append(
                 f"Sensitivity (EPS ${sens['current_eps']} × P/E grid): "
-                f"e.g. at 0% growth → P/E 15={sens['table'].get('0%', {}).get('15', 'N/A')} | "
-                f"P/E 20={sens['table'].get('0%', {}).get('20', 'N/A')} | "
-                f"P/E 25={sens['table'].get('0%', {}).get('25', 'N/A')}"
+                f"e.g. at 0% growth → P/E 15={sens['table'].get('+0%', {}).get('15', 'N/A')} | "
+                f"P/E 20={sens['table'].get('+0%', {}).get('20', 'N/A')} | "
+                f"P/E 25={sens['table'].get('+0%', {}).get('25', 'N/A')}"
             )
 
         lines.append(
@@ -1039,27 +913,30 @@ CRITICAL RULES FOR JSON RESPONSE:
         self,
         analysis: Dict[str, Any],
         data: MarketDataState,
-        direction_bias: Optional[str] = None,
     ) -> Dict[str, Any]:
-        valid_rec_types = {"BUY", "SELL", "HOLD", "STRONG_BUY", "STRONG_SELL"}
+        # No sell calls: a stock that is not a buy is a hold.
+        valid_rec_types = {"BUY", "HOLD", "STRONG_BUY"}
 
         if analysis.get("recommendation_type") not in valid_rec_types:
             analysis["recommendation_type"] = "HOLD"
-
-        # Enforce directional consistency
-        rec = analysis.get("recommendation_type", "HOLD")
-        if direction_bias == "SHORT" and rec in ("BUY", "STRONG_BUY"):
-            analysis["recommendation_type"] = "HOLD"
-            analysis["direction_override_note"] = "Bias was SHORT but analyst recommended BUY — downgraded to HOLD for senior review"
-        elif direction_bias == "LONG" and rec in ("SELL", "STRONG_SELL"):
-            analysis["recommendation_type"] = "HOLD"
-            analysis["direction_override_note"] = "Bias was LONG but analyst recommended SELL — downgraded to HOLD for senior review"
 
         confidence = analysis.get("confidence_score", 50)
         if not isinstance(confidence, (int, float)) or confidence < 0 or confidence > 100:
             analysis["confidence_score"] = 50.0
         else:
             analysis["confidence_score"] = float(confidence)
+
+        # The computed rules decide, whatever the model wrote about them.
+        violated = [f"{r['rule']} ({r['detail']})" for r in data.get("rules") or [] if r["status"] == "VIOLATED"]
+        written = analysis.get("hard_exclusions_triggered")
+        names = [r["rule"].lower() for r in data.get("rules") or []]
+        added = [str(e) for e in (written if isinstance(written, list) else [])
+                 if not any(n in str(e).lower() for n in names)]
+        analysis["hard_exclusions_triggered"] = violated + added
+        analysis["auto_disqualified"] = bool(violated or (analysis.get("auto_disqualified") and added))
+        analysis["data_completeness"] = (data.get("completeness") or {}).get("pct", 0)
+        if analysis.get("entry_profile") not in ("VALUE", "MOMENTUM"):
+            analysis["entry_profile"] = None
 
         # Enforce auto_disqualified → HOLD
         if analysis.get("auto_disqualified"):
@@ -1076,16 +953,11 @@ CRITICAL RULES FOR JSON RESPONSE:
         if not isinstance(analysis.get("thesis_breakers"), list):
             analysis["thesis_breakers"] = []
 
-        # Ensure hard_exclusions_triggered is a list
-        if not isinstance(analysis.get("hard_exclusions_triggered"), list):
-            analysis["hard_exclusions_triggered"] = []
-
         # Compute Expected Value + Allocation recommendation from scenario analysis
         price = float(data.get("price") or 0)
-        analysis = self._compute_ev_and_allocation(analysis, price, direction_bias)
+        analysis = self._compute_ev_and_allocation(analysis, price)
 
         analysis["symbol"] = data["symbol"]
-        analysis["direction_bias"] = direction_bias or "NEUTRAL"
         analysis["analysis_timestamp"] = datetime.now(timezone.utc).isoformat()
         analysis["analyst_id"] = "fundamental_agent_v1"
 
@@ -1094,7 +966,6 @@ CRITICAL RULES FOR JSON RESPONSE:
     def _fallback_analysis(self, data: MarketDataState, error: str, quant_models: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         return {
             "recommendation_type": "HOLD",
-            "direction_bias": "NEUTRAL",
             "confidence_score": 0.0,
             "target_price": None,
             "stop_loss": None,

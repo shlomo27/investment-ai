@@ -336,8 +336,8 @@ async def requeue_stale_live_recommendations() -> dict:
                     if rtype is not None:
                         await _notify_recommendation_removed(
                             sym, rtype.value, "EXPIRED",
-                            "הניתוח ישן מדי ולא הצלחנו לאמת אותו מחדש. זו לא המלצה למכור — "
-                            "המניה תחזור לרשימה אם ניתוח חדש ימליץ עליה.",
+                            "הניתוח ישן מדי ולא הצלחנו לאמת אותו מחדש. זה לא אומר משהו שלילי על המניה, "
+                            "והיא תחזור לרשימה אם ניתוח חדש יהיה חיובי.",
                         )
 
         # Re-queue everything still live and stale — including what was just
@@ -771,8 +771,7 @@ async def job_quarterly_scan_batch() -> dict:
                     continue
 
                 exchange       = asset.exchange.value if asset else "NASDAQ"
-                direction_bias = getattr(asset, "direction_bias", None)
-                result = await run_investment_workflow(symbol=symbol, exchange=exchange, direction_bias=direction_bias)
+                result = await run_investment_workflow(symbol=symbol, exchange=exchange)
                 status = (result or {}).get("workflow_status", "")
                 # Engine-down signature: the fundamental agent fell back to a
                 # 0.0-confidence "Analysis failed" result (Claude out of credits

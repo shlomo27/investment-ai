@@ -101,6 +101,11 @@ class MarketDataState(TypedDict):
     sec_filings: Optional[Dict[str, Any]]
     fetch_timestamp: str
     fetch_errors: List[str]
+    # Computed here, not by the model. See app/agents/evidence.py.
+    price_stats: Optional[Dict[str, float]]
+    company_facts: Optional[Dict[str, Any]]
+    rules: List[Dict[str, str]]
+    completeness: Dict[str, Any]
 
 
 class AgentWorkflowState(TypedDict):
@@ -137,7 +142,6 @@ class AgentWorkflowState(TypedDict):
     trigger_type: Optional[str]
     trigger_details: Optional[str]
     # Screener bias: LONG | SHORT | NEUTRAL — passed from pre-screener activation
-    direction_bias: Optional[str]
     # Output language for AI-generated text: "en" | "he"
     language: Optional[str]
 

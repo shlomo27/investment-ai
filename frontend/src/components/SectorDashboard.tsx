@@ -56,7 +56,7 @@ export default function SectorDashboard({ isHebrew = true }: Props) {
               <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
                 <span style={{ color: "#fff", fontWeight: 600 }}>{s.sector}</span>
                 <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-                  <span style={{ color: "#64748b", fontSize: 12 }}>{s.recommendation_count} {t("recs", "המלצות")}</span>
+                  <span style={{ color: "#64748b", fontSize: 12 }}>{s.recommendation_count} {t("analyses", "ניתוחים")}</span>
                   <span style={{ color: "#64748b", fontSize: 12 }}>{t("conf", "ביטחון")}: {s.avg_confidence}%</span>
                   <span style={{ color: isBull ? "#22c55e" : "#ef4444", fontWeight: 700 }}>
                     {isBull ? "▲" : "▼"} {Math.abs(s.avg_expected_return_pct).toFixed(1)}%

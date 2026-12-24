@@ -16,8 +16,9 @@ import { marketApi, recommendationsApi, watchlistApi } from "../api/client";
 import { Recommendation, RecommendationType, TechnicalAnalysis, WatchlistItem } from "../types";
 import RecommendationCard from "../components/Recommendations/RecommendationCard";
 import SortMenu, { SortOption } from "../components/SortMenu";
+import { recTypeLabel, timingLabel } from "../i18n/labels";
 
-type DirectionFilter = "ALL" | "LONG" | "SHORT" | "ENTRY" | "TECH_BUY";
+type DirectionFilter = "ALL" | "LONG" | "ENTRY" | "TECH_BUY";
 
 const recBadgeClass = (type: string) => {
   if (type === "STRONG_BUY") return "bg-green-500/20 text-green-300 border border-green-600/40";
@@ -138,7 +139,7 @@ const sortOptions = (t: TFunction): SortOption<SortKey>[] => [
   { key: "risk_high", label: t("Risk — highest first", "סיכון — גבוה קודם"),
     hint: t("Most volatile at the top", "המניות התנודתיות ביותר בראש") },
   { key: "newest", label: t("Newest", "הכי חדש"),
-    hint: t("By when the recommendation was made", "לפי מועד ההמלצה") },
+    hint: t("By when the analysis was made", "לפי מועד הניתוח") },
   { key: "symbol", label: t("By symbol", "לפי סימול"),
     hint: t("Alphabetical", "סדר אלפביתי") },
 ];
@@ -165,16 +166,7 @@ const Recommendations: React.FC = () => {
   const { summary: portfolioSummary } = useAppSelector((s) => s.portfolio);
   const isHe = user?.preferred_language === "he";
 
-  // Technical signal codes (BUY_NOW, WAIT…) as words in the reader's
-  // language. Direct t() calls: the string scanner only sees literals.
-  const sigWord = (sig?: string) =>
-    !sig ? ""
-    : sig === "STRONG_BUY" ? t("Strong buy", "קנייה חזקה")
-    : sig === "STRONG_SELL" ? t("Strong sell", "מכירה חזקה")
-    : sig.includes("BUY") ? t("Buy", "קנה")
-    : sig.includes("SELL") ? t("Sell", "מכור")
-    : sig === "WAIT" ? t("Wait", "המתן")
-    : sig;
+  const sigWord = (sig?: string) => (sig ? timingLabel(t, sig) : "");
 
   const [watch, setWatch] = useState<WatchlistItem[] | null>(null);
   useEffect(() => {
@@ -219,7 +211,6 @@ const Recommendations: React.FC = () => {
   // way to tell a preference from a fault. Count them so the gap is visible.
   const [hiddenCount, setHiddenCount] = useState<{
     hidden_total: number;
-    hidden_short: number;
     hidden_volatile: number;
   } | null>(null);
 
@@ -327,7 +318,6 @@ const Recommendations: React.FC = () => {
   // Current calls only: listing an archive card under LONG would say what
   // the card itself hides, beside a technical signal that may say sell.
   const topBuys = sorted.filter((r) => isLong(r.recommendation_type) && !r.archived);
-  const topSells = sorted.filter((r) => isShort(r.recommendation_type) && !r.archived);
   const topPicks = sorted.filter((r) => isLong(r.recommendation_type) || isShort(r.recommendation_type));
 
   const entryNow = topBuys.filter((r) => entryRankOf(r) === 2);
@@ -349,7 +339,6 @@ const Recommendations: React.FC = () => {
   });
   const _byDir =
     dirFilter === "LONG" ? topBuys :
-    dirFilter === "SHORT" ? topSells :
     dirFilter === "ENTRY" ? entryNow :
     dirFilter === "TECH_BUY" ? techBuy :
     topPicks;
@@ -377,7 +366,6 @@ const Recommendations: React.FC = () => {
   // loaded, so counting it capped the badge at the page size ("50").
   const unreadCount = useAppSelector((st) => st.notifications.unreadCount);
   const longCount = topBuys.length;
-  const shortCount = topSells.length;
 
   const getTriggerBadge = (triggerType?: string) => {
     if (triggerType === "PRICE_ALERT") return { label: t("Price", "מחיר"), cls: "bg-orange-900/40 text-orange-300" };
@@ -390,7 +378,7 @@ const Recommendations: React.FC = () => {
   return (
     <div dir={dir} className="space-y-5">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">{t("AI Signals & Recommendations", "סיגנלים והמלצות AI")}</h1>
+        <h1 className="text-2xl font-bold">{t("AI analyses & signals", "ניתוחי AI וסיגנלים")}</h1>
         {user?.is_admin && (
           <Link to="/fund" className="text-xs text-gray-400 hover:text-gray-200">
             {t("Dashboard →", "לוח ניהול ←")}
@@ -451,9 +439,9 @@ const Recommendations: React.FC = () => {
             <>
               <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
                 {[
-                  { key: "approved_buy", he: "אושרו — קנייה", en: "Approved BUY", cls: "text-green-400 border-green-900/50" },
-                  { key: "approved_sell", he: "אושרו — מכירה", en: "Approved SELL", cls: "text-red-400 border-red-900/50" },
-                  { key: "hold", he: "החזק", en: "HOLD", cls: "text-yellow-400 border-yellow-900/50" },
+                  { key: "approved_buy", he: "חיובי", en: "Positive", cls: "text-green-400 border-green-900/50" },
+                  { key: "approved_sell", he: "שלילי", en: "Negative", cls: "text-red-400 border-red-900/50" },
+                  { key: "hold", he: "ניטרלי", en: "Neutral", cls: "text-yellow-400 border-yellow-900/50" },
                   { key: "rejected", he: "נדחו", en: "Rejected", cls: "text-gray-300 border-gray-700" },
                   // Counted apart from rejections: these stocks were never
                   // judged, and folding them in made an outage read as a
@@ -495,13 +483,13 @@ const Recommendations: React.FC = () => {
                       {t("stdev", "סטיית תקן")} {scanLog.confidence_stats.stdev}
                     </span>
                     <span className="text-gray-600">
-                      ({scanLog.confidence_stats.count} {t("recs", "המלצות")})
+                      ({scanLog.confidence_stats.count} {t("analyses", "ניתוחים")})
                     </span>
                   </div>
                   {scanLog.confidence_stats.spread < 20 && (
                     <p className="text-yellow-500/80 mt-2">
-                      {t("Every recommendation falls within {spread} points — the score barely separates them, so sorting by confidence is close to arbitrary.",
-                          "כל ההמלצות נופלות בטווח של {spread} נקודות — הציון כמעט לא מבדיל ביניהן, והמיון לפי ביטחון כמעט שרירותי.",
+                      {t("Every analysis falls within {spread} points — the score barely separates them, so sorting by confidence is close to arbitrary.",
+                          "כל הניתוחים נופלים בטווח של {spread} נקודות — הציון כמעט לא מבדיל ביניהם, והמיון לפי ביטחון כמעט שרירותי.",
                           { spread: scanLog.confidence_stats.spread })}
                     </p>
                   )}
@@ -517,9 +505,9 @@ const Recommendations: React.FC = () => {
                 <div className="space-y-2">
                   {scanLog.items.map((item) => {
                     const badge =
-                      item.bucket === "approved_buy" ? { txt: t("BUY", "אושרה — קנייה"), cls: "bg-green-900/40 text-green-300" } :
-                      item.bucket === "approved_sell" ? { txt: t("SELL", "אושרה — מכירה"), cls: "bg-red-900/40 text-red-300" } :
-                      item.bucket === "hold" ? { txt: t("HOLD", "החזק"), cls: "bg-yellow-900/30 text-yellow-300" } :
+                      item.bucket === "approved_buy" ? { txt: t("Positive", "חיובי"), cls: "bg-green-900/40 text-green-300" } :
+                      item.bucket === "approved_sell" ? { txt: t("Negative", "שלילי"), cls: "bg-red-900/40 text-red-300" } :
+                      item.bucket === "hold" ? { txt: t("Neutral", "ניטרלי"), cls: "bg-yellow-900/30 text-yellow-300" } :
                       item.bucket === "superseded" ? { txt: t("Superseded", "הוחלפה"), cls: "bg-gray-800 text-gray-500" } :
                       item.bucket === "not_analyzed" ? { txt: t("Not analysed", "לא נותחה"), cls: "bg-orange-950/60 text-orange-300 border border-orange-800/50" } :
                       { txt: t("Rejected", "נדחתה"), cls: "bg-gray-800 text-gray-400 border border-gray-700" };
@@ -576,7 +564,7 @@ const Recommendations: React.FC = () => {
           <div className="flex items-center gap-2 flex-wrap">
             {([
               ["", t("All", "הכל")],
-              ["RECOMMENDATION", t("Recommendations", "המלצות")],
+              ["RECOMMENDATION", t("Analyses", "ניתוחים")],
               ["ALERT", t("Alerts", "התראות")],
               ["SYSTEM", t("System", "מערכת")],
             ] as [string, string][]).map(([value, label]) => (
@@ -810,11 +798,11 @@ const Recommendations: React.FC = () => {
                       {recId && notif.recommendation_live === false && (
                         <span
                           className="text-xs px-2 py-0.5 rounded-lg bg-gray-800 text-gray-400 border border-gray-700"
-                          title={t("Replaced by a newer analysis or withdrawn — which is why it is no longer in the feed", "ההמלצה הוחלפה בניתוח חדש יותר או בוטלה — לכן היא כבר לא בפיד")}
+                          title={t("Replaced by a newer analysis or withdrawn — which is why it is no longer in the feed", "הניתוח הוחלף בחדש יותר או בוטל — לכן הוא כבר לא ברשימה")}
                         >
                           {t("No longer in feed", "לא בפיד יותר")}
                           {notif.recommendation_current_type
-                            ? ` · ${t("now", "כעת")} ${notif.recommendation_current_type}`
+                            ? ` · ${t("now", "כעת")} ${recTypeLabel(t, notif.recommendation_current_type)}`
                             : ""}
                         </span>
                       )}
@@ -854,20 +842,11 @@ const Recommendations: React.FC = () => {
           {hiddenCount && hiddenCount.hidden_total > 0 && (
             <div className="rounded-2xl border border-amber-700/40 bg-amber-900/20 px-4 py-3 text-sm">
               <p className="text-amber-200">
-                {t("{n} live recommendations are hidden by your display settings",
-                    "{n} המלצות פעילות מוסתרות לפי הגדרות התצוגה שלך", { n: hiddenCount.hidden_total })}
+                {t("{n} current analyses are hidden by your display settings",
+                    "{n} ניתוחים עדכניים מוסתרים לפי הגדרות התצוגה שלך", { n: hiddenCount.hidden_total })}
               </p>
               <p className="text-amber-200/70 text-xs mt-1">
-                {[
-                  hiddenCount.hidden_short > 0
-                    ? t("{n} short", "{n} מכירה בחסר (SHORT)", { n: hiddenCount.hidden_short })
-                    : null,
-                  hiddenCount.hidden_volatile > 0
-                    ? t("{n} high-risk", "{n} מניות בסיכון גבוה", { n: hiddenCount.hidden_volatile })
-                    : null,
-                ]
-                  .filter(Boolean)
-                  .join(t(" · ", " · "))}
+                {t("{n} high-risk", "{n} מניות בסיכון גבוה", { n: hiddenCount.hidden_volatile })}
               </p>
               <Link
                 to="/settings"
@@ -891,24 +870,22 @@ const Recommendations: React.FC = () => {
               pushed the sort control off the edge entirely — reachable by
               nothing, since the page itself does not scroll sideways. */}
           <div className="flex flex-wrap items-center gap-2">
-            {(["ALL", "LONG", "SHORT", "ENTRY", "TECH_BUY"] as DirectionFilter[]).map((f) => (
+            {(["ALL", "LONG", "ENTRY", "TECH_BUY"] as DirectionFilter[]).map((f) => (
               <button
                 key={f}
                 onClick={() => setDirFilter(f)}
                 className={`px-3 md:px-4 py-1.5 rounded-lg text-xs md:text-sm font-medium transition-colors border shrink-0 ${
                   dirFilter === f
                     ? f === "LONG" ? "bg-green-900/40 text-green-300 border-green-700/40"
-                    : f === "SHORT" ? "bg-red-900/40 text-red-300 border-red-700/40"
                     : f === "ENTRY" ? "bg-emerald-800/60 text-emerald-200 border-emerald-500/60"
                     : f === "TECH_BUY" ? "bg-cyan-900/50 text-cyan-200 border-cyan-600/60"
                     : "bg-blue-700 text-white border-blue-600"
                     : "bg-gray-900 text-gray-400 border-gray-800 hover:border-gray-600"
                 }`}
               >
-                {f === "LONG" ? `LONG (${longCount})`
-                  : f === "SHORT" ? `SHORT (${shortCount})`
-                  : f === "ENTRY" ? `🟢 ${t("Enter now", "כניסה עכשיו")} (${entryNow.length})`
-                  : f === "TECH_BUY" ? `📈 ${t("Technical buy", "קנייה טכנית")} (${techBuy.length + watchTechBuy.length})`
+                {f === "LONG" ? `${t("Positive analysis", "ניתוח חיובי")} (${longCount})`
+                  : f === "ENTRY" ? `🟢 ${t("Both positive", "שניהם חיוביים")} (${entryNow.length})`
+                  : f === "TECH_BUY" ? `📈 ${t("Positive momentum", "מומנטום חיובי")} (${techBuy.length + watchTechBuy.length})`
                   : `${t("All", "הכל")} (${topPicks.length})`}
               </button>
             ))}
@@ -935,8 +912,8 @@ const Recommendations: React.FC = () => {
           {dirFilter === "TECH_BUY" && watchTechBuy.length > 0 && !_q && (
             <div className="space-y-2">
               <p className="text-xs text-gray-500">
-                {t("Stocks you follow: technical signal only, no AI recommendation",
-                   "מניות שאתה עוקב אחריהן: סיגנל טכני בלבד, בלי המלצת AI")}
+                {t("Stocks you follow: technical signal only, no AI analysis",
+                   "מניות שאתה עוקב אחריהן: סיגנל טכני בלבד, בלי ניתוח AI")}
               </p>
               {watchTechBuy.map((w) => {
                 const sig = String(w.technical_signal || w.last_technical_analysis?.timing_signal || "").toUpperCase();
@@ -954,7 +931,7 @@ const Recommendations: React.FC = () => {
                     </div>
                     <div className="text-end shrink-0">
                       <p className="text-green-400 font-bold text-sm">
-                        {sig === "STRONG_BUY" ? t("Strong buy", "קנייה חזקה") : t("Buy", "קנה")}
+                        {sig === "STRONG_BUY" ? t("Strong positive momentum", "מומנטום חיובי חזק") : t("Positive momentum", "מומנטום חיובי")}
                       </p>
                       {w.current_price ? <p className="text-xs text-gray-400 num" dir="ltr">${Number(w.current_price).toFixed(2)}</p> : null}
                     </div>
@@ -970,25 +947,25 @@ const Recommendations: React.FC = () => {
               <p className="text-4xl mb-3">🤖</p>
               {_q ? (
                 <>
-                  <p>{t('No live recommendation for "{symbol}"', 'אין המלצה פעילה עבור "{symbol}"', { symbol: symbolQuery })}</p>
+                  <p>{t("No current analysis of \"{symbol}\"", "אין ניתוח עדכני של \"{symbol}\"", { symbol: symbolQuery })}</p>
                   <p className="text-sm mt-1">
                     {t("Check the scan log — the analysis may have been rejected or superseded", "בדוק ביומן סריקה — ייתכן שהניתוח נדחה או הוחלף")}
                   </p>
                 </>
               ) : dirFilter === "ENTRY" ? (
                 <>
-                  <p>{t("No stock is at an entry point right now", "כרגע אין מניה בנקודת כניסה")}</p>
+                  <p>{t("No stock has both a positive analysis and positive momentum right now", "כרגע אין מניה שגם הניתוח וגם המומנטום שלה חיוביים")}</p>
                   <p className="text-sm mt-1">
-                    {t("This lists buy recommendations at 60%+ confidence whose technical signal is a buy too. Follow a stock to be alerted when it gets there.",
-                       "כאן מופיעות המלצות קנייה בביטחון 60% ומעלה, שגם הסיגנל הטכני שלהן הוא קנייה. עקוב אחרי מניה כדי לקבל התראה כשהיא מגיעה לשם.")}
+                    {t("This lists stocks with a positive analysis at 60%+ confidence and positive technical momentum. It describes them; it does not tell you to buy.",
+                       "כאן מופיעות מניות עם ניתוח חיובי בביטחון 60% ומעלה, שגם המומנטום הטכני שלהן חיובי. זה תיאור מצב, ולא הוראה לקנות.")}
                   </p>
                 </>
               ) : dirFilter === "TECH_BUY" ? (
                 <>
-                  <p>{t("No stock has a technical buy signal right now", "כרגע לאף מניה אין סיגנל קנייה טכני")}</p>
+                  <p>{t("No stock has positive technical momentum right now", "כרגע אין מניה עם מומנטום טכני חיובי")}</p>
                   <p className="text-sm mt-1">
-                    {t("The technical signal is about timing. Most stocks are at Wait at any given moment.",
-                       "הסיגנל הטכני עוסק בתזמון. ברוב הזמן רוב המניות במצב המתנה.")}
+                    {t("The technical signal describes the trend. It does not predict where the price will go.",
+                       "הסיגנל הטכני מתאר את המגמה. הוא לא חוזה לאן המחיר ילך.")}
                   </p>
                 </>
               ) : (

@@ -170,11 +170,11 @@ const Watchlist: React.FC = () => {
   const signalLabel = (signal?: string) => {
     // Direct t() calls: the string scanner only sees literals passed to t().
     const labels: Record<string, string> = {
-      STRONG_BUY: `🟢 ${t("Strong buy", "קנייה חזקה")}`,
-      BUY_NOW: `🟢 ${t("Buy", "קנה")}`,
-      WAIT: `🟡 ${t("Wait", "המתן")}`,
-      SELL_NOW: `🔴 ${t("Sell", "מכור")}`,
-      STRONG_SELL: `🔴 ${t("Strong sell", "מכירה חזקה")}`,
+      STRONG_BUY: `🟢 ${t("Strong positive momentum", "מומנטום חיובי חזק")}`,
+      BUY_NOW: `🟢 ${t("Positive momentum", "מומנטום חיובי")}`,
+      WAIT: `🟡 ${t("Neutral", "ניטרלי")}`,
+      SELL_NOW: `🔴 ${t("Negative momentum", "מומנטום שלילי")}`,
+      STRONG_SELL: `🔴 ${t("Strong negative momentum", "מומנטום שלילי חזק")}`,
     };
     return labels[signal || ""] || signal || "—";
   };

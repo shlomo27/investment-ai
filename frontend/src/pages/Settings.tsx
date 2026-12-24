@@ -28,7 +28,6 @@ const Settings: React.FC = () => {
   const [notifMarket, setNotifMarket] = useState<boolean>(user?.notify_market_regime ?? true);
   const [notifMorning, setNotifMorning] = useState<boolean>(user?.notify_morning_brief ?? true);
   const [alertFreq, setAlertFreq] = useState<"REALTIME" | "EVERY_4_HOURS" | "DAILY">(user?.alert_frequency ?? "REALTIME");
-  const [allowsShort, setAllowsShort] = useState<boolean>(user?.allows_short ?? false);
   const [allowsVolatile, setAllowsVolatile] = useState<boolean>(user?.allows_volatile ?? false);
 
   // Account deletion — required in-app by both stores for any app with sign-up.
@@ -127,7 +126,6 @@ const Settings: React.FC = () => {
         alert_frequency: alertFreq,
         notify_market_regime: notifMarket,
         notify_morning_brief: notifMorning,
-        allows_short: allowsShort,
         allows_volatile: allowsVolatile,
       } as any)
     );
@@ -351,6 +349,10 @@ const Settings: React.FC = () => {
           </div>
         ))}
 
+        <p className="text-[11px] text-gray-500">
+          {t("Changes in technical momentum appear in the morning update.", "שינויים במומנטום הטכני מופיעים בעדכון הבוקר.")}
+        </p>
+
         {/* Alert frequency */}
         <div className="pt-2 border-t border-gray-800">
           <label className="text-xs text-gray-500 block mb-2">
@@ -464,10 +466,9 @@ const Settings: React.FC = () => {
           {t("Content Preferences", "העדפות תוכן")}
         </h2>
         <p className="text-xs text-gray-500">
-          {t("Choose which signal types appear in your recommendations feed", "בחר אילו סוגי סיגנלים יוצגו לך ברשימת ההמלצות")}
+          {t("Choose what appears in your list of analyses", "בחר מה יופיע ברשימת הניתוחים שלך")}
         </p>
         {[
-          { icon: "📉", label: t("Show short-side signals", "הצג סיגנלים לשורט (מכירה בחסר)"), val: allowsShort, set: setAllowsShort },
           { icon: "⚡", label: t("Show high-volatility stocks", "הצג מניות בתנודתיות גבוהה"), val: allowsVolatile, set: setAllowsVolatile },
         ].map((item) => (
           <div key={item.icon} className="flex items-center justify-between">
@@ -612,7 +613,7 @@ const Settings: React.FC = () => {
                 PRO
               </span>
               <span className="text-xs text-gray-400">
-                {t("Unlimited tracking and recommendations", "מעקב והמלצות ללא הגבלה")}
+                {t("Unlimited tracking and analyses", "מעקב וניתוחים ללא הגבלה")}
               </span>
             </div>
             {user?.subscription_expires_at && (
@@ -634,8 +635,8 @@ const Settings: React.FC = () => {
                 {t("FREE", "חינם")}
               </span>
               <span className="text-xs text-gray-400">
-                {t("{stocks} stocks · {recs} recommendations",
-                    "מעקב אחרי {stocks} מניות · {recs} המלצות",
+                {t("{stocks} stocks · {recs} analyses",
+                    "מעקב אחרי {stocks} מניות · {recs} ניתוחים",
                     { stocks: user?.watchlist_limit ?? 2, recs: user?.recommendation_limit ?? 5 })}
               </span>
             </div>

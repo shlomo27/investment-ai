@@ -1,5 +1,5 @@
-"""The morning brief: what Wall Street did in its last session, and how the
-stocks the user follows moved.
+"""The morning brief: what Wall Street did in its last session, how the stocks
+the user follows or holds moved, and which of them changed technical signal.
 
 Sent once per US session, at 08:00 in the reader's part of the world, Tuesday
 to Saturday (the mornings after Monday–Friday sessions). A Monday holiday
@@ -50,7 +50,8 @@ T: Dict[str, Dict[str, str]] = {
         "regime": "Market condition: {label}",
         "HEALTHY": "🟢 healthy", "CORRECTION": "🟡 correction", "STRESS": "🔴 stress",
         "yours": "Your stocks:",
-        "BUY": "Buy", "WAIT": "Wait", "SELL": "Sell",
+        "BUY": "positive momentum", "WAIT": "neutral", "SELL": "negative momentum",
+        "was": "(was: {prev})",
         "near": "⚠️ {sym}: {pct}% above its stop",
         "below": "⚠️ {sym}: below its stop",
         "more": "+{n} more in the app",
@@ -62,7 +63,8 @@ T: Dict[str, Dict[str, str]] = {
         "regime": "מצב השוק: {label}",
         "HEALTHY": "🟢 בריא", "CORRECTION": "🟡 תיקון", "STRESS": "🔴 לחץ",
         "yours": "המניות שלך:",
-        "BUY": "קנייה", "WAIT": "המתנה", "SELL": "מכירה",
+        "BUY": "מומנטום חיובי", "WAIT": "ניטרלי", "SELL": "מומנטום שלילי",
+        "was": "(היה: {prev})",
         "near": "⚠️ {sym}: {pct}% מעל הסטופ",
         "below": "⚠️ {sym}: מתחת לסטופ",
         "more": "ועוד {n} באפליקציה",
@@ -74,7 +76,8 @@ T: Dict[str, Dict[str, str]] = {
         "regime": "Marktlage: {label}",
         "HEALTHY": "🟢 gesund", "CORRECTION": "🟡 Korrektur", "STRESS": "🔴 Stress",
         "yours": "Ihre Aktien:",
-        "BUY": "Kaufen", "WAIT": "Abwarten", "SELL": "Verkaufen",
+        "BUY": "positives Momentum", "WAIT": "neutral", "SELL": "negatives Momentum",
+        "was": "(vorher: {prev})",
         "near": "⚠️ {sym}: {pct}% über dem Stop",
         "below": "⚠️ {sym}: unter dem Stop",
         "more": "+{n} weitere in der App",
@@ -86,7 +89,8 @@ T: Dict[str, Dict[str, str]] = {
         "regime": "Estado del mercado: {label}",
         "HEALTHY": "🟢 sano", "CORRECTION": "🟡 corrección", "STRESS": "🔴 tensión",
         "yours": "Tus acciones:",
-        "BUY": "Comprar", "WAIT": "Esperar", "SELL": "Vender",
+        "BUY": "impulso positivo", "WAIT": "neutral", "SELL": "impulso negativo",
+        "was": "(antes: {prev})",
         "near": "⚠️ {sym}: {pct}% por encima del stop",
         "below": "⚠️ {sym}: por debajo del stop",
         "more": "+{n} más en la app",
@@ -98,7 +102,8 @@ T: Dict[str, Dict[str, str]] = {
         "regime": "Condição do mercado: {label}",
         "HEALTHY": "🟢 saudável", "CORRECTION": "🟡 correção", "STRESS": "🔴 estresse",
         "yours": "Suas ações:",
-        "BUY": "Comprar", "WAIT": "Aguardar", "SELL": "Vender",
+        "BUY": "momento positivo", "WAIT": "neutro", "SELL": "momento negativo",
+        "was": "(antes: {prev})",
         "near": "⚠️ {sym}: {pct}% acima do stop",
         "below": "⚠️ {sym}: abaixo do stop",
         "more": "+{n} no app",
@@ -110,7 +115,8 @@ T: Dict[str, Dict[str, str]] = {
         "regime": "État du marché : {label}",
         "HEALTHY": "🟢 sain", "CORRECTION": "🟡 correction", "STRESS": "🔴 tension",
         "yours": "Vos actions :",
-        "BUY": "Achat", "WAIT": "Attente", "SELL": "Vente",
+        "BUY": "dynamique positive", "WAIT": "neutre", "SELL": "dynamique négative",
+        "was": "(avant : {prev})",
         "near": "⚠️ {sym} : {pct}% au-dessus du stop",
         "below": "⚠️ {sym} : sous le stop",
         "more": "+{n} autres dans l'app",
@@ -122,7 +128,8 @@ T: Dict[str, Dict[str, str]] = {
         "regime": "حالة السوق: {label}",
         "HEALTHY": "🟢 سليم", "CORRECTION": "🟡 تصحيح", "STRESS": "🔴 ضغط",
         "yours": "أسهمك:",
-        "BUY": "شراء", "WAIT": "انتظار", "SELL": "بيع",
+        "BUY": "زخم إيجابي", "WAIT": "محايد", "SELL": "زخم سلبي",
+        "was": "(سابقًا: {prev})",
         "near": "⚠️ {sym}: أعلى من وقف الخسارة بـ {pct}%",
         "below": "⚠️ {sym}: أدنى من وقف الخسارة",
         "more": "و{n} أخرى في التطبيق",
@@ -134,7 +141,8 @@ T: Dict[str, Dict[str, str]] = {
         "regime": "Stato del mercato: {label}",
         "HEALTHY": "🟢 sano", "CORRECTION": "🟡 correzione", "STRESS": "🔴 tensione",
         "yours": "I tuoi titoli:",
-        "BUY": "Acquista", "WAIT": "Attendi", "SELL": "Vendi",
+        "BUY": "momentum positivo", "WAIT": "neutro", "SELL": "momentum negativo",
+        "was": "(prima: {prev})",
         "near": "⚠️ {sym}: {pct}% sopra lo stop",
         "below": "⚠️ {sym}: sotto lo stop",
         "more": "+{n} altri nell'app",
@@ -146,7 +154,8 @@ T: Dict[str, Dict[str, str]] = {
         "regime": "시장 상황: {label}",
         "HEALTHY": "🟢 양호", "CORRECTION": "🟡 조정", "STRESS": "🔴 위기",
         "yours": "내 종목:",
-        "BUY": "매수", "WAIT": "관망", "SELL": "매도",
+        "BUY": "긍정적 모멘텀", "WAIT": "중립", "SELL": "부정적 모멘텀",
+        "was": "(이전: {prev})",
         "near": "⚠️ {sym}: 손절가보다 {pct}% 위",
         "below": "⚠️ {sym}: 손절가 아래",
         "more": "앱에서 {n}개 더 보기",
@@ -158,7 +167,8 @@ T: Dict[str, Dict[str, str]] = {
         "regime": "市場の状況: {label}",
         "HEALTHY": "🟢 良好", "CORRECTION": "🟡 調整", "STRESS": "🔴 警戒",
         "yours": "あなたの銘柄:",
-        "BUY": "買い", "WAIT": "様子見", "SELL": "売り",
+        "BUY": "上向きの勢い", "WAIT": "中立", "SELL": "下向きの勢い",
+        "was": "（前回: {prev}）",
         "near": "⚠️ {sym}: 損切りラインまで {pct}%",
         "below": "⚠️ {sym}: 損切りラインを下回っています",
         "more": "ほか{n}銘柄はアプリで",
@@ -224,7 +234,9 @@ def session_moves(bars: Dict[str, List[dict]], now: datetime) -> tuple[Optional[
 
 def compose(lang: str, session: str, moves: Dict[str, dict], regime: Optional[str],
             stocks: List[dict]) -> str:
-    """One user's brief. `stocks`: [{"symbol", "signal", "stop"}] for what they follow."""
+    """One user's brief. `stocks`: [{"symbol", "signal", "stop", "was"}], where
+    `was` is the signal before a change since their last brief. Changed stocks
+    come first: this is the only place a change is reported."""
     t = T[lang]
     head = t["head"].format(date=_date(session, lang))
     idx = " · ".join(f"{name} {_pct(moves[sym]['pct'])}" for sym, name in INDEXES if sym in moves)
@@ -238,9 +250,12 @@ def compose(lang: str, session: str, moves: Dict[str, dict], regime: Optional[st
         if not m:
             continue
         side = _side(s.get("signal"))
-        rows.append((abs(m["pct"]),
+        was = _side(s.get("was"))
+        changed = bool(side and was and was != side)
+        rows.append((changed, abs(m["pct"]),
                      f"{s['symbol']} {_pct(m['pct'])} ${m['close']:,.2f}"
-                     + (f" · {t[side]}" if side else "")))
+                     + (f" · {t[side]}" if side else "")
+                     + (f" {t['was'].format(prev=t[was])}" if changed else "")))
         stop = s.get("stop")
         if stop and m["close"]:
             gap = (m["close"] - stop) / m["close"] * 100
@@ -251,11 +266,12 @@ def compose(lang: str, session: str, moves: Dict[str, dict], regime: Optional[st
 
     lines.append("")
     if rows:
-        rows.sort(key=lambda r: -r[0])
+        rows.sort(key=lambda r: (-r[0], -r[1]))
+        shown = max(MAX_STOCKS, sum(r[0] for r in rows))
         lines.append(t["yours"])
-        lines += [r[1] for r in rows[:MAX_STOCKS]]
-        if len(rows) > MAX_STOCKS:
-            lines.append(t["more"].format(n=len(rows) - MAX_STOCKS))
+        lines += [("🔄 " if r[0] else "") + r[2] for r in rows[:shown]]
+        if len(rows) > shown:
+            lines.append(t["more"].format(n=len(rows) - shown))
         lines += warnings
     else:
         lines.append(t["none"])
@@ -281,12 +297,14 @@ async def send_morning_briefs(now: Optional[datetime] = None, only_user: Optiona
     from app.core.config import settings
     from app.core.database import AsyncSessionLocal
     from app.db.models.notification import NotificationType
+    from app.db.models.portfolio import Portfolio
     from app.db.models.recommendation import Recommendation, RecommendationStatus
     from app.db.models.user import User
     from app.db.models.watchlist import Watchlist
     from app.services.market_data.alpaca_service import get_alpaca_service
     from app.services.market_regime import REDIS_KEY
     from app.services.notifications.service import NotificationService
+    from app.workers.in_process_scheduler import SIGNAL_CHANGE_KEY
 
     now = now or datetime.now(timezone.utc)
     langs = due_languages(now)
@@ -305,6 +323,10 @@ async def send_morning_briefs(now: Optional[datetime] = None, only_user: Optiona
         follows = (await db.execute(
             select(Watchlist.user_id, Watchlist.symbol, Watchlist.last_technical_analysis)
             .where(Watchlist.user_id.in_(ids)))).all()
+        followed = {(uid, sym) for uid, sym, _ in follows}
+        held = (await db.execute(select(Portfolio.user_id, Portfolio.symbol).where(
+            Portfolio.user_id.in_(ids), Portfolio.quantity > 0).distinct())).all()
+        follows = [tuple(f) for f in follows] + [(uid, sym, None) for uid, sym in held if (uid, sym) not in followed]
         symbols = sorted({s for _, s, _ in follows})
         stops = {sym: stop for sym, stop in (await db.execute(
             select(Recommendation.symbol, Recommendation.stop_loss).where(
@@ -325,17 +347,27 @@ async def send_morning_briefs(now: Optional[datetime] = None, only_user: Optiona
 
     r = aioredis.from_url(settings.REDIS_URL)
     regime = None
+    changes: Dict[str, dict] = {}
+    signals: Dict[str, str] = {}
     try:
         raw = await r.get(REDIS_KEY)
         regime = json.loads(raw).get("regime") if raw else None
-    except Exception:
-        pass
+        if symbols:
+            for sym, chg, sig in zip(symbols, await r.mget([SIGNAL_CHANGE_KEY + s for s in symbols]),
+                                     await r.mget([f"investment_ai:ta_last_signal:{s}" for s in symbols])):
+                if chg:
+                    changes[sym] = json.loads(chg)
+                if sig:
+                    signals[sym] = sig.decode() if isinstance(sig, bytes) else sig
+    except Exception as exc:
+        logger.warning(f"[brief] signals unavailable: {exc}")
 
     by_user: Dict[int, List[dict]] = {}
     for uid, sym, ta in follows:
         by_user.setdefault(uid, []).append({
             "symbol": sym, "stop": stops.get(sym),
-            "signal": (ta or {}).get("timing_signal") if isinstance(ta, dict) else None})
+            # The confirmed signal, the one a change is counted from.
+            "signal": signals.get(sym) or ((ta or {}).get("timing_signal") if isinstance(ta, dict) else None)})
 
     svc = NotificationService()
     sent = 0
@@ -348,7 +380,14 @@ async def send_morning_briefs(now: Optional[datetime] = None, only_user: Optiona
                         ex=5 * 86400, nx=True):
                     continue
                 lang = _lang(u.preferred_language)
-                text = compose(lang, session, moves, regime, by_user.get(u.id, []))
+                last_key = f"investment_ai:morning_brief:last:{u.id}"
+                last = await r.get(last_key)
+                last = last.decode() if isinstance(last, bytes) else last
+                since = last or (now - timedelta(days=1)).isoformat()
+                stocks = [{**s, "was": changes[s["symbol"]]["from"]}
+                          if changes.get(s["symbol"], {}).get("at", "") > since else s
+                          for s in by_user.get(u.id, [])]
+                text = compose(lang, session, moves, regime, stocks)
                 try:
                     await svc.send_notification(
                         user_id=u.id, recommendation_id=None,
@@ -359,6 +398,8 @@ async def send_morning_briefs(now: Optional[datetime] = None, only_user: Optiona
                         title=text, localized=True, external_message=T[lang]["push"],
                     )
                     sent += 1
+                    if only_user is None:
+                        await r.set(last_key, now.isoformat(), ex=30 * 86400)
                 except Exception as exc:
                     logger.warning(f"[brief] user {u.id} failed: {exc}")
         await r.incrby(f"investment_ai:morning_brief:sent:{session}", sent)

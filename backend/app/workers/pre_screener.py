@@ -9,8 +9,8 @@ Scoring model (percentile-based):
   30%  6-month price momentum
   20%  volume trend (recent 20-day avg vs 60-day avg)
 
-Top 80 → LONG, ranks 81-100 → SHORT (highest negative momentum)
-Claude then does full fundamental analysis in the daily full_scan.
+The pool holds candidates to buy only. Ranks 81-100 used to be labelled SHORT,
+though they are among the hundred strongest risers of nine hundred.
 
 STICKINESS
 ----------
@@ -34,7 +34,6 @@ import pandas as pd
 logger = logging.getLogger(__name__)
 
 TOP_N      = 100
-LONG_COUNT = 80
 MIN_PRICE  = 1.0
 MIN_AVG_VOLUME = 100_000
 MIN_AVG_VOLUME_TASE = 10_000   # TASE shares often have lower daily volume counts
@@ -196,13 +195,11 @@ async def _update_db(db, ranked: List[StockMetrics], all_symbols: List[str]) -> 
     Returns a churn record: which symbols entered, which left, and which were
     held past their ranking because their sticky window hasn't expired.
     """
-    from app.db.models.asset import Asset, DirectionBias
+    from app.db.models.asset import Asset
     from sqlalchemy import select, update
 
     now = datetime.now(timezone.utc)
-    long_syms  = {s.symbol for s in ranked[:LONG_COUNT]}
-    short_syms = {s.symbol for s in ranked[LONG_COUNT:TOP_N]}
-    selected   = long_syms | short_syms
+    selected = {s.symbol for s in ranked[:TOP_N]}
 
     # Current pool state — needed to tell a genuine new entry from a stock that
     # was already in, and to measure how long each has been held. Scoped to the
@@ -226,16 +223,12 @@ async def _update_db(db, ranked: List[StockMetrics], all_symbols: List[str]) -> 
             update(Asset).where(Asset.symbol.in_(dropped))
             .values(is_active_in_pool=False, removed_from_pool_at=now)
         )
-    if long_syms:
+    if selected:
         await db.execute(
-            update(Asset).where(Asset.symbol.in_(long_syms))
-            .values(is_active_in_pool=True, direction_bias=DirectionBias.LONG)
+            update(Asset).where(Asset.symbol.in_(selected))
+            .values(is_active_in_pool=True, direction_bias="LONG")
         )
-    if short_syms:
-        await db.execute(
-            update(Asset).where(Asset.symbol.in_(short_syms))
-            .values(is_active_in_pool=True, direction_bias=DirectionBias.SHORT)
-        )
+    await db.execute(update(Asset).where(Asset.direction_bias == "SHORT").values(direction_bias="NEUTRAL"))
     # Stamp the entry time only on genuine new entries — a stock already in the
     # pool must not have its sticky clock reset every morning it stays ranked.
     if entered:
@@ -344,7 +337,7 @@ async def run_pre_screener(db) -> dict:
     # (idle_in_transaction_session_timeout) may kill it mid-run.
     await db.commit()
     if not all_symbols:
-        return {"universe_size": 0, "passed_filter": 0, "selected": 0, "long": 0, "short": 0}
+        return {"universe_size": 0, "passed_filter": 0, "selected": 0}
 
     logger.info(f"[pre_screener] {len(all_symbols)} symbols — downloading price data")
     loop = asyncio.get_event_loop()
@@ -434,7 +427,7 @@ async def run_pre_screener(db) -> dict:
             pass
         return {
             "universe_size": len(all_symbols), "data_fetched": len(all_data),
-            "passed_filter": 0, "selected": 0, "long": 0, "short": 0,
+            "passed_filter": 0, "selected": 0,
             "aborted": True, "abort_reason": msg,
         }
 
@@ -493,8 +486,6 @@ async def run_pre_screener(db) -> dict:
         "data_fetched":   len(all_data),
         "passed_filter":  len(passed),
         "selected":       len(top),
-        "long":           min(len(top), LONG_COUNT),
-        "short":          max(0, len(top) - LONG_COUNT),
         "entered":        len(churn["entered"]),
         "exited":         len(churn["exited"]),
         "held_sticky":    len(churn["held_sticky"]),

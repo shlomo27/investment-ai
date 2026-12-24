@@ -116,7 +116,7 @@ const Portfolio: React.FC = () => {
             <div className="bg-gray-900 rounded-2xl p-8 border border-gray-800 text-center text-gray-500">
               <p className="text-4xl mb-3">📊</p>
               <p>{t("No holdings yet", "אין אחזקות עדיין")}</p>
-              <p className="text-sm mt-1">{t("Check AI recommendations to start", "בדוק את המלצות ה-AI לרכישה")}</p>
+              <p className="text-sm mt-1">{t("See the AI analyses to start", "אפשר להתחיל מניתוחי ה־AI")}</p>
             </div>
           )}
         </div>

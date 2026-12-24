@@ -5,7 +5,7 @@ SUBTITLE (max 30)
 AI stock research & alerts
 
 PROMOTIONAL TEXT (max 170)
-AI research on US stocks, technical signals with clear entry and stop levels, and alerts when something changes on the stocks you follow.
+AI research on US stocks, technical momentum, a morning update and alerts on the stocks you follow.
 
 KEYWORDS (max 100, comma-separated, no spaces)
 stocks,signals,technical analysis,stock alerts,investing,research,watchlist,market,AI
@@ -14,16 +14,16 @@ DESCRIPTION
 Investment AI researches US stocks for you and tells you, in plain language, what the analysis found and when it changes.
 
 AI RESEARCH
-Each recommendation comes from a team of AI analysts covering fundamentals, valuation, news, insider activity and risk. You get a bottom line, a target price, a stop loss and the reasoning behind them, plus a confidence level that is explained rather than just shown.
+Each analysis combines company filings, price history, valuation, news and insider activity. You get a bottom line, a target price, a stop loss and the reasoning behind them, plus a confidence level that is explained rather than just shown.
 
 TECHNICAL SIGNALS
-Candlestick charts with moving averages, Bollinger Bands, support and resistance, Fibonacci levels, RSI and MACD. Each stock gets a clear signal (Buy, Wait or Sell) and the price level that would change it.
+Candlestick charts with moving averages, Bollinger Bands, support and resistance, Fibonacci levels, RSI and MACD. Each stock gets a momentum reading (positive, neutral or negative). It describes the trend; it does not predict the price.
 
 FOLLOW AND GET ALERTED
-Follow the stocks you care about. You get an alert when a signal changes, when a stock reaches an entry point, or when a price nears its stop loss or target, in the app and optionally on Telegram.
+Follow the stocks you care about. You get an alert when a stock closes past its stop loss or target, when it reaches a price you set, and before its earnings report, in the app and optionally on Telegram. A morning update shows how your stocks moved and which changed momentum.
 
 AN HONEST TRACK RECORD
-Every past recommendation is tracked against the S&P 500, wins and losses alike.
+Past analyses are measured against the S&P 500, wins and losses alike.
 
 IN YOUR LANGUAGE
 English, Hebrew, German, Spanish, Portuguese, French, Arabic, Italian, Korean and Japanese.
