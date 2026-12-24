@@ -74,6 +74,12 @@ class Recommendation(Base):
     outcome_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     outcome_tracked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     outcome_result: Mapped[str | None] = mapped_column(String(20), nullable=True)  # WIN / LOSS / NEUTRAL / PENDING
+    # The same call at the close of day 30, whenever outcome_* was taken. The
+    # published record is built on these (performance_service.scored_calls).
+    # Return is the stock's own move; market is the S&P 500 over the same days.
+    day30_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    day30_return_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    day30_market_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

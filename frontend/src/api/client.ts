@@ -1042,6 +1042,8 @@ export interface OutcomeAudit {
   win_rate: number | null; avg_return: number | null; avg_market: number | null;
   real_market: number | null; assumed_market: number;
   win_rate_30: number | null; avg_return_30: number | null; avg_market_30: number | null; measured_30: number;
+  /** What the results page shows: each stock once per 30 days, at day 30. */
+  once_n: number; once_win_rate: number | null; once_return: number | null; once_market: number | null;
 }
 
 export type BacktestStat = { n: number; hit_pct: number; avg: number; median: number;

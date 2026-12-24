@@ -62,6 +62,7 @@ const OutcomeAuditPanel: React.FC = () => {
                 [t("Stored", "שמור"), rate(r.win_rate), p(r.avg_return), p(r.avg_market)],
                 [t("Real S&P, same days", "S&P אמיתי, אותם ימים"), "", "", p(r.real_market)],
                 [t("At day 30", "ביום ה־30"), rate(r.win_rate_30), p(r.avg_return_30), p(r.avg_market_30)],
+                [t("Shown on the site ({n})", "מוצג באתר ({n})", { n: r.once_n }), rate(r.once_win_rate), p(r.once_return), p(r.once_market)],
               ]).map(([name, ...vals]) => (
                 <tr key={name}>
                   <td className="py-1 pe-2 text-gray-400">{name}</td>

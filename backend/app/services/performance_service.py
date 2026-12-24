@@ -4,11 +4,13 @@ Automatically tracks recommendation outcomes by comparing entry price to
 current price after 30, 60, and 90-day intervals.
 """
 import asyncio
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_
+from sqlalchemy.orm import load_only
 
 from app.db.models.recommendation import Recommendation, RecommendationType
 
@@ -105,10 +107,8 @@ def _traded_types():
 
 
 def _scored_filter():
-    """The one set every performance number is computed over: buy and sell
-    calls with a measured outcome. HOLD is not a position. Each screen used
-    its own filter before — the summary counted 352 trades, the backtest 486
-    — so the same page said +2.11% per trade and -4.6% cumulative."""
+    """Every buy and sell approval with a recorded outcome, repeats included.
+    For the audit; the published numbers use scored_calls()."""
     return and_(
         Recommendation.recommendation_type.in_(_traded_types()),
         Recommendation.outcome_result.isnot(None),
@@ -161,6 +161,147 @@ def vs_market(return_pct: float, market_pct: float, is_sell: bool) -> float:
     return minus market for every call, so a short that worked counted
     against the record."""
     return (market_pct - return_pct) if is_sell else (return_pct - market_pct)
+
+
+def _utc(d: datetime) -> datetime:
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def _result(directional_pct: float) -> str:
+    return ("WIN" if directional_pct >= WIN_THRESHOLD_PCT
+            else "LOSS" if directional_pct <= LOSS_THRESHOLD_PCT else "NEUTRAL")
+
+
+@dataclass(frozen=True)
+class ScoredCall:
+    """One counted recommendation, at day 30. Named like the model's outcome
+    fields so directional_return() and the rest read either."""
+    id: int
+    symbol: str
+    recommendation_type: Any
+    confidence_score: Optional[float]
+    created_at: datetime
+    approved_at: datetime
+    current_price_at_recommendation: Optional[float]
+    outcome_price: Optional[float]
+    outcome_return_pct: float
+    outcome_vs_market_pct: Optional[float]
+    outcome_date: datetime
+    outcome_result: str
+
+
+def _is_sell(rec) -> bool:
+    from app.db.models.recommendation import RecommendationType as _RT
+    return rec.recommendation_type in (_RT.SELL, _RT.STRONG_SELL)
+
+
+def count_once(recs) -> list:
+    """Drop repeats: the same call on the same stock while an earlier one is
+    still inside its 30 days. `recs` sorted by approval, oldest first.
+
+    In June 2026 re-analysis approved 26 stocks 209 times. Counting each
+    approval gave a good month eight votes per stock, and the page said
+    +2.1% a call when a holder following each stock once lost money. A call
+    in the other direction is a new decision and counts."""
+    last: Dict[tuple, datetime] = {}
+    out = []
+    for r in recs:
+        key, at = (r.symbol, _is_sell(r)), _utc(r.approved_at)
+        if key in last and at < last[key] + timedelta(days=OUTCOME_CHECK_DAYS):
+            continue
+        last[key] = at
+        out.append(r)
+    return out
+
+
+async def scored_calls(db: AsyncSession, stats: Optional[dict] = None) -> List[ScoredCall]:
+    """The one set every published number is computed over: buy and sell calls,
+    each stock counted once per 30 days, each measured at day 30."""
+    rows = (await db.execute(
+        select(Recommendation).where(
+            Recommendation.recommendation_type.in_(_traded_types()),
+            Recommendation.approved_at.isnot(None),
+            Recommendation.approved_at <= datetime.now(timezone.utc) - timedelta(days=OUTCOME_CHECK_DAYS),
+        ).order_by(Recommendation.approved_at, Recommendation.id)
+        # The feed asks for this on every load; the analyses are not needed.
+        .options(load_only(
+            Recommendation.id, Recommendation.symbol, Recommendation.recommendation_type,
+            Recommendation.confidence_score, Recommendation.created_at, Recommendation.approved_at,
+            Recommendation.current_price_at_recommendation, Recommendation.day30_price,
+            Recommendation.day30_return_pct, Recommendation.day30_market_pct))
+    )).scalars().all()
+    # Repeats go first: a first call that could not be measured must not be
+    # replaced by a later one that could.
+    once = count_once(rows)
+    out = []
+    for r in once:
+        if r.day30_return_pct is None:
+            continue
+        sell, ret, m = _is_sell(r), r.day30_return_pct, r.day30_market_pct
+        out.append(ScoredCall(
+            id=r.id, symbol=r.symbol, recommendation_type=r.recommendation_type,
+            confidence_score=r.confidence_score, created_at=r.created_at, approved_at=r.approved_at,
+            current_price_at_recommendation=r.current_price_at_recommendation,
+            outcome_price=r.day30_price, outcome_return_pct=ret,
+            outcome_vs_market_pct=None if m is None else vs_market(ret, m, sell),
+            outcome_date=_utc(r.approved_at) + timedelta(days=OUTCOME_CHECK_DAYS),
+            outcome_result=_result(-ret if sell else ret)))
+    if stats is not None:
+        stats.update(repeats=len(rows) - len(once), unmeasured=len(once) - len(out))
+    return out
+
+
+async def measure_day30(db: AsyncSession) -> Dict[str, Any]:
+    """Fill day30_* for calls that passed day 30 without it. Never touches
+    outcome_*. Free: one batched price request."""
+    from app.services.market_data.alpaca_service import get_alpaca_service
+
+    # A day's grace, so day 30's own close exists.
+    recs = (await db.execute(
+        select(Recommendation).where(
+            Recommendation.recommendation_type.in_(_traded_types()),
+            Recommendation.approved_at.isnot(None),
+            Recommendation.approved_at <= datetime.now(timezone.utc) - timedelta(days=OUTCOME_CHECK_DAYS + 1),
+            Recommendation.current_price_at_recommendation.isnot(None),
+            Recommendation.day30_return_pct.is_(None),
+        ).order_by(Recommendation.approved_at)
+    )).scalars().all()
+    if not recs:
+        return {"measured": 0, "left": 0}
+    spy = await spy_closes()
+    if not spy:
+        return {"measured": 0, "left": len(recs), "reason": "no S&P 500 history"}
+    span = (datetime.now(timezone.utc) - _utc(recs[0].approved_at)).days + 10
+    bars = await get_alpaca_service().get_bars_multi(sorted({r.symbol for r in recs}), days=span)
+    closes = {s: {b["date"]: float(b["close"]) for b in bs} for s, bs in bars.items()}
+
+    measured = 0
+    for r in recs:
+        start = _utc(r.approved_at)
+        due = start + timedelta(days=OUTCOME_CHECK_DAYS)
+        c = closes.get(r.symbol) or {}
+        entry, at_start, price = (r.current_price_at_recommendation,
+                                  close_on_or_before(c, start), close_on_or_before(c, due))
+        if not entry or entry <= 0:
+            continue
+        # Bars are split-adjusted and the stored entry is not.
+        if at_start and not 0.7 < at_start / entry < 1.4:
+            entry = at_start
+        a, b = close_on_or_before(spy, start), close_on_or_before(spy, due)
+        market = (b - a) / a * 100 if a and b else None
+        if price:
+            ret = (price - entry) / entry * 100
+        else:
+            # No bars (Tel Aviv): the recorded result, if it was taken on time.
+            end = r.outcome_date or r.outcome_tracked_at
+            if r.outcome_return_pct is None or not end or (_utc(end) - due).days > 3:
+                continue
+            ret, price, market = r.outcome_return_pct, r.outcome_price, market_return(r)
+        r.day30_price, r.day30_return_pct = round(price, 4) if price else None, round(ret, 2)
+        r.day30_market_pct = None if market is None else round(market, 2)
+        measured += 1
+    await db.flush()
+    return {"measured": measured, "left": len(recs) - measured}
 
 
 async def _daily_closes(symbol: str, since: datetime) -> Dict[str, float]:
@@ -290,8 +431,8 @@ class PerformanceService:
         # no entry, so there is no return to attribute to a decision.
         from app.db.models.recommendation import RecommendationType as _RT
 
-        result = await db.execute(select(Recommendation).where(_scored_filter()))
-        tracked = result.scalars().all()
+        stats: Dict[str, int] = {}
+        tracked = await scored_calls(db, stats)
 
         if not tracked:
             return {
@@ -334,6 +475,10 @@ class PerformanceService:
             "win_count": len(wins),
             "loss_count": len(losses),
             "neutral_count": len(neutrals),
+            # Not counted: repeats of a call still inside its 30 days, and
+            # calls whose day-30 price could not be found.
+            "repeats_excluded": stats.get("repeats", 0),
+            "unmeasured": stats.get("unmeasured", 0),
             # Among calls that actually moved. A NEUTRAL is a stock that went
             # nowhere in thirty days, not a failed call, and counting it as one
             # put 18.1% on screen directly above "13W / 3L" — a subtitle from
@@ -389,10 +534,7 @@ class PerformanceService:
         """
         from collections import defaultdict
 
-        result = await db.execute(
-            select(Recommendation).where(_scored_filter()).order_by(Recommendation.approved_at)
-        )
-        recs = result.scalars().all()
+        recs = await scored_calls(db)
 
         if not recs:
             return {
@@ -484,10 +626,7 @@ class PerformanceService:
         """Monthly aggregated win rate, avg return, vs market — for the timeline bar chart."""
         from collections import defaultdict
 
-        result = await db.execute(
-            select(Recommendation).where(_scored_filter()).order_by(Recommendation.approved_at)
-        )
-        recs = result.scalars().all()
+        recs = await scored_calls(db)
 
         monthly: Dict[str, Any] = defaultdict(lambda: {
             "wins": 0, "losses": 0, "neutral": 0,
@@ -590,14 +729,7 @@ class PerformanceService:
         import math
         from collections import defaultdict
 
-        result = await db.execute(
-            select(Recommendation).where(
-                _scored_filter(),
-                Recommendation.current_price_at_recommendation.isnot(None),
-                Recommendation.outcome_date.isnot(None),
-            ).order_by(Recommendation.approved_at)
-        )
-        recs = result.scalars().all()
+        recs = await scored_calls(db)
 
         if not initial_capital or initial_capital <= 0:
             initial_capital = 100000.0
@@ -877,6 +1009,17 @@ async def audit_outcomes(db: AsyncSession) -> Dict[str, Any]:
         xs = [x for x in xs if x is not None]
         return round(sum(xs) / len(xs), 2) if xs else None
 
+    published = await scored_calls(db)
+
+    def once_block(name):
+        """What the page shows: each stock once per 30 days, at day 30."""
+        g = [r for r in published if name == "all" or _utc(r.approved_at).strftime("%Y-%m") == name]
+        w = sum(1 for r in g if r.outcome_result == "WIN")
+        l = sum(1 for r in g if r.outcome_result == "LOSS")
+        return {"once_n": len(g), "once_win_rate": round(w / (w + l) * 100, 1) if w + l else None,
+                "once_return": avg(directional_return(r) for r in g),
+                "once_market": avg(market_return(r) for r in g)}
+
     def block(name, g):
         w = sum(1 for x in g if x["result"] == "WIN")
         l = sum(1 for x in g if x["result"] == "LOSS")
@@ -899,6 +1042,7 @@ async def audit_outcomes(db: AsyncSession) -> Dict[str, Any]:
             "avg_return_30": avg(x["ret30"] for x in both),
             "avg_market_30": avg(x["market30"] for x in both),
             "measured_30": len(both),
+            **once_block(name),
         }
 
     months = defaultdict(list)

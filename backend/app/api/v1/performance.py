@@ -49,22 +49,22 @@ async def get_performance_history(
     research a free plan does not include and an archived card hides."""
     from sqlalchemy import desc
     from app.core.entitlements import entitlements_for
-    from app.services.performance_service import directional_return, excess_return
+    from app.services.performance_service import directional_return, excess_return, scored_calls
 
     limit = max(1, min(limit, 100))
     # Calls still running are the feed's to show, under the plan's own limit.
     if entitlements_for(current_user).recommendation_limit is not None:
         outcome_only = True
 
-    query = select(Recommendation).where(
-        Recommendation.status == RecommendationStatus.APPROVED
-    )
-    if outcome_only:
-        query = query.where(Recommendation.outcome_result.isnot(None))
-
-    query = query.order_by(desc(Recommendation.approved_at)).limit(limit).offset(offset)
-    result = await db.execute(query)
-    recs = result.scalars().all()
+    # Finished calls come from the same counted set as the summary above them.
+    done = await scored_calls(db)
+    running = []
+    if not outcome_only:
+        running = (await db.execute(select(Recommendation).where(
+            Recommendation.status == RecommendationStatus.APPROVED,
+            Recommendation.approved_at > datetime.now(timezone.utc) - timedelta(days=30),
+        ).order_by(desc(Recommendation.approved_at)))).scalars().all()
+    recs = sorted([*running, *done], key=lambda r: r.approved_at, reverse=True)[offset:offset + limit]
 
     return [
         {

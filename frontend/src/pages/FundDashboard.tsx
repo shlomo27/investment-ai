@@ -1198,6 +1198,16 @@ const FundDashboard: React.FC = () => {
                       ? ` · ${t("until", "עד")} ${new Date(pause.until).toLocaleString(locale)}`
                       : ""}
                   </p>
+                  {/* Moves the end date without resuming in between: the only way
+                      to extend used to be ending the pause first, which lets
+                      waiting paid work start. */}
+                  <button
+                    onClick={() => handlePause(720)}
+                    disabled={pauseBusy}
+                    className="mt-2 me-2 px-3 py-1.5 rounded-lg text-xs bg-gray-800 text-yellow-300 border border-gray-700 hover:border-yellow-700 disabled:text-gray-600"
+                  >
+                    {t("Extend to 30 days from now", "הארך ל־30 יום מהיום")}
+                  </button>
                   <button
                     onClick={handleResume}
                     disabled={pauseBusy}

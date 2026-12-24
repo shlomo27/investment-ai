@@ -428,17 +428,12 @@ def _confidence_band(conf: float) -> str:
 
 async def _track_records(db: AsyncSession) -> Dict[str, Dict[str, int]]:
     """band -> {"measured", "wins"} over rubric-era BUY/SELL calls whose
-    30-day outcome is known (performance_service.track_pending_outcomes)."""
-    rows = (await db.execute(
-        select(Recommendation.confidence_score, Recommendation.outcome_result).where(
-            Recommendation.created_at >= RUBRIC_SINCE,
-            Recommendation.outcome_result.isnot(None),
-            Recommendation.recommendation_type.in_([
-                RecommendationType.BUY, RecommendationType.STRONG_BUY,
-                RecommendationType.SELL, RecommendationType.STRONG_SELL,
-            ]),
-        )
-    )).all()
+    30-day outcome is known. Each stock once per 30 days, like the results
+    page: repeats would fill a band's 30 calls with a handful of stocks."""
+    from app.services.performance_service import scored_calls
+
+    rows = [(c.confidence_score, c.outcome_result) for c in await scored_calls(db)
+            if (c.created_at if c.created_at.tzinfo else c.created_at.replace(tzinfo=timezone.utc)) >= RUBRIC_SINCE]
     out: Dict[str, Dict[str, int]] = {}
     for conf, result in rows:
         b = out.setdefault(_confidence_band(conf or 0), {"measured": 0, "wins": 0})

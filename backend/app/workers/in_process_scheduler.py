@@ -2444,6 +2444,22 @@ async def restore_paused_expiries() -> int:
         await r.aclose()
 
 
+async def measure_day30_outcomes() -> dict:
+    """Nightly and at startup: the day-30 result of every call that has none."""
+    from app.core.database import AsyncSessionLocal
+    from app.services.performance_service import measure_day30
+
+    try:
+        async with AsyncSessionLocal() as db:
+            result = await measure_day30(db)
+            await db.commit()
+        logger.info(f"[day30] {result}")
+        return result
+    except Exception as exc:
+        logger.error(f"[day30] failed: {exc}")
+        return {"error": str(exc)}
+
+
 async def fill_missing_names() -> dict:
     """Startup: give followed and recommended stocks saved under their ticker
     a company name (SPCX was shown and announced as just "SPCX")."""
@@ -2571,6 +2587,7 @@ async def job_track_outcomes():
             result = await svc.track_pending_outcomes(db)
             await db.commit()
         logger.info(f"[scheduler] track_outcomes done: {result}")
+        await measure_day30_outcomes()
     except Exception as exc:
         logger.error(f"[scheduler] track_outcomes failed: {exc}")
 

@@ -125,8 +125,8 @@ const Performance: React.FC = () => {
             </p>
           )}
           <p className="col-span-2 md:col-span-4 text-[11px] text-gray-500 leading-relaxed">
-            {t("Buy and sell recommendations only, each measured once, at least 30 days after it was made, in its own direction. The win rate counts the {d} calls where the price moved; the {n} where it stayed within ±5% are neither a win nor a loss. New recommendations appear here 30 days after they are made.",
-               "המלצות קנייה ומכירה בלבד, כל אחת נמדדת פעם אחת, לפחות 30 יום אחרי שניתנה, בכיוון שלה. אחוז ההצלחה נספר מתוך {d} ההמלצות שבהן המחיר זז; {n} שבהן המחיר נשאר בטווח ±5% אינן הצלחה ואינן כישלון. המלצות חדשות מופיעות כאן 30 יום אחרי שניתנו.",
+            {t("Buy and sell recommendations only, each measured at the closing price 30 days after it was made, in its own direction. A repeat recommendation on the same stock within those 30 days is not counted again. The win rate counts the {d} calls where the price moved; the {n} where it stayed within ±5% are neither a win nor a loss. New recommendations appear here 30 days after they are made.",
+               "המלצות קנייה ומכירה בלבד, כל אחת נמדדת לפי מחיר הסגירה 30 יום אחרי שניתנה, בכיוון שלה. המלצה חוזרת על אותה מניה בתוך 30 הימים לא נספרת שוב. אחוז ההצלחה נספר מתוך {d} ההמלצות שבהן המחיר זז; {n} שבהן המחיר נשאר בטווח ±5% אינן הצלחה ואינן כישלון. המלצות חדשות מופיעות כאן 30 יום אחרי שניתנו.",
                { d: summary.win_count + summary.loss_count, n: summary.neutral_count })}
           </p>
         </div>
