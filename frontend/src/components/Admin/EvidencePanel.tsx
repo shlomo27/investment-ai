@@ -2,7 +2,7 @@
  * What an analysis of a stock would be based on, exactly as the AI would read
  * it. Admin only and free: it runs no AI. See backend app/agents/evidence.py.
  */
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { marketApi, EvidenceReport } from "../../api/client";
 import { useLanguage } from "../../i18n/t";
 
@@ -23,6 +23,29 @@ const EvidencePanel: React.FC = () => {
   const [report, setReport] = useState<EvidenceReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+
+  const [scan, setScan] = useState<Awaited<ReturnType<typeof marketApi.coverage>> | null>(null);
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<number | null>(null);
+  const stop = () => { if (timer.current) window.clearInterval(timer.current); timer.current = null; };
+  const loadScan = async () => {
+    try {
+      const r = await marketApi.coverage();
+      setScan(r);
+      if (r.status?.state === "running") {
+        if (!timer.current) timer.current = window.setInterval(loadScan, 5000);
+      } else stop();
+    } catch { /* the next tick tries again */ }
+  };
+  useEffect(() => {
+    loadScan();
+    return stop;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const runScan = async () => {
+    try { await marketApi.runCoverage(); await loadScan(); } catch { setFailed(true); }
+  };
+  const scanning = scan?.status?.state === "running";
 
   const run = async () => {
     setBusy(true); setFailed(false); setReport(null);
@@ -71,6 +94,33 @@ const EvidencePanel: React.FC = () => {
           ))}
         </div>
       )}
+
+      <div className="pt-3 border-t border-gray-800 space-y-2">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold">{L("סריקת כל המניות", "Scan every stock")}</p>
+            <p className="text-xs text-gray-500 mt-1 leading-relaxed">
+              {L("בודק לכמה מכל המניות יש דוחות מלאים, ומה חסר לשאר. חינם. אפשר לעזוב את העמוד ולחזור.",
+                 "How many of all the stocks have complete filings, and what the rest lack. Free. You can leave the page and come back.")}
+            </p>
+          </div>
+          <button onClick={runScan} disabled={scanning}
+                  className="shrink-0 text-sm bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg px-4 py-2">
+            {scanning ? "..." : L("סרוק", "Scan")}
+          </button>
+        </div>
+        {scanning && <p className="text-xs text-amber-300">{L("נסרקו", "Scanned")} {scan?.status.done ?? 0} / {scan?.status.total || "…"}</p>}
+        {scan?.status?.state === "failed" && <p className="text-xs text-red-400" dir="ltr">{scan.status.error}</p>}
+        {scan?.result && !scanning && (
+          <>
+            <button className="text-xs text-blue-400"
+                    onClick={async () => { try { await navigator.clipboard.writeText(scan.result!.text); setCopied(true); } catch { /* select by hand */ } }}>
+              {copied ? L("הועתק", "Copied") : L("העתק את התוצאה", "Copy the result")}
+            </button>
+            <pre dir="ltr" className="max-h-96 overflow-y-auto whitespace-pre-wrap break-words text-[11px] text-gray-400 text-left">{scan.result.text}</pre>
+          </>
+        )}
+      </div>
     </div>
   );
 };

@@ -800,6 +800,16 @@ export const marketApi = {
     return response.data;
   },
 
+  coverage: async (): Promise<{ status: any; result: { text: string; finished_at: string } | null }> => {
+    const response = await api.get("/market/diagnostics/coverage");
+    return response.data;
+  },
+
+  runCoverage: async (): Promise<any> => {
+    const response = await api.post("/market/diagnostics/coverage/run");
+    return response.data;
+  },
+
   getSignalState: async (symbol: string): Promise<any> => {
     const response = await api.get(`/market/diagnostics/signal-state/${symbol}`);
     return response.data;

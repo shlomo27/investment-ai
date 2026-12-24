@@ -115,6 +115,9 @@ def apply_rules(data: Dict[str, Any]) -> List[Dict[str, str]]:
         add(name, CLEAR, "more cash than debt")
     elif ratio is None:
         add(name, UNKNOWN, "EBITDA is negative" if (f.get("ebitda_ttm") or 0) < 0 else "not reported")
+    elif ratio > limit and f.get("ebitda_basis") == "net income":
+        # Write-downs pull this figure down: not solid enough to eliminate on.
+        add(name, UNKNOWN, f"about {ratio:.1f}x, on an EBITDA that includes write-downs")
     else:
         add(name, VIOLATED if ratio > limit else CLEAR, f"{ratio:.1f}x")
 
@@ -181,15 +184,22 @@ def evidence_block(data: Dict[str, Any]) -> str:
         lines += [f"  Quarter to {q['end']}: revenue {m(q['revenue'])} ({_v(q['revenue_yoy_pct'], '%', True)} year on year), "
                   f"net income {m(q['net_income'])}" for q in f.get("quarters") or []]
         lines += [
-            f"TTM: revenue {m(f.get('revenue_ttm'))} | net income {m(f.get('net_income_ttm'))} | operating cash flow "
-            f"{m(f.get('operating_cash_ttm'))} | free cash flow {m(f.get('fcf_ttm'))} | EBITDA {m(f.get('ebitda_ttm'))}",
-            "Free cash flow by fiscal year: " + (", ".join(f"{y['year_end'][:4]} {m(y['value'])}" for y in f.get("fcf_years") or [])
-                                                 or "NOT REPORTED"),
-            f"Net debt {m(f.get('net_debt'))} | Net debt / EBITDA {_v(f.get('net_debt_to_ebitda'), 'x')}",
-            f"Gross profit / assets {_v(f.get('gross_profit_to_assets_pct'), '%')} | Accruals / assets "
-            f"{_v(f.get('accruals_to_assets_pct'), '%', True)} (low or negative means earnings are backed by cash) | "
-            f"Share count {_v(f.get('share_count_change_pct'), '%', True)} in a year",
+            f"TTM: revenue {m(f.get('revenue_ttm'))} | net income {m(f.get('net_income_ttm'))}"
+            + ("" if is_financial(data) else
+               f" | operating cash flow {m(f.get('operating_cash_ttm'))} | free cash flow {m(f.get('fcf_ttm'))} | "
+               f"EBITDA {m(f.get('ebitda_ttm'))}\nFree cash flow by fiscal year: "
+               + (", ".join(f"{y['year_end'][:4]} {m(y['value'])}" for y in f.get("fcf_years") or []) or "NOT REPORTED")),
+            f"Share count: {_v(f.get('share_count_change_pct'), '%', True)} in a year",
         ]
+        # These say nothing about a bank, whose loans and deposits move through
+        # its cash flow.
+        if not is_financial(data):
+            lines += [
+                f"Net debt {m(f.get('net_debt'))} (debt {m(f.get('debt'))}, cash {m(f.get('cash'))}, short-term "
+                f"investments {m(f.get('short_term_investments'))}) | Net debt / EBITDA {_v(f.get('net_debt_to_ebitda'), 'x')}",
+                f"Gross profit / assets {_v(f.get('gross_profit_to_assets_pct'), '%')} | Accruals / assets "
+                f"{_v(f.get('accruals_to_assets_pct'), '%', True)} (low or negative means earnings are backed by cash)",
+            ]
     else:
         lines.append("NOT REPORTED")
 

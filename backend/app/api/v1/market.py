@@ -1743,6 +1743,49 @@ async def evidence_check(symbols: str, current_user: User = Depends(get_current_
     return {"required_pct": MIN_COMPLETENESS, "stocks": out}
 
 
+@router.post("/diagnostics/coverage/run")
+async def start_coverage(current_user: User = Depends(get_current_active_user)):
+    """Admin: read every stock's SEC filings and report what is missing. Free."""
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+    import json as _json
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    import redis.asyncio as aioredis
+    from app.core.background import detach
+    from app.core.config import settings
+    from app.services import facts_coverage as fc
+
+    r = aioredis.from_url(settings.REDIS_URL)
+    try:
+        raw = await r.get(fc.REDIS_STATUS)
+        st = _json.loads(raw) if raw else {}
+        # Refreshed as it goes; silence means the run died with its server.
+        if st.get("state") == "running" and _dt.now(_tz.utc) - _dt.fromisoformat(st["at"]) < _td(minutes=10):
+            return {"started": False}
+        await fc._status(r, state="running", done=0, total=0)
+    finally:
+        await r.aclose()
+    detach(fc.run())
+    return {"started": True}
+
+
+@router.get("/diagnostics/coverage")
+async def get_coverage(current_user: User = Depends(get_current_active_user)):
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+    import json as _json
+    import redis.asyncio as aioredis
+    from app.core.config import settings
+    from app.services import facts_coverage as fc
+
+    r = aioredis.from_url(settings.REDIS_URL)
+    try:
+        st, res = await r.get(fc.REDIS_STATUS), await r.get(fc.REDIS_RESULT)
+    finally:
+        await r.aclose()
+    return {"status": _json.loads(st) if st else None, "result": _json.loads(res) if res else None}
+
+
 @router.get("/diagnostics/signal-state/{symbol}")
 async def signal_state(
     symbol: str,

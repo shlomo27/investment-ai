@@ -32,7 +32,7 @@ logger = structlog.get_logger(__name__)
 
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
-CACHE_KEY = "investment_ai:company_facts:v1:{symbol}"
+CACHE_KEY = "investment_ai:company_facts:v2:{symbol}"
 CACHE_SECONDS = 3 * 86400
 #: Statements older than this describe a company that has since reported again.
 STALE_DAYS = 200
@@ -50,9 +50,20 @@ DEPRECIATION = ("DepreciationDepletionAndAmortization", "DepreciationAmortizatio
 GROSS_PROFIT = ("GrossProfit",)
 COST = ("CostOfRevenue", "CostOfGoodsAndServicesSold")
 DIVIDENDS = ("PaymentsOfDividendsCommonStock", "PaymentsOfDividends")
+DIVIDENDS_DECLARED = ("DividendsCommonStockCash", "DividendsCommonStock", "DividendsCash", "Dividends")
+INCOME_TAX = ("IncomeTaxExpenseBenefit",)
+INTEREST = ("InterestExpense", "InterestExpenseNonoperating", "InterestExpenseDebt", "InterestAndDebtExpense")
+#: Short-term investments a company could repay debt with.
+LIQUID = ("MarketableSecuritiesCurrent", "ShortTermInvestments", "AvailableForSaleSecuritiesDebtSecuritiesCurrent",
+          "AvailableForSaleSecuritiesCurrent", "DebtSecuritiesCurrent")
 SHARES = ("WeightedAverageNumberOfDilutedSharesOutstanding",)
 CASH = ("CashAndCashEquivalentsAtCarryingValue",
         "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents")
+
+#: A company that moves under a new holding company files under a new number,
+#: and its history stays under the old one. New number → earlier ones.
+#: ExxonMobil Holdings succeeded Exxon Mobil Corp on 1 July 2026 (8-K12B).
+PREDECESSORS: Dict[int, Tuple[int, ...]] = {2115436: (34088,)}
 
 Period = Tuple[date, date]
 
@@ -93,6 +104,12 @@ def _quarters(periods: Dict[Period, float]) -> Dict[date, float]:
         for (e0, v0), (e1, v1) in zip(rows, rows[1:]):
             if 80 <= (e1 - e0).days <= 100:
                 out.setdefault(e1, v1 - v0)
+    # Half a year less its second quarter is the first: a company whose filings
+    # begin mid-year reports the first quarter no other way.
+    for (s, e), v in periods.items():
+        for (s2, e2), v2 in periods.items():
+            if e2 == e and s2 > s and 80 <= (e - s2).days <= 100 and 80 <= (s2 - s).days <= 100:
+                out.setdefault(s2 - timedelta(days=1), v - v2)
     return dict(sorted(out.items()))
 
 
@@ -183,7 +200,15 @@ def summarise(facts: dict, today: Optional[date] = None) -> Optional[Dict[str, A
     net_income = _ttm(ni_q, end)
     op_income = _ttm(_quarters(_pick(facts, OPERATING_INCOME)), end)
     depreciation = _ttm(_quarters(_pick(facts, DEPRECIATION)), end)
-    ebitda = op_income + depreciation if op_income is not None and depreciation is not None else None
+    ebitda, basis = None, "operating income"
+    if op_income is not None and depreciation is not None:
+        ebitda = op_income + depreciation
+    else:
+        # Some of the largest companies file no operating income. Built up from
+        # net income, which includes write-downs, so it can come out low.
+        tax, interest = _ttm(_quarters(_pick(facts, INCOME_TAX)), end), _ttm(_quarters(_pick(facts, INTEREST)), end)
+        if None not in (net_income, tax, interest, depreciation):
+            ebitda, basis = net_income + tax + interest + depreciation, "net income"
 
     gross = _ttm(_quarters(_pick(facts, GROSS_PROFIT)), end)
     if gross is None and revenue is not None:
@@ -201,13 +226,19 @@ def summarise(facts: dict, today: Optional[date] = None) -> Optional[Dict[str, A
         total = _instant(facts, "LongTermDebt", end)
         debt = total[1] + sum(p[1] for p in parts[1:] if p) if total else None
     cash = next((c for c in (_instant(facts, t, end) for t in CASH) if c), None)
-    liquid = _instant(facts, "MarketableSecuritiesCurrent", end) or _instant(facts, "ShortTermInvestments", end)
+    liquid = next((x for x in (_instant(facts, t, end) for t in LIQUID) if x), None)
     net_debt = debt - cash[1] - (liquid[1] if liquid else 0) if debt is not None and cash else None
 
     shares_q = {e: v for (s, e), v in _pick(facts, SHARES, "shares").items() if 80 <= (e - s).days <= 100}
     share_change = _yoy(shares_q, max(shares_q)) if shares_q and (end - max(shares_q)).days <= 100 else None
 
+    # Paid, or else declared, or else declared per share.
     dividends = _ttm(_quarters(_pick(facts, DIVIDENDS)), end)
+    if dividends is None:
+        dividends = _ttm(_quarters(_pick(facts, DIVIDENDS_DECLARED)), end)
+    if dividends is None and shares_q:
+        per_share = _ttm(_quarters(_pick(facts, ("CommonStockDividendsPerShareDeclared",), "USD/shares")), end)
+        dividends = per_share * shares_q[max(shares_q)] if per_share is not None else None
     last8 = [e for e in rev_q][-8:]
     r1 = lambda x: None if x is None else round(x, 1)  # noqa: E731
     return {
@@ -217,7 +248,9 @@ def summarise(facts: dict, today: Optional[date] = None) -> Optional[Dict[str, A
                      for e in last8],
         "revenue_ttm": revenue, "net_income_ttm": net_income, "operating_cash_ttm": ocf,
         "fcf_ttm": fcf, "fcf_years": fcf_years,
-        "ebitda_ttm": ebitda, "net_debt": net_debt,
+        "ebitda_ttm": ebitda, "ebitda_basis": basis if ebitda is not None else None,
+        "debt": debt, "cash": cash[1] if cash else None, "short_term_investments": liquid[1] if liquid else None,
+        "net_debt": net_debt,
         "net_debt_to_ebitda": round(net_debt / ebitda, 2) if net_debt is not None and ebitda and ebitda > 0 else None,
         "dividends_ttm": abs(dividends) if dividends is not None else None,
         "gross_profit_to_assets_pct": _pct(gross, assets[1] if assets else None),
@@ -250,6 +283,24 @@ async def _cik(client: httpx.AsyncClient, symbol: str) -> Optional[int]:
     return _ciks.get(_norm(symbol))
 
 
+async def _download(client: httpx.AsyncClient, cik: int) -> dict:
+    """The company's raw facts, its predecessors' included. {} when it files
+    none. Several megabytes, parsed off the event loop."""
+    out: dict = {}
+    for number in (cik, *PREDECESSORS.get(cik, ())):
+        resp = await client.get(FACTS_URL.format(cik=number))
+        if resp.status_code == 404:
+            continue
+        resp.raise_for_status()
+        facts = await asyncio.get_running_loop().run_in_executor(
+            None, lambda body=resp.content: json.loads(body).get("facts") or {})
+        for tag, node in (facts.get("us-gaap") or {}).items():
+            units = out.setdefault("us-gaap", {}).setdefault(tag, {"units": {}})["units"]
+            for unit, rows in (node.get("units") or {}).items():
+                units.setdefault(unit, []).extend(rows)
+    return out
+
+
 async def get_company_facts(symbol: str) -> Optional[Dict[str, Any]]:
     """Summary for one US company, cached. None when it files nothing usable;
     raises when the SEC cannot be reached, so an outage is not mistaken for a
@@ -270,13 +321,8 @@ async def get_company_facts(symbol: str) -> Optional[Dict[str, Any]]:
             cik = await _cik(client, symbol)
             if cik is None:
                 return None
-            resp = await client.get(FACTS_URL.format(cik=cik))
-            if resp.status_code == 404:
-                return None
-            resp.raise_for_status()
-        # Several megabytes: parsed and reduced off the event loop.
-        out = await asyncio.get_running_loop().run_in_executor(
-            None, lambda: summarise(json.loads(resp.content).get("facts") or {}))
+            facts = await _download(client, cik)
+        out = await asyncio.get_running_loop().run_in_executor(None, summarise, facts)
         if out:
             try:
                 await r.set(key, json.dumps(out), ex=CACHE_SECONDS)
