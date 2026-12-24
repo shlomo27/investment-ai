@@ -49,13 +49,22 @@ def price_stats(closes: List[float]) -> Optional[Dict[str, float]]:
 def is_financial(data: Dict[str, Any]) -> bool:
     """Banks, insurers and property trusts: free cash flow and EBITDA do not
     describe them, so rules built on those do not apply."""
+    if str((data.get("company_facts") or {}).get("sic") or "")[:2] in ("60", "61", "62", "63", "64", "65") \
+            or str((data.get("company_facts") or {}).get("sic") or "") == "6798":
+        return True
     text = f"{data.get('sector') or ''} {data.get('industry') or ''}".lower()
     return any(w in text for w in ("financ", "bank", "insur", "real estate", "reit", "capital markets"))
 
 
 def is_utility(data: Dict[str, Any]) -> bool:
-    text = f"{data.get('sector') or ''} {data.get('industry') or ''}".lower()
-    return any(w in text for w in ("utilit", "telecom"))
+    """Regulated electricity, gas and water networks. They build with borrowed
+    money and earn it back through set prices, so negative free cash flow and
+    debt of five or six times EBITDA are how the business works. The rules
+    removed nearly every one of them."""
+    sic = str((data.get("company_facts") or {}).get("sic") or "")
+    if sic:
+        return sic in ("4911", "4924", "4931", "4932", "4941")
+    return "utilit" in f"{data.get('sector') or ''} {data.get('industry') or ''}".lower()
 
 
 def _money(v: float) -> str:
@@ -66,7 +75,8 @@ def _money(v: float) -> str:
 
 def apply_rules(data: Dict[str, Any]) -> List[Dict[str, str]]:
     f = data.get("company_facts") or {}
-    fin = is_financial(data)
+    fin, network = is_financial(data), is_utility(data)
+    why = "financial company" if fin else "regulated utility"
     out: List[Dict[str, str]] = []
 
     def add(rule: str, status: str, detail: str) -> None:
@@ -87,8 +97,8 @@ def apply_rules(data: Dict[str, Any]) -> List[Dict[str, str]]:
             VIOLATED if all(y < 0 for y in yoy) else CLEAR, f"last three quarters {text}")
 
     years = f.get("fcf_years") or []
-    if fin:
-        add("Three-year average free cash flow negative", NOT_APPLICABLE, "financial company")
+    if fin or network:
+        add("Three-year average free cash flow negative", NOT_APPLICABLE, why)
     elif len(years) < 3:
         add("Three-year average free cash flow negative", UNKNOWN, f"{len(years)} of 3 years reported")
     else:
@@ -96,30 +106,28 @@ def apply_rules(data: Dict[str, Any]) -> List[Dict[str, str]]:
         add("Three-year average free cash flow negative", VIOLATED if avg < 0 else CLEAR, f"average {_money(avg)}")
 
     div, fcf = f.get("dividends_ttm"), f.get("fcf_ttm")
-    if fin:
-        add("Dividends above free cash flow", NOT_APPLICABLE, "financial company")
+    if fin or network:
+        add("Dividends above free cash flow", NOT_APPLICABLE, why)
     elif div == 0 or (div is None and data.get("dividend_yield") == 0):
         add("Dividends above free cash flow", CLEAR, "no dividend")
     elif div is None or fcf is None:
         add("Dividends above free cash flow", UNKNOWN, "not reported")
     else:
         add("Dividends above free cash flow", VIOLATED if div > fcf else CLEAR,
-            f"dividends {_money(div)}, free cash flow {_money(fcf)}")
+            f"ordinary dividends {_money(div)}, free cash flow {_money(fcf)}")
 
-    limit = 5.0 if is_utility(data) else 4.5
     ratio, net_debt = f.get("net_debt_to_ebitda"), f.get("net_debt")
-    name = f"Net debt above {limit}x EBITDA"
-    if fin:
-        add(name, NOT_APPLICABLE, "financial company")
+    name = "Net debt above 4.5x EBITDA"
+    if fin or network:
+        add(name, NOT_APPLICABLE, why + (f", at {ratio:.1f}x" if network and ratio is not None else ""))
     elif net_debt is not None and net_debt <= 0:
         add(name, CLEAR, "more cash than debt")
     elif ratio is None:
         add(name, UNKNOWN, "EBITDA is negative" if (f.get("ebitda_ttm") or 0) < 0 else "not reported")
-    elif ratio > limit and f.get("ebitda_basis") == "net income":
-        # Write-downs pull this figure down: not solid enough to eliminate on.
-        add(name, UNKNOWN, f"about {ratio:.1f}x, on an EBITDA that includes write-downs")
+    elif ratio > 4.5 and f.get("ebitda_partial"):
+        add(name, UNKNOWN, f"at most {ratio:.1f}x: interest is not filed, so EBITDA is understated")
     else:
-        add(name, VIOLATED if ratio > limit else CLEAR, f"{ratio:.1f}x")
+        add(name, VIOLATED if ratio > 4.5 else CLEAR, f"{ratio:.1f}x")
 
     rec = (data.get("analyst_recommendation") or "").lower().replace("_", " ")
     if not rec or rec == "none":
@@ -187,7 +195,7 @@ def evidence_block(data: Dict[str, Any]) -> str:
             f"TTM: revenue {m(f.get('revenue_ttm'))} | net income {m(f.get('net_income_ttm'))}"
             + ("" if is_financial(data) else
                f" | operating cash flow {m(f.get('operating_cash_ttm'))} | free cash flow {m(f.get('fcf_ttm'))} | "
-               f"EBITDA {m(f.get('ebitda_ttm'))}\nFree cash flow by fiscal year: "
+               f"EBITDA before write-downs {m(f.get('ebitda_ttm'))}\nFree cash flow by fiscal year: "
                + (", ".join(f"{y['year_end'][:4]} {m(y['value'])}" for y in f.get("fcf_years") or []) or "NOT REPORTED")),
             f"Share count: {_v(f.get('share_count_change_pct'), '%', True)} in a year",
         ]

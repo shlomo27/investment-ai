@@ -120,6 +120,37 @@ class AlpacaService:
             logger.debug("Alpaca asset name error", symbol=symbol, error=str(e))
         return None
 
+    async def get_splits(self, symbols: List[str], day) -> Dict[str, float]:
+        """Splits taking effect on a day → {symbol: new shares per old one}."""
+        headers = self._headers()
+        if not headers or not symbols:
+            return {}
+        spelled = {s.replace("-", "."): s for s in symbols}
+        out: Dict[str, float] = {}
+        async with httpx.AsyncClient(timeout=30, headers=headers) as client:
+            names = list(spelled)
+            for i in range(0, len(names), 100):
+                token = None
+                while True:
+                    params = {"symbols": ",".join(names[i:i + 100]), "types": "forward_split,reverse_split",
+                              "start": str(day), "end": str(day), "limit": 1000}
+                    if token:
+                        params["page_token"] = token
+                    resp = await client.get(f"{DATA_BASE[:-3]}/v1/corporate-actions", params=params)
+                    if resp.status_code != 200:
+                        logger.warning("Alpaca splits non-200", status=resp.status_code, body=resp.text[:160])
+                        return out
+                    body = resp.json()
+                    actions = body.get("corporate_actions") or {}
+                    for a in (actions.get("forward_splits") or []) + (actions.get("reverse_splits") or []):
+                        new, old = float(a.get("new_rate") or 0), float(a.get("old_rate") or 0)
+                        if a.get("ex_date") == str(day) and new > 0 and old > 0 and new != old and a.get("symbol") in spelled:
+                            out[spelled[a["symbol"]]] = new / old
+                    token = body.get("next_page_token")
+                    if not token:
+                        break
+        return out
+
     async def get_bars_multi(
         self, symbols: List[str], timeframe: str = "1Day", days: int = 200
     ) -> Dict[str, List[Dict]]:

@@ -1769,6 +1769,27 @@ def create_scheduler(sync_db_url: str) -> AsyncIOScheduler:
         replace_existing=True,
     )
 
+    # Stock splits — before the US open, so stops and price alerts are moved
+    # before the first price of the day is compared with them.
+    from app.workers.splits import job_apply_splits
+    scheduler.add_job(
+        job_apply_splits,
+        CronTrigger(day_of_week="mon-fri", hour=6, minute=30, timezone="America/New_York"),
+        id="scheduled_splits",
+        replace_existing=True,
+        misfire_grace_time=2 * 3600,
+    )
+
+    # Which stocks' SEC filings can still be read — Sunday 08:20 IL
+    from app.services.facts_coverage import job_weekly_coverage
+    scheduler.add_job(
+        job_weekly_coverage,
+        CronTrigger(day_of_week="sun", hour=8, minute=20, timezone="Asia/Jerusalem"),
+        id="scheduled_facts_coverage",
+        replace_existing=True,
+        misfire_grace_time=6 * 3600,
+    )
+
     # Watchlist price alert check — every 10 minutes during market hours
     scheduler.add_job(
         job_check_price_alerts,
@@ -1881,6 +1902,8 @@ KNOWN_JOB_IDS = {
     "scheduled_digest_sender",
     "scheduled_track_outcomes",
     "scheduled_price_alerts",
+    "scheduled_splits",
+    "scheduled_facts_coverage",
     "scheduled_portfolio_snapshot",
     "scheduled_telegram_link_poll",
     "scheduled_engine_health",

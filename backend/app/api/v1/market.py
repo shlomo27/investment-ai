@@ -1783,7 +1783,9 @@ async def get_coverage(current_user: User = Depends(get_current_active_user)):
         st, res = await r.get(fc.REDIS_STATUS), await r.get(fc.REDIS_RESULT)
     finally:
         await r.aclose()
-    return {"status": _json.loads(st) if st else None, "result": _json.loads(res) if res else None}
+    result = _json.loads(res) if res else None
+    return {"status": _json.loads(st) if st else None,
+            "result": {k: v for k, v in result.items() if k != "gaps"} if result else None}
 
 
 @router.get("/diagnostics/signal-state/{symbol}")

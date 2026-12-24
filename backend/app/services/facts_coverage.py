@@ -28,8 +28,6 @@ CHECKS = {
     "operating cash flow": (lambda f: f["operating_cash_ttm"] is not None, True, r"OperatingActivities"),
     "three years of free cash flow": (lambda f: len(f["fcf_years"]) >= 3, False, r"PaymentsToAcquire|PaymentsForCapital"),
     "net debt": (lambda f: f["net_debt"] is not None, False, r"^(LongTermDebt|Debt|NotesPayable|SeniorNotes|Cash)"),
-    "short-term investments": (lambda f: f["short_term_investments"] is not None, False,
-                               r"(Securities|Investments).*Current$|ShortTermInvest"),
     "EBITDA": (lambda f: f["ebitda_ttm"] is not None, False, r"^(OperatingIncome|IncomeTaxExpense|Interest|Depreciation)"),
     "dividends": (lambda f: f["dividends_ttm"] is not None, False, r"Dividends"),
     "change in share count": (lambda f: f["share_count_change_pct"] is not None, True, r"WeightedAverage.*Shares"),
@@ -60,6 +58,50 @@ def add(report: Dict[str, Any], symbol: str, facts: dict, out: Any, financial: b
             report["tags"].setdefault(name, Counter()).update(current_tags(facts, pattern, out["as_of"]))
 
 
+def gaps(report: Dict[str, Any]) -> Dict[str, List[str]]:
+    """Symbol → what it lacks, for comparing one scan with the next."""
+    out: Dict[str, List[str]] = {s: ["filings"] for s in report["no_filings"] + report["unreadable"]}
+    for name, symbols in report["missing"].items():
+        for s in symbols:
+            out.setdefault(s, []).append(name)
+    return out
+
+
+def newly_lost(before: Dict[str, List[str]], now: Dict[str, List[str]]) -> Dict[str, List[str]]:
+    """Stocks that could be read last time and cannot now: filings gone, or
+    three figures or more."""
+    return {s: lost for s, lacks in now.items()
+            if (lost := [x for x in lacks if x not in before.get(s, [])])
+            and "filings" not in before.get(s, []) and ("filings" in lost or len(lost) >= 3)}
+
+
+async def job_weekly_coverage() -> None:
+    """Sunday — reread every stock's filings and tell the operator which ones
+    stopped being readable since last week."""
+    import redis.asyncio as aioredis
+    from app.core.config import settings
+    from app.services.notifications.telegram_service import get_telegram_service
+
+    r = aioredis.from_url(settings.REDIS_URL)
+    try:
+        raw = await r.get(REDIS_RESULT)
+        before = (json.loads(raw) if raw else {}).get("gaps")
+        await run()
+        raw, st = await r.get(REDIS_RESULT), json.loads(await r.get(REDIS_STATUS) or "{}")
+        if st.get("state") == "failed":
+            await get_telegram_service().send_admin_alert(
+                f"⚠️ <b>בדיקת הדוחות השבועית נכשלה</b>\n{st.get('error', '')[:150]}")
+            return
+        lost = newly_lost(before, json.loads(raw)["gaps"]) if before is not None else {}
+        if lost:
+            await get_telegram_service().send_admin_alert(
+                "📄 <b>מניות שהפסיקו לקבל נתונים מהדוחות</b>\n"
+                + "\n".join(f"{s}: {', '.join(x)}" for s, x in sorted(lost.items())[:30])
+                + "\n\nהן לא ינותחו עד שיתוקן. כדאי להעביר את ההודעה לתיקון.")
+    finally:
+        await r.aclose()
+
+
 def new_report() -> Dict[str, Any]:
     return {"asked": Counter(), "found": Counter(), "missing": {}, "tags": {}, "unreadable": [], "no_filings": [], "failed": []}
 
@@ -88,7 +130,6 @@ async def _status(r, **f) -> None:
 
 
 async def run() -> None:
-    import httpx
     import redis.asyncio as aioredis
     from sqlalchemy import select
     from app.agents.evidence import is_financial
@@ -96,7 +137,6 @@ async def run() -> None:
     from app.core.database import AsyncSessionLocal
     from app.db.models.asset import Asset
     from app.services.market_data import company_facts as cf
-    from app.services.market_data.sec_service import EDGAR_HEADERS
 
     r = aioredis.from_url(settings.REDIS_URL)
     try:
@@ -107,13 +147,12 @@ async def run() -> None:
         report, today = new_report(), datetime.now(timezone.utc).date()
         loop = asyncio.get_running_loop()
         streak = 0
-        async with httpx.AsyncClient(timeout=40, headers=EDGAR_HEADERS, follow_redirects=True) as client:
+        async with cf.client() as client:
             for i, (symbol, sector) in enumerate(rows):
                 if i % 10 == 0:
                     await _status(r, state="running", done=i, total=len(rows))
                 try:
-                    cik = await cf._cik(client, symbol)
-                    facts = await cf._download(client, cik) if cik else {}
+                    facts = await cf.fetch(client, r, symbol)
                     streak = 0
                 except Exception as exc:
                     report["failed"].append(symbol)
@@ -126,10 +165,10 @@ async def run() -> None:
                     report["no_filings"].append(symbol)
                     continue
                 out = await loop.run_in_executor(None, cf.summarise, facts)
-                await loop.run_in_executor(None, add, report, symbol, facts, out, is_financial({"sector": sector}), today)
+                await loop.run_in_executor(None, add, report, symbol, facts, out, is_financial({"sector": sector, "company_facts": out}), today)
                 del facts
                 await asyncio.sleep(0.15)  # the SEC allows ten requests a second
-        await r.set(REDIS_RESULT, json.dumps({"text": as_text(report, len(rows)),
+        await r.set(REDIS_RESULT, json.dumps({"text": as_text(report, len(rows)), "gaps": gaps(report),
                                               "finished_at": datetime.now(timezone.utc).isoformat()}), ex=90 * 86400)
         await _status(r, state="done")
     except Exception as exc:
