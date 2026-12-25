@@ -17,6 +17,7 @@ import { Recommendation, RecommendationType, TechnicalAnalysis, WatchlistItem } 
 import RecommendationCard from "../components/Recommendations/RecommendationCard";
 import SortMenu, { SortOption } from "../components/SortMenu";
 import { recTypeLabel, timingLabel } from "../i18n/labels";
+import OutdatedBadge from "../components/OutdatedBadge";
 
 type DirectionFilter = "ALL" | "LONG" | "ENTRY" | "TECH_BUY";
 
@@ -638,13 +639,7 @@ const Recommendations: React.FC = () => {
                             {recTypeLabel(t, recType)}
                           </span>
                         )}
-                        {/* An alert is true of its day. A day later it is
-                            history, and must not read as the state now. */}
-                        {sym && Date.now() - new Date(notif.sent_at).getTime() > 24 * 3600 * 1000 && (
-                          <span className="text-xs px-2 py-0.5 rounded bg-gray-800 text-gray-400 border border-gray-700">
-                            🕘 {t("As of {d}", "נכון ל־{d}", { d: new Date(notif.sent_at).toLocaleDateString(locale, { day: "numeric", month: "numeric" }) })}
-                          </span>
-                        )}
+                        <OutdatedBadge notif={notif} />
                       </div>
                       <p className={`text-sm text-gray-300 ${expandedNotif === notif.id ? "whitespace-pre-line" : "truncate"}`}>
                         {notif.title || notif.external_message}

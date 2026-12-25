@@ -634,6 +634,8 @@ export interface Notification {
   read_at?: string;
   /** Whether the recommendation this message announced is still in the feed. */
   recommendation_live?: boolean | null;
+  outdated?: boolean;
+  signal_now?: string | null;
   /** What the committee says about it NOW — may differ from when it was sent. */
   recommendation_current_type?: string | null;
 }

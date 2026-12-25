@@ -4,7 +4,7 @@ GET /recommendations, GET /recommendations/{id}, POST /recommendations/{id}/ackn
 GET /inbox (notification inbox with full AI details)
 """
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -120,9 +120,47 @@ class NotificationInboxResponse(BaseModel):
     # since left the feed — and the reader searches for it and finds nothing.
     recommendation_live: Optional[bool] = None
     recommendation_current_type: Optional[str] = None
+    #: No longer the state of things: a day old, or the stock's technical
+    #: reading has changed since. `signal_now` is that reading, when it differs.
+    outdated: bool = False
+    signal_now: Optional[str] = None
 
     class Config:
         from_attributes = True
+
+
+def _signal_side(signal: Optional[str]) -> str:
+    s = (signal or "").upper()
+    return "BUY" if "BUY" in s else "SELL" if "SELL" in s else "WAIT"
+
+
+async def _signals_now(symbols: set) -> Dict[str, str]:
+    """Each stock's confirmed technical reading; {} if it cannot be read."""
+    if not symbols:
+        return {}
+    import redis.asyncio as aioredis
+    from app.core.config import settings
+    names = sorted(symbols)
+    r = aioredis.from_url(settings.REDIS_URL)
+    try:
+        found = await r.mget([f"investment_ai:ta_last_signal:{s}" for s in names])
+        return {s: v.decode() if isinstance(v, bytes) else v for s, v in zip(names, found) if v}
+    except Exception:
+        return {}
+    finally:
+        await r.aclose()
+
+
+def _mark_age(item: NotificationInboxResponse, signals: Dict[str, str], now: datetime) -> None:
+    if item.notification_type == NotificationType.SYSTEM:
+        return
+    sent = item.sent_at if item.sent_at.tzinfo else item.sent_at.replace(tzinfo=timezone.utc)
+    item.outdated = now - sent > timedelta(days=1)
+    d = item.internal_detail if isinstance(item.internal_detail, dict) else {}
+    told = d.get("ta_signal") or (d.get("signal") if d.get("trigger") in ("TA_SCAN", "FOLLOW_ENTRY_CHECK") else None)
+    current = signals.get(d.get("symbol") or "")
+    if told and current and _signal_side(told) != _signal_side(current):
+        item.outdated, item.signal_now = True, current
 
 
 def _beta_of(rec: Recommendation, asset: Optional[Asset]) -> Optional[float]:
@@ -869,9 +907,13 @@ async def get_inbox(
     if warm_jobs:
         detach(warm_translations(warm_jobs, target_lang))
 
+    signals = await _signals_now({n.internal_detail["symbol"] for n in notifications
+                                  if isinstance(n.internal_detail, dict) and n.internal_detail.get("symbol")})
+    now = datetime.now(timezone.utc)
     out = []
     for n in notifications:
         item = NotificationInboxResponse.from_orm(n)
+        _mark_age(item, signals, now)
         if n.id in titles:
             item.title = titles[n.id]
         state = rec_state.get(n.recommendation_id) if n.recommendation_id else None

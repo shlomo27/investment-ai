@@ -6,6 +6,7 @@ import { useAppDispatch, useAppSelector } from "../store";
 import { fetchInbox, fetchUnreadCount, fetchRecommendations } from "../store/slices/notificationsSlice";
 import { performanceApi, watchlistApi } from "../api/client";
 import { WatchlistItem, Recommendation } from "../types";
+import OutdatedBadge from "../components/OutdatedBadge";
 
 const Dashboard: React.FC = () => {
   const t = useT();
@@ -242,6 +243,7 @@ const Dashboard: React.FC = () => {
                               {badge.label}
                             </span>
                           )}
+                          <OutdatedBadge notif={notif} />
                           <p className="text-sm truncate">{notif.title || notif.external_message}</p>
                         </div>
                         <p className="text-xs text-gray-500">
