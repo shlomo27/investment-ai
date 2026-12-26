@@ -188,7 +188,11 @@ class UserResponse(BaseModel):
             if hasattr(user.subscription_tier, "value")
             else str(user.subscription_tier)
         )
-        obj.is_pro = ent.tier == "PRO"
+        # Says whether they subscribe, which hides the Upgrade button. A demo
+        # account reaches everything without subscribing (ent, above), and a
+        # store reviewer has to be able to find the purchase.
+        demo = (user.email or "").lower().endswith(f"@{DEMO_EMAIL_DOMAIN}")
+        obj.is_pro = bool(user.is_pro) if demo else ent.tier == "PRO"
         obj.subscription_expires_at = user.subscription_expires_at
         obj.watchlist_limit = ent.watchlist_limit
         obj.recommendation_limit = ent.recommendation_limit
