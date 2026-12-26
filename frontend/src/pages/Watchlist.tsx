@@ -270,13 +270,15 @@ const Watchlist: React.FC = () => {
             return (
               <div key={item.id} className="bg-gray-900 rounded-2xl border border-gray-800 overflow-hidden">
                 <div className="p-5">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-lg">{item.symbol}</span>
+                  {/* Two lines on a phone: on one, a long reading pushed the
+                      last buttons, Remove among them, past the edge. */}
+                  <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                    <div className="flex items-start justify-between gap-3 min-w-0 md:flex-1">
+                      <div className="min-w-0">
+                        <div className="flex items-baseline gap-2 min-w-0">
+                          <span className="font-bold text-lg shrink-0">{item.symbol}</span>
                           {item.asset_name && (
-                            <span className="text-gray-400 text-sm">{item.asset_name}</span>
+                            <span className="text-gray-400 text-sm truncate">{item.asset_name}</span>
                           )}
                         </div>
                         {item.current_price && (
@@ -285,14 +287,14 @@ const Watchlist: React.FC = () => {
                           </span>
                         )}
                       </div>
-                    </div>
-
-                    <div className="flex items-center gap-3">
                       {tech?.timing_signal && (
-                        <span className={`text-sm font-bold ${signalColor(tech.timing_signal)}`}>
+                        <span className={`text-sm font-bold text-end shrink-0 max-w-[55%] ${signalColor(tech.timing_signal)}`}>
                           {signalLabel(tech.timing_signal)}
                         </span>
                       )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-end gap-3">
                       <button
                         onClick={() => {
                           setAlertEditing(alertEditing === item.id ? null : item.id);
