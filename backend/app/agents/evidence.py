@@ -11,7 +11,7 @@ memory. It now receives these results and cannot overrule them.
 from __future__ import annotations
 
 import re
-from statistics import median
+from statistics import median_low
 from typing import Any, Dict, List, Optional
 
 import numpy as np
@@ -46,6 +46,32 @@ def price_stats(closes: List[float]) -> Optional[Dict[str, float]]:
         "volatility_60d_pct": round(float(np.diff(np.log(c[-61:])).std() * np.sqrt(252) * 100), 1),
     }
     return {k: v for k, v in out.items() if v is not None}
+
+
+#: Earnings up by more than this in a year are not assumed to be the new normal.
+JUMP = 1.5
+
+
+def lasting_share(data: Dict[str, Any]) -> Dict[str, float]:
+    """How much of the latest year's earnings and free cash flow to value, 0-1.
+
+    Memory chips at the top of their cycle look cheap: Micron stood at 10 times
+    record earnings, and at a usual P/E that read as worth three times its
+    price. After a jump, the average with the time before it is used."""
+    f = data.get("company_facts") or {}
+    out = {"earnings": 1.0, "fcf": 1.0}
+    q = [x.get("net_income") for x in f.get("quarters") or []][-8:]
+    if len(q) == 8 and None not in q:
+        now, before = sum(q[4:]), sum(q[:4])
+        if now > 0 and now > JUMP * before:
+            out["earnings"] = round(max((now + before) / 2 / now, 0.0), 3)
+    years = [y["value"] for y in f.get("fcf_years") or []]
+    now = f.get("fcf_ttm")
+    if now and now > 0 and len(years) >= 3:
+        before = sum(years) / len(years)
+        if now > JUMP * before:
+            out["fcf"] = round(max((now + before) / 2 / now, 0.0), 3)
+    return out
 
 
 def relative_strength(closes: List[float], spy: List[float], sector: List[float],
@@ -93,7 +119,8 @@ def supported_value(data: Dict[str, Any], models: Optional[Dict[str, Any]],
     found = {k: float(v) for k, v in found.items() if v and float(v) > 0}
     if price <= 0 or not found:
         return None
-    value = median(found.values())
+    # Of two, the lower.
+    value = median_low(found.values())
     return {"value": round(value, 2), "upside_pct": round((value / price - 1) * 100, 1),
             "sources": {k: round(v, 2) for k, v in found.items()}}
 
@@ -319,6 +346,9 @@ def evidence_block(data: Dict[str, Any]) -> str:
                f" | operating cash flow {m(f.get('operating_cash_ttm'))} | free cash flow {m(f.get('fcf_ttm'))} | "
                f"EBITDA before write-downs {m(f.get('ebitda_ttm'))}\nFree cash flow by fiscal year: "
                + (", ".join(f"{y['year_end'][:4]} {m(y['value'])}" for y in f.get("fcf_years") or []) or "NOT REPORTED")),
+            *([f"Net income jumped in the last year. On average earnings of the two years the P/E is "
+               f"{data['pe_ratio'] / keep:.1f}, not {data['pe_ratio']:.1f}."]
+              if 0 < (keep := lasting_share(data)["earnings"]) < 1 and data.get("pe_ratio") else []),
             f"Share count: {_v(f.get('share_count_change_pct'), '%', True)} in a year",
         ]
         # These say nothing about a bank, whose loans and deposits move through

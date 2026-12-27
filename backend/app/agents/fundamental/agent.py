@@ -15,7 +15,7 @@ from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.core.config import settings
-from app.agents.evidence import check_catalyst, evidence_block, required_return_pct, supported_value
+from app.agents.evidence import check_catalyst, evidence_block, lasting_share, required_return_pct, supported_value
 from app.agents.state import MarketDataState
 
 logger = structlog.get_logger(__name__)
@@ -112,6 +112,8 @@ Challenge your own thesis: for each position, state the single strongest argumen
 Your output must be structured JSON. Be precise, data-driven, and intellectually honest."""
 
 
+SIC_KEYS = {"3674": "semiconductors", "7372": "software"}
+
 #: Words found in the providers' sector and industry names → our multiples
 #: table. First match wins, so the specific come before the general.
 SECTOR_WORDS = [
@@ -131,9 +133,12 @@ SECTOR_WORDS = [
 ]
 
 
-def sector_key(sector: Optional[str], industry: Optional[str] = None) -> Optional[str]:
+def sector_key(sector: Optional[str], industry: Optional[str] = None, sic: Any = None) -> Optional[str]:
     """None for a sector we cannot place. An empty name used to match the
     first row of the table, technology, and P/E 28."""
+    # The SEC's own industry code, where the vendors only say "technology".
+    if str(sic or "") in SIC_KEYS:
+        return SIC_KEYS[str(sic)]
     # The industry only refines what the sector says; it does not replace it.
     for text, words in ((industry, SECTOR_WORDS[:4]), (sector, SECTOR_WORDS), (industry, SECTOR_WORDS)):
         for word, key in words:
@@ -610,7 +615,8 @@ CRITICAL RULES FOR JSON RESPONSE:
         # Unknown: the market's own.
         beta        = float(beta) if beta is not None else 1.0
         fcf_raw     = data.get("free_cash_flow")
-        fcf         = float(fcf_raw or 0)
+        lasting     = lasting_share(data)
+        fcf         = float(fcf_raw or 0) * lasting["fcf"]
         market_cap  = float(data.get("market_cap") or 0)
         rev_growth  = data.get("revenue_growth")
         roe         = float(data.get("roe") or 0)
@@ -795,14 +801,14 @@ CRITICAL RULES FOR JSON RESPONSE:
         }
 
         try:
-            sect_key  = sector_key(data.get("sector"), data.get("industry"))
+            sect_key  = sector_key(data.get("sector"), data.get("industry"), (data.get("company_facts") or {}).get("sic"))
             if sect_key is None:
                 raise ValueError("sector unknown — no peer comparison")
             sect_mult = SECTOR_MULTIPLES[sect_key]
             comparisons: Dict[str, Any] = {}
 
-            if pe and float(pe) > 0 and price > 0:
-                c_pe   = float(pe)
+            if pe and float(pe) > 0 and price > 0 and lasting["earnings"] > 0:
+                c_pe   = float(pe) / lasting["earnings"]
                 s_pe   = sect_mult["pe"]
                 eps_c  = price / c_pe
                 fair_pe = eps_c * s_pe

@@ -2239,10 +2239,10 @@ const FundDashboard: React.FC = () => {
                           gemini_macro: t("Gemini — macro", "Gemini — מאקרו"),
                         };
                         return (
-                          <div key={engine} className={`flex items-center gap-2 text-xs px-2 py-1 rounded ${res.ok ? "bg-green-900/20 text-green-300" : "bg-red-900/20 text-red-300"}`}>
+                          <div key={engine} className={`flex items-start gap-2 text-xs px-2 py-1 rounded ${res.ok ? "bg-green-900/20 text-green-300" : "bg-red-900/20 text-red-300"}`}>
                             <span>{res.ok ? "✅" : "❌"}</span>
                             <span className="font-medium whitespace-nowrap">{labels[engine] || engine}</span>
-                            <span className="text-gray-400 truncate">{res.detail}</span>
+                            <span dir="ltr" className="text-gray-400 break-words min-w-0 text-start">{res.detail}</span>
                           </div>
                         );
                       })}
