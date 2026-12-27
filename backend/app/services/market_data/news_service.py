@@ -58,6 +58,51 @@ def _simple_sentiment(text: str) -> float:
     return round((bull - bear) / total, 3)
 
 
+#: Endings that are not part of what a headline calls the company.
+_TAIL = {"inc", "incorporated", "corp", "corporation", "co", "company", "companies", "ltd", "limited", "plc", "sa",
+         "ag", "nv", "se", "lp", "llc", "the", "class", "a", "b", "c", "common", "stock", "shares", "ordinary", "adr",
+         "ads", "group", "holdings", "holding", "technology", "technologies", "pharmaceuticals", "pharmaceutical",
+         "therapeutics", "international", "industries", "systems", "enterprises", "platforms", "bancorp", "and", "&"}
+#: Company names that are ordinary words: a headline must also show the ticker.
+_ORDINARY = {"target", "gap", "block", "match", "unity", "ball", "carrier", "progressive", "southern", "snap", "best",
+             "sun", "crown", "graham", "life", "state", "union", "first", "american", "national", "general", "united",
+             "global", "energy", "digital", "royal", "core", "key", "root", "toast", "bill", "trade", "post", "sharp",
+             "dominion", "public", "simply", "square", "chemed", "loews", "masco", "nov", "on", "arm", "gen", "five"}
+
+
+def short_name(name: Optional[str]) -> str:
+    """"Micron Technology, Inc." → "Micron"."""
+    words = re.sub(r"\(.*?\)|[,.]", " ", name or "").split()
+    while len(words) > 1 and words[-1].lower() in _TAIL:
+        words.pop()
+    if len(words) > 1 and words[0].lower() == "the":
+        words = words[1:]
+    return " ".join(words)
+
+
+def names_company(text: str, symbol: str, name: Optional[str]) -> bool:
+    """Whether a text is about this company. "MU" alone is not enough: it
+    matched a baseball site, and inside a word it matched anything."""
+    s = re.escape(symbol.split(".")[0])
+    if re.search(rf"\$ ?{s}\b|\((?:[A-Za-z]+ ?: ?)?{s}\)|\b(?:NASDAQ|NYSE|TASE|AMEX) ?: ?{s}\b", text):
+        return True
+    core = short_name(name)
+    if len(core) < 3 or core.upper() == symbol or core.lower() in _ORDINARY:
+        # The ticker written as a stock: "IBM stock", "MU shares".
+        return bool(re.search(rf"\b{s}(?:'s|’s)? (?:stock|shares|earnings)\b", text)) or (
+            core.upper() == symbol and len(symbol) >= 3 and bool(re.search(rf"\b{s}\b", text)))
+    return bool(re.search(rf"\b{re.escape(core)}\b", text))
+
+
+def _iso(value: str) -> str:
+    """RSS dates ("Fri, 26 Dec ...") sorted above every other date."""
+    try:
+        from email.utils import parsedate_to_datetime
+        return value if value[:4].isdigit() else parsedate_to_datetime(value).astimezone(timezone.utc).isoformat()
+    except Exception:
+        return ""
+
+
 class NewsService:
     """Aggregates news from NewsAPI and Israeli RSS feeds."""
 
@@ -71,9 +116,10 @@ class NewsService:
         Returns list of NewsItem dicts sorted by recency.
         """
         from app.services.market_data.finnhub_service import get_finnhub_service
+        name = await self._company_name(symbol)
         tasks = [
-            self._fetch_newsapi(symbol, days_back),
-            self._fetch_israeli_rss(symbol),
+            self._fetch_newsapi(symbol, days_back, name),
+            self._fetch_israeli_rss(symbol, name),
             get_finnhub_service().get_news(symbol, days_back),
         ]
         results = await asyncio.gather(*tasks, return_exceptions=True)
@@ -88,7 +134,10 @@ class NewsService:
         # Sort by published_at descending, deduplicate by title
         seen_titles = set()
         unique_articles: List[NewsItem] = []
-        for article in sorted(all_articles, key=lambda x: x.get("published_at", ""), reverse=True):
+        # Headlines that name the company first: the analysts read only the top
+        # of the list, and the rest are often round-ups of many stocks.
+        for article in sorted(all_articles, key=lambda x: (names_company(x.get("title") or "", symbol, name),
+                                                           x.get("published_at") or ""), reverse=True):
             title = article.get("title", "").lower()[:80]
             if title not in seen_titles:
                 seen_titles.add(title)
@@ -96,7 +145,19 @@ class NewsService:
 
         return unique_articles[:30]
 
-    async def _fetch_newsapi(self, symbol: str, days_back: int) -> List[NewsItem]:
+    @staticmethod
+    async def _company_name(symbol: str) -> Optional[str]:
+        try:
+            from sqlalchemy import select
+            from app.core.database import AsyncSessionLocal
+            from app.db.models.asset import Asset
+            async with AsyncSessionLocal() as db:
+                return (await db.execute(select(Asset.name).where(Asset.symbol == symbol))).scalar_one_or_none()
+        except Exception as exc:
+            logger.warning("Company name lookup failed", symbol=symbol, error=str(exc))
+            return None
+
+    async def _fetch_newsapi(self, symbol: str, days_back: int, name: Optional[str] = None) -> List[NewsItem]:
         """Fetch from NewsAPI."""
         if not self._newsapi_enabled:
             return []
@@ -108,7 +169,7 @@ class NewsService:
                 resp = await client.get(
                     "https://newsapi.org/v2/everything",
                     params={
-                        "q": f"{symbol} stock",
+                        "q": f'"{short_name(name) or symbol}" AND (stock OR shares OR earnings)',
                         "from": from_date,
                         "sortBy": "publishedAt",
                         "language": "en",
@@ -132,6 +193,8 @@ class NewsService:
                     summary = description[:500] if description else title
 
                     full_text = f"{title} {description}"
+                    if not names_company(full_text, symbol, name):
+                        continue
                     sentiment_score = _simple_sentiment(full_text)
 
                     published_at = article.get("publishedAt", "")
@@ -151,12 +214,10 @@ class NewsService:
             logger.error("NewsAPI fetch failed", symbol=symbol, error=str(e))
             return []
 
-    async def _fetch_israeli_rss(self, symbol: str) -> List[NewsItem]:
+    async def _fetch_israeli_rss(self, symbol: str, name: Optional[str] = None) -> List[NewsItem]:
         """Fetch from Israeli financial news RSS feeds, filtering for relevant content."""
         articles: List[NewsItem] = []
 
-        # Only fetch Israeli RSS for TASE stocks or well-known Israeli companies
-        israel_keywords = {"tase", "תל אביב", "בורסה", "שקל", "nis", symbol.lower()}
 
         async with httpx.AsyncClient(timeout=self._timeout) as client:
             for feed in ISRAELI_RSS_FEEDS:
@@ -181,19 +242,13 @@ class NewsService:
 
                         combined = f"{title} {description}".lower()
 
-                        # Check relevance
-                        is_relevant = (
-                            symbol.lower() in combined or
-                            any(kw in combined for kw in israel_keywords)
-                        )
-
-                        if is_relevant:
+                        if names_company(f"{title} {description}", symbol, name):
                             sentiment_score = _simple_sentiment(combined)
                             articles.append(NewsItem(
                                 title=title[:300],
                                 source=feed["name"],
                                 url=link,
-                                published_at=pub_date,
+                                published_at=_iso(pub_date),
                                 summary=description[:500],
                                 sentiment=sentiment_score,
                             ))

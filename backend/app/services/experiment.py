@@ -41,7 +41,8 @@ def version() -> str:
     from app.agents.news import agent as news
     from app.agents.senior import agent as committee
     from app.core.config import settings
-    text = "".join(inspect.getsource(m) for m in (evidence, fetcher, news, economy, analyst, committee)) + settings.CLAUDE_MODEL
+    from app.services.market_data import news_service
+    text = "".join(inspect.getsource(m) for m in (evidence, news_service, fetcher, news, economy, analyst, committee)) + settings.CLAUDE_MODEL
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 
 

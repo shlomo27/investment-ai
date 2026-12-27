@@ -814,7 +814,8 @@ def _claude_detail(claude_ok: bool, senior: dict) -> str:
     rec = senior.get("final_recommendation", "?")
     conf = senior.get("decision_confidence")
     if conf is not None:
-        return f"fundamental+senior OK — {rec} ({conf}%)"
+        why = senior.get("rejection_reasoning")
+        return f"fundamental+senior OK — {rec} ({conf}%)" + (f" | {str(why)[:260]}" if why else "")
     reason = senior.get("rejection_reasoning")
     if reason:
         return f"OK — {rec} (early-rejected: {str(reason)[:80]})"
