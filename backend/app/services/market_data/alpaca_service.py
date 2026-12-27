@@ -152,7 +152,7 @@ class AlpacaService:
         return out
 
     async def get_bars_multi(
-        self, symbols: List[str], timeframe: str = "1Day", days: int = 200
+        self, symbols: List[str], timeframe: str = "1Day", days: int = 200, adjustment: str = "split"
     ) -> Dict[str, List[Dict]]:
         """Daily bars for MANY symbols per request → {symbol: [bars]}.
 
@@ -186,7 +186,7 @@ class AlpacaService:
                         "timeframe": timeframe,
                         "start": start,
                         "limit": 10000,
-                        "adjustment": "split",
+                        "adjustment": adjustment,
                         "sort": "asc",
                     }
                     if page_token:

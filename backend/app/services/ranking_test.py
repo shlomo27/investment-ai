@@ -28,10 +28,10 @@ logger = structlog.get_logger()
 UNIVERSE, TOP = 900, 100       # as the live screener
 COST = 0.3                     # percent, each time a stock is bought or sold
 MIN_PRICE = 1.0
-LIVE = "now"
+LIVE = "mom12"                 # since 27 Dec 2026; "now" is the one before it
 RULES = [
-    ("now", "הדירוג של היום (עלייה ב־3 וב־6 חודשים + מחזור)", "Today's ranking (3- and 6-month rise + volume)"),
-    ("mom12", "עלייה בשנה, בלי החודש האחרון", "One-year rise, skipping the last month"),
+    ("now", "הדירוג הקודם (עלייה ב־3 וב־6 חודשים + מחזור)", "The previous ranking (3- and 6-month rise + volume)"),
+    ("mom12", "הדירוג של היום (עלייה בשנה, בלי החודש האחרון)", "Today's ranking (one-year rise, skipping the last month)"),
     ("smooth", "עלייה בשנה ביחס לתנודתיות", "One-year rise relative to volatility"),
     ("lowvol", "המניות הרגועות ביותר", "The calmest stocks"),
 ]

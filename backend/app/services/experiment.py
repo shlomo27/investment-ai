@@ -35,10 +35,13 @@ def version() -> str:
     """Changes when anything that shapes a verdict does."""
     import inspect
     from app.agents import evidence
+    from app.agents.data_fetcher import agent as fetcher
     from app.agents.fundamental import agent as analyst
+    from app.agents.macro import agent as economy
+    from app.agents.news import agent as news
     from app.agents.senior import agent as committee
     from app.core.config import settings
-    text = "".join(inspect.getsource(m) for m in (evidence, analyst, committee)) + settings.CLAUDE_MODEL
+    text = "".join(inspect.getsource(m) for m in (evidence, fetcher, news, economy, analyst, committee)) + settings.CLAUDE_MODEL
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 
 
@@ -127,6 +130,8 @@ async def run_week() -> int:
                     positive=bool(ok and senior.get("approved") and "BUY" in (senior.get("final_recommendation") or "")),
                     detail={"price": raw.get("price"), "completeness": raw.get("completeness"),
                             "analyst_score": analyst.get("confidence_score"), "profile": analyst.get("entry_profile"),
+                            "analyst_view": analyst.get("recommendation_type"), "committee_view": senior.get("own_view"),
+                            "score_parts": senior.get("confidence_breakdown"), "supported": analyst.get("supported_value"),
                             "excluded": analyst.get("hard_exclusions_triggered"),
                             "target": senior.get("final_target_price"), "stop": senior.get("final_stop_loss"),
                             "why": senior.get("approval_reasoning") or senior.get("rejection_reasoning")}))

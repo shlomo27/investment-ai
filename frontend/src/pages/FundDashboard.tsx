@@ -1382,7 +1382,7 @@ const FundDashboard: React.FC = () => {
             </div>
           )}
           <p className="text-xs text-gray-400 mb-4">
-            {t("Runs every Tuesday, the day before the weekly scan, ranking all ~900 universe stocks by momentum (50% 3-month, 30% 6-month, 20% volume) and selects the active pool: top 80 for LONG + weakest 20 for SHORT. A stock that enters the pool is held for at least a week, so it is guaranteed to be covered by the weekly deep scan.", "רץ כל יום שלישי — יום לפני הסריקה השבועית — ומדרג את כל ~900 מניות היקום לפי מומנטום (50% מומנטום 3 חודשים, 30% מומנטום 6 חודשים, 20% נפח) ובוחר את המאגר הפעיל: 80 החזקות ביותר ללונג + 20 החלשות ביותר לשורט. מניה שנכנסה למאגר נשארת בו לפחות שבוע — כך היא מובטחת להיכלל בסריקה השבועית המעמיקה ולא נופלת בין הכיסאות.")}
+            {isHe ? "רץ כל יום שלישי, יום לפני הסריקה השבועית, ומדרג את כ־900 המניות לפי העלייה שלהן בשנה, בלי החודש האחרון. 100 הראשונות הן המאגר הפעיל. מניה שנכנסה נשארת לפחות שבוע, כדי שתיכלל בסריקה השבועית." : "Runs every Tuesday, the day before the weekly scan, and ranks the ~900 stocks by their rise over a year, leaving out the last month. The top 100 are the active pool. A stock that enters stays at least a week, so the weekly scan covers it."}
           </p>
 
           {universeStats?.pool_changes?.ran_at && (

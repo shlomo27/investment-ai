@@ -138,7 +138,7 @@ async def node_enrich_data(state: AgentWorkflowState) -> AgentWorkflowState:
         logger.warning(
             "Price is 0 — Yahoo Finance likely blocked on Railway. "
             "Quantitative models (DCF/Monte Carlo) will be skipped. "
-            "Analysis continues using training knowledge.",
+            "The analysis will be stopped.",
             symbol=state["asset_symbol"],
         )
 
@@ -386,6 +386,7 @@ async def node_save_recommendation(state: AgentWorkflowState) -> AgentWorkflowSt
                     "beta": raw.get("beta"),
                     # What the decision was based on, kept as it was that day.
                     "price_stats": raw.get("price_stats"),
+                    "relative_strength": raw.get("relative_strength"),
                     "company_facts": raw.get("company_facts"),
                     "rules": raw.get("rules"),
                     "completeness": raw.get("completeness"),
@@ -423,6 +424,9 @@ async def node_save_recommendation(state: AgentWorkflowState) -> AgentWorkflowSt
                     "scenario_analysis": fundamental.get("scenario_analysis"),
                     "thesis_breakers": fundamental.get("thesis_breakers"),
                     "expected_value": fundamental.get("expected_value"),
+                    "supported_value": fundamental.get("supported_value"),
+                    "required_return_pct": fundamental.get("required_return_pct"),
+                    "confidence_breakdown": senior.get("confidence_breakdown"),
                     "expected_value_vs_current_pct": fundamental.get("expected_value_vs_current_pct"),
                     "allocation_recommendation": fundamental.get("allocation_recommendation"),
                     "suggested_weight_range": fundamental.get("suggested_weight_range"),
@@ -695,7 +699,9 @@ async def node_log_rejection(state: AgentWorkflowState) -> AgentWorkflowState:
                 engine_down = (
                     fconf == 0.0
                     and str(fundamental.get("analyst_notes", "")).startswith("Analysis failed")
-                )
+                    # The committee breaking down is not a verdict either: it
+                    # used to cancel live recommendations.
+                ) or bool(senior.get("error"))
                 # A data outage is not a verdict either. Without this, a stock
                 # whose price we simply could not fetch would have its live
                 # recommendation cancelled and its holders told it "no longer
@@ -751,6 +757,10 @@ async def node_log_rejection(state: AgentWorkflowState) -> AgentWorkflowState:
                         "completeness": raw.get("completeness"),
                     },
                     fundamental_analysis={"confidence_score": fundamental.get("confidence_score"),
+                                          "recommendation_type": fundamental.get("recommendation_type"),
+                                          "committee_view": senior.get("own_view"),
+                                          "confidence_breakdown": senior.get("confidence_breakdown"),
+                                          "supported_value": fundamental.get("supported_value"),
                                           "entry_profile": fundamental.get("entry_profile")},
                     senior_review_notes=notes,
                     senior_notes=senior.get("senior_notes"),

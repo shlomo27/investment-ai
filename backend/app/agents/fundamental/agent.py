@@ -15,7 +15,7 @@ from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.core.config import settings
-from app.agents.evidence import evidence_block
+from app.agents.evidence import check_catalyst, evidence_block, required_return_pct, supported_value
 from app.agents.state import MarketDataState
 
 logger = structlog.get_logger(__name__)
@@ -60,7 +60,9 @@ A catalyst earns 1 point for each criterion met:
 3. QUANTIFIABLE: States expected % impact on EPS, FCF, or valuation multiple
 4. VERIFIABLE: Confirmable via SEC/regulatory filings or company press releases
 5. NOT_PRICED_IN: The supplied data shows the market has not discounted it yet; otherwise false
-The catalyst must appear in the supplied news, filings or earnings date. None there means catalyst_score 0.
+The catalyst must appear in the supplied news or be the supplied earnings date. Copy the
+headline word for word into evidence_quote: it is checked against what you were given, and
+an event that is not there counts for nothing. No such event: leave it empty and score 0.
 
 ══════════════════════════════════════════════
 MOAT CLASSIFICATION — Choose exactly ONE:
@@ -228,7 +230,7 @@ class FundamentalAnalystAgent:
                 content = content.split("```")[1].split("```")[0].strip()
 
             analysis = json.loads(content)
-            analysis = self._validate_and_normalize(analysis, market_data)
+            analysis = self._validate_and_normalize(analysis, market_data, quant_models)
             analysis["quantitative_models"] = quant_models
 
             logger.info(
@@ -273,8 +275,10 @@ class FundamentalAnalystAgent:
     def _compute_ev_and_allocation(
         analysis: Dict[str, Any],
         price: float,
+        supported: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        """Compute Expected Value and allocation recommendation from scenario analysis."""
+        """Expected value from the scenarios, but never above what the evidence
+        supports: both the targets and their odds are the model's own guesses."""
         scenario = analysis.get("scenario_analysis") or {}
         bull = scenario.get("bull") or {}
         base = scenario.get("base") or {}
@@ -295,6 +299,8 @@ class FundamentalAnalystAgent:
                     + float(base["price_target"]) * base_p
                     + float(bear["price_target"]) * bear_p
                 )
+                analysis["scenario_expected_value"] = round(ev, 2)
+                ev = min(ev, supported["value"]) if supported else min(ev, price)
                 ev_pct = (ev - price) / price * 100
                 analysis["expected_value"] = round(ev, 2)
                 analysis["expected_value_vs_current_pct"] = round(ev_pct, 1)
@@ -434,9 +440,6 @@ Next Earnings Date: {v(earnings.get('earnings_date'), 'NOT REPORTED')}
 
 {quant_section}
 {portfolio_section}
-=== COMPANY CONTEXT ===
-{data.get('company_description') or 'NOT REPORTED'}
-
 ---
 
 Based on the above data only, provide your analysis in this exact JSON format:
@@ -475,13 +478,14 @@ Based on the above data only, provide your analysis in this exact JSON format:
 
   "catalyst_validation": {{
     "primary_catalyst": "<specific named event>",
-    "is_specific": true,
-    "is_dated": true,
+    "is_specific": true|false,
+    "is_dated": true|false,
+    "evidence_quote": "<the supplied headline, word for word, or the supplied earnings date>",
     "expected_date": "<Q1 2026 or DD/MM/YYYY>",
-    "is_quantified": true,
+    "is_quantified": true|false,
     "quantified_impact": "<+X% EPS or +Xx multiple>",
-    "is_verifiable": true,
-    "not_priced_in": true,
+    "is_verifiable": true|false,
+    "not_priced_in": true|false,
     "catalyst_score": 0
   }},
 
@@ -913,6 +917,7 @@ CRITICAL RULES FOR JSON RESPONSE:
         self,
         analysis: Dict[str, Any],
         data: MarketDataState,
+        quant_models: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         # No sell calls: a stock that is not a buy is a hold.
         valid_rec_types = {"BUY", "HOLD", "STRONG_BUY"}
@@ -953,9 +958,14 @@ CRITICAL RULES FOR JSON RESPONSE:
         if not isinstance(analysis.get("thesis_breakers"), list):
             analysis["thesis_breakers"] = []
 
+        analysis["catalyst_validation"] = check_catalyst(analysis.get("catalyst_validation"), data)
+
         # Compute Expected Value + Allocation recommendation from scenario analysis
         price = float(data.get("price") or 0)
-        analysis = self._compute_ev_and_allocation(analysis, price)
+        supported = supported_value(data, quant_models, analysis["entry_profile"])
+        analysis["supported_value"] = supported
+        analysis["required_return_pct"] = required_return_pct(data)
+        analysis = self._compute_ev_and_allocation(analysis, price, supported)
 
         analysis["symbol"] = data["symbol"]
         analysis["analysis_timestamp"] = datetime.now(timezone.utc).isoformat()

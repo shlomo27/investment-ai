@@ -217,19 +217,21 @@ def _fetch_fred_cpi_series_sync(series_id: str, max_age_days: int = 200) -> Opti
         pass
     return None
 
-SYSTEM_PROMPT = """You are a macro and sector research analyst with deep expertise in global markets.
-You provide broad market context that complements detailed fundamental analysis.
+SYSTEM_PROMPT = """You put a stock in the context of the economy and its sector.
 
-You analyze:
-1. Sector rotation trends — is this sector gaining or losing institutional favor?
-2. Macro environment — interest rates, inflation, GDP trends affecting this stock
-3. Competitive landscape — market position vs peers
-4. Regulatory environment — current or pending regulations
-5. Global market factors — how international events affect this stock
-6. Analyst consensus trends — are analysts upgrading or downgrading this sector?
-
-Use your training knowledge about markets, sectors, and macroeconomics.
+Use only the figures supplied. Do not add anything you remember about the
+company, its competitors, its regulators, its sector or the markets: it is out
+of date and nobody can check it. A figure that is not supplied is unknown.
+When the figures do not point one way, the answer is NEUTRAL.
 Output must be strict JSON."""
+
+#: Asked for before without supplying anything to answer from, so the answers
+#: came from memory and reached the committee as facts.
+UNSUPPORTED = {
+    "competitive_position": "NOT REPORTED", "competitive_notes": "no data supplied",
+    "regulatory_risk": "NOT REPORTED", "regulatory_notes": "no data supplied",
+    "analyst_consensus_trend": "NOT REPORTED",
+}
 
 
 class MacroContextAgent:
@@ -316,6 +318,7 @@ class MacroContextAgent:
                 content = content.split("```")[1].split("```")[0].strip()
 
             result = json.loads(content)
+            result.update(UNSUPPORTED)
             result["symbol"] = symbol
             result["analyzed_at"] = datetime.now(timezone.utc).isoformat()
             result["realtime_macro"] = realtime_macro
@@ -365,7 +368,6 @@ class MacroContextAgent:
     def _build_prompt(self, data: MarketDataState, realtime_macro: Optional[Dict[str, Any]] = None,
                       israeli_macro: Optional[Dict[str, Any]] = None) -> str:
         v = self._v
-        description = data.get("company_description") or ""
         rt = realtime_macro or {}
         il = israeli_macro or {}
         macro_data_section = ""
@@ -403,32 +405,33 @@ shekel strength/weakness, and correlation with US rates.
             "Analyze macro context from US and global markets."
         )
 
+        strength = data.get("relative_strength") or {}
+        measured = "\n".join(
+            f"{name}: 3 months {strength[f'{key}_3m_pct']:+.1f}%, 12 months "
+            + (f"{strength[f'{key}_12m_pct']:+.1f}%" if strength.get(f"{key}_12m_pct") is not None else "not reported")
+            for key, name in (("sector_vs_market", f"The sector ({strength.get('etf')}) against the S&P 500"),
+                              ("vs_market", "The stock against the S&P 500"))
+            if strength.get(f"{key}_3m_pct") is not None) or "NOT REPORTED"
         return f"""Provide macro and sector context for {data['symbol']} ({data.get('exchange', 'US')}).
 
 {market_context}
-Company overview: {description[:300] if description else 'N/A'}
-Sector: {v(data.get('sector'), 'Unknown')}
-Industry: {v(data.get('industry'), 'Unknown')}
+Sector: {v(data.get('sector'), 'NOT REPORTED')}
+Industry: {v(data.get('industry'), 'NOT REPORTED')}
 Country: {country}
-Market Cap: {v(data.get('market_cap'), 0):,.0f} {'ILS' if is_tase else 'USD'}
-Beta: {v(data.get('beta'), 'N/A')}
-Revenue Growth YoY: {v(data.get('revenue_growth'), 'N/A')}
+Beta: {v(data.get('beta'), 'NOT REPORTED')}
+
+=== MEASURED PERFORMANCE ===
+{measured}
 {macro_data_section}{israeli_section}
 
 Respond ONLY with valid JSON:
 {{
   "sector_outlook": "POSITIVE|NEUTRAL|NEGATIVE",
-  "sector_trend": "<1-2 sentences on sector rotation and institutional flows>",
-  "macro_environment": "<1-2 sentences on macro factors: rates, inflation, growth>",
+  "sector_trend": "<1 sentence on the measured performance above>",
+  "macro_environment": "<1-2 sentences on the supplied rates, inflation and employment>",
   "macro_impact_on_stock": "TAILWIND|NEUTRAL|HEADWIND",
-  "competitive_position": "LEADER|STRONG|AVERAGE|WEAK",
-  "competitive_notes": "<1-2 sentences on competitive landscape>",
-  "regulatory_risk": "LOW|MEDIUM|HIGH",
-  "regulatory_notes": "<any relevant regulatory issues>",
-  "global_factors": "<relevant international/geopolitical factors>",
-  "analyst_consensus_trend": "UPGRADING|STABLE|DOWNGRADING",
-  "key_macro_risks": ["<risk1>", "<risk2>"],
-  "key_macro_catalysts": ["<catalyst1>", "<catalyst2>"],
+  "key_macro_risks": ["<from the supplied figures only>"],
+  "key_macro_catalysts": ["<from the supplied figures only>"],
   "macro_confidence": 0-100
 }}"""
 

@@ -4,16 +4,13 @@ Responsible for gathering all raw market data, news, and social sentiment
 before passing to the Fundamental Analyst.
 """
 import asyncio
-import json
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 import structlog
 
-from langchain_anthropic import ChatAnthropic
 from langchain.tools import tool
-from langchain_core.messages import HumanMessage, SystemMessage
 
-from app.agents.evidence import MIN_COMPLETENESS, apply_rules, completeness, price_stats
+from app.agents.evidence import MIN_COMPLETENESS, apply_rules, completeness, price_stats, relative_strength
 from app.core.config import settings
 from app.agents.state import MarketDataState, NewsItem, SocialSentiment, EarningsData
 from app.services.market_data.yahoo_service import YahooFinanceService
@@ -37,24 +34,10 @@ class DataFetcherAgent:
     """
 
     def __init__(self):
-        self._llm = None
         self.yahoo_service = YahooFinanceService()
         self.tase_service = TASEService()
         self.sentiment_service = SentimentService()
         self.news_service = NewsService()
-
-    def _get_llm(self):
-        """Lazy-initialize the LLM only when first needed."""
-        if not settings.ANTHROPIC_API_KEY:
-            return None
-        if self._llm is None:
-            self._llm = ChatAnthropic(
-                model=settings.CLAUDE_MODEL,
-                api_key=settings.ANTHROPIC_API_KEY,
-                max_tokens=settings.CLAUDE_MAX_TOKENS,
-                temperature=0.1,
-            )
-        return self._llm
 
     async def fetch_all_data(self, symbol: str, exchange: str) -> MarketDataState:
         """
@@ -116,17 +99,10 @@ class DataFetcherAgent:
             return self._state(symbol, exchange, price_data, sentiment_result, news_result,
                                insider_result, sec_result, None, fetch_errors, evidence)
 
-        # Use Claude to summarize and validate the raw data
-        summarized_context = await self._summarize_with_claude(
-            symbol=symbol,
-            price_data=price_data,
-            sentiment=sentiment_result,
-            news_items=news_result,
-            fetch_errors=fetch_errors,
-        )
-
+        # There was a paid call here that described the company given only its
+        # ticker and a few figures, so the description came from memory.
         state = self._state(symbol, exchange, price_data, sentiment_result, news_result, insider_result,
-                            sec_result, summarized_context.get("company_summary"), fetch_errors, evidence)
+                            sec_result, None, fetch_errors, evidence)
         logger.info(
             "DataFetcherAgent completed",
             symbol=symbol,
@@ -193,13 +169,20 @@ class DataFetcherAgent:
         """Price behaviour, filed statements, real earnings surprises, and the
         rules computed from them. All free. See app/agents/evidence.py."""
         stats = facts = None
+        strength: Dict[str, Any] = {}
         history: List[Dict[str, Any]] = []
         if not is_tase:
             from app.services.market_data.company_facts import get_company_facts
 
+            from app.agents.technical.shadow_indicators import SECTOR_ETF
+            etf = SECTOR_ETF.get(price_data.get("sector") or await self._stored_sector(symbol) or "")
+
             async def closes():
-                bars = await get_alpaca_service().get_bars_multi([symbol], days=400)
-                return price_stats([b["close"] for b in bars.get(symbol) or []])
+                bars = await get_alpaca_service().get_bars_multi(list(dict.fromkeys(
+                    [symbol, "SPY"] + ([etf] if etf else []))), days=400)
+                own, spy, peers = ([b["close"] for b in bars.get(s) or []] for s in (symbol, "SPY", etf))
+                strength.update(relative_strength(own, spy, peers, etf))
+                return price_stats(own)
 
             stats, facts, history = await asyncio.gather(
                 closes(), get_company_facts(symbol), get_finnhub_service().get_earnings_history(symbol),
@@ -232,7 +215,7 @@ class DataFetcherAgent:
 
         seen = {**price_data, "price_stats": stats, "company_facts": facts,
                 "news_items": news if isinstance(news, list) else []}
-        return {"price_stats": stats, "company_facts": facts, "rules": apply_rules(seen),
+        return {"price_stats": stats, "relative_strength": strength, "company_facts": facts, "rules": apply_rules(seen),
                 "completeness": completeness(seen)}
 
     @staticmethod
@@ -335,84 +318,6 @@ class DataFetcherAgent:
             symbol=symbol, skipped=sorted(skip),
         )
         return result or self._empty_price_data(symbol, "US")
-
-    async def _summarize_with_claude(
-        self,
-        symbol: str,
-        price_data: Dict[str, Any],
-        sentiment: SocialSentiment,
-        news_items: List[NewsItem],
-        fetch_errors: List[str],
-    ) -> Dict[str, Any]:
-        """Use Claude to create a brief structured summary of the raw data."""
-        llm = self._get_llm()
-        if llm is None:
-            logger.warning("Claude LLM unavailable (missing API key), skipping summarization", symbol=symbol)
-            return {
-                "company_summary": f"Market data collected for {symbol}.",
-                "data_quality_issues": [],
-                "exceptional_signals": [],
-                "data_completeness_score": 50,
-            }
-
-        try:
-            news_text = "\n".join([
-                f"- {n['title']} ({n['source']}): sentiment={n.get('sentiment', 0):.2f}"
-                for n in news_items[:5]
-            ])
-
-            prompt = f"""You are הפקיד (The Clerk), a data gathering AI agent for an investment platform.
-
-You have just collected raw market data for {symbol}. Your job is to:
-1. Provide a brief 2-3 sentence company summary
-2. Flag any data quality issues or inconsistencies
-3. Note any exceptional signals (e.g., extreme sentiment, missing critical data)
-
-Raw Data Summary:
-- Price: {price_data.get('price', 'N/A')}
-- Market Cap: {price_data.get('market_cap', 'N/A')}
-- P/E Ratio: {price_data.get('pe_ratio', 'N/A')}
-- Revenue Growth: {price_data.get('revenue_growth', 'N/A')}
-- Sentiment Score: {sentiment.get('score', 0):.2f} (from {sentiment.get('mentions', 0)} mentions)
-- Trending: {sentiment.get('trending', False)}
-- News Count: {len(news_items)}
-Recent News:
-{news_text if news_text else 'No news available'}
-- Fetch Errors: {fetch_errors if fetch_errors else 'None'}
-
-Respond in JSON format:
-{{
-  "company_summary": "...",
-  "data_quality_issues": [...],
-  "exceptional_signals": [...],
-  "data_completeness_score": 0-100
-}}"""
-
-            response = await asyncio.get_event_loop().run_in_executor(
-                None,
-                lambda: llm.invoke([
-                    SystemMessage(content="You are a financial data aggregation AI. Respond only in valid JSON."),
-                    HumanMessage(content=prompt)
-                ])
-            )
-
-            content = response.content
-            # Extract JSON from response
-            if "```json" in content:
-                content = content.split("```json")[1].split("```")[0].strip()
-            elif "```" in content:
-                content = content.split("```")[1].split("```")[0].strip()
-
-            return json.loads(content)
-
-        except Exception as e:
-            logger.warning("Claude summarization failed", symbol=symbol, error=str(e))
-            return {
-                "company_summary": f"Market data collected for {symbol}.",
-                "data_quality_issues": [],
-                "exceptional_signals": [],
-                "data_completeness_score": 50,
-            }
 
     def _empty_price_data(self, symbol: str, exchange: str) -> Dict[str, Any]:
         return {

@@ -26,7 +26,7 @@ import structlog
 
 logger = structlog.get_logger()
 
-REDIS_RESULT = "investment_ai:quality_tests:result:v2"
+REDIS_RESULT = "investment_ai:quality_tests:result:v3"
 REDIS_STATUS = "investment_ai:quality_tests:status"
 
 HORIZONS = (30, 60, 90)

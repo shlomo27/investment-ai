@@ -201,6 +201,8 @@ async def clear_decision_engine_down() -> None:
 def is_engine_down_result(result: dict) -> bool:
     """True if a workflow result carries the dead-engine signature."""
     fa = (result or {}).get("fundamental_analysis") or {}
+    if ((result or {}).get("senior_decision") or {}).get("error"):
+        return True
     return fa.get("confidence_score", None) == 0.0 and \
         str(fa.get("analyst_notes", "")).startswith("Analysis failed")
 

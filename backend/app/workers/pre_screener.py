@@ -1,13 +1,13 @@
 """
 Pre-Screener — ranks ~900 universe stocks and selects TOP_N for full Claude analysis.
 
-Uses only yf.download() (bulk price/volume download) — avoids per-symbol
-Yahoo Finance API calls that get rate-limited from Railway IPs.
+Score: the percentile of the rise over a year, leaving out the last month.
 
-Scoring model (percentile-based):
-  50%  3-month price momentum
-  30%  6-month price momentum
-  20%  volume trend (recent 20-day avg vs 60-day avg)
+It replaced a mix of the 3- and 6-month rise and volume after both were replayed
+over 84 months on the 900 most traded stocks of each month, delisted ones
+included, after costs (app/services/ranking_test.py). Against the average stock
+this one made +0.6% a month and the old one -0.2%, better in both halves and
+with half the turnover. The likely range, -0.4% to +1.6%, still includes zero.
 
 The pool holds candidates to buy only. Ranks 81-100 used to be labelled SHORT,
 though they are among the hundred strongest risers of nine hundred.
@@ -60,14 +60,12 @@ class StockMetrics:
     symbol:      str
     price:       Optional[float] = None
     avg_volume:  Optional[float] = None
-    momentum_3m: Optional[float] = None
-    momentum_6m: Optional[float] = None
-    vol_trend:   Optional[float] = None   # recent_vol / older_vol ratio
+    year_rise:   Optional[float] = None   # percent, to a month ago
     score:       float = 0.0
     passes_filter: bool = False
 
 
-def _download_chunk(symbols: List[str], period: str = "6mo") -> Dict[str, pd.DataFrame]:
+def _download_chunk(symbols: List[str], period: str = "2y") -> Dict[str, pd.DataFrame]:
     """Download OHLCV for a chunk of symbols. Returns {symbol: df}."""
     import time
     for attempt in range(3):
@@ -105,27 +103,14 @@ def _compute_metrics(symbol: str, df: pd.DataFrame) -> StockMetrics:
 
     m.price = float(closes.iloc[-1])
 
-    # 3-month momentum (~63 trading days)
-    idx_3m = max(0, len(closes) - 63)
-    if len(closes) > idx_3m:
-        start = float(closes.iloc[idx_3m])
+    # From 12 months ago to one month ago. A stock without a full year of
+    # history cannot be ranked by it.
+    if len(closes) >= 253:
+        start = float(closes.iloc[-253])
         if start > 0:
-            m.momentum_3m = (m.price - start) / start * 100
+            m.year_rise = (float(closes.iloc[-22]) / start - 1) * 100
 
-    # 6-month momentum (full period)
-    if len(closes) >= 20:
-        start6 = float(closes.iloc[0])
-        if start6 > 0:
-            m.momentum_6m = (m.price - start6) / start6 * 100
-
-    # Volume trend: last 20 days vs previous 40 days
-    if volumes is not None and len(volumes) >= 60:
-        recent = float(volumes.iloc[-20:].mean())
-        older  = float(volumes.iloc[-60:-20].mean())
-        m.avg_volume = recent
-        if older > 0:
-            m.vol_trend = recent / older
-    elif volumes is not None and len(volumes) >= 20:
+    if volumes is not None and len(volumes) >= 20:
         m.avg_volume = float(volumes.iloc[-20:].mean())
 
     return m
@@ -142,14 +127,9 @@ def _pct(values, val):
 
 def _score_all(stocks: List[StockMetrics]) -> None:
     universe = [s for s in stocks if s.passes_filter]
-    mom3  = [s.momentum_3m for s in universe]
-    mom6  = [s.momentum_6m for s in universe]
-    vtrnd = [s.vol_trend   for s in universe]
+    rises = [s.year_rise for s in universe]
     for s in universe:
-        p3 = _pct(mom3,  s.momentum_3m)
-        p6 = _pct(mom6,  s.momentum_6m)
-        pv = _pct(vtrnd, s.vol_trend)
-        s.score = round(p3 * 0.50 + p6 * 0.30 + pv * 0.20, 2)
+        s.score = _pct(rises, s.year_rise)
 
 
 def _partition_pool(current: Dict[str, tuple], selected: set, now: datetime) -> tuple:
@@ -325,7 +305,7 @@ async def get_last_churn() -> Optional[dict]:
 
 
 async def run_pre_screener(db) -> dict:
-    """Rank universe stocks by momentum score and activate top 100."""
+    """Rank the universe by its rise over a year and activate the top 100."""
     from app.db.models.asset import Asset
     from sqlalchemy import select
 
@@ -350,7 +330,7 @@ async def run_pre_screener(db) -> dict:
     await _set_status(phase="מוריד נתוני מחיר (Alpaca)")
     try:
         from app.services.market_data.alpaca_service import get_alpaca_service
-        bars = await get_alpaca_service().get_bars_multi(all_symbols, days=200)
+        bars = await get_alpaca_service().get_bars_multi(all_symbols, days=400, adjustment="all")
         for sym, rows in bars.items():
             if len(rows) >= 20:
                 all_data[sym] = pd.DataFrame(rows).rename(columns={
@@ -382,7 +362,7 @@ async def run_pre_screener(db) -> dict:
             await asyncio.sleep(3)
 
     logger.info(f"[pre_screener] {len(all_data)}/{len(all_symbols)} symbols have data — computing metrics")
-    await _set_status(phase="מחשב ציוני מומנטום")
+    await _set_status(phase="מדרג לפי עלייה בשנה")
     metrics = []
     for sym in all_symbols:
         if sym in all_data:
@@ -391,7 +371,7 @@ async def run_pre_screener(db) -> dict:
             m.passes_filter = (
                 m.price is not None and m.price >= MIN_PRICE and
                 m.avg_volume is not None and m.avg_volume >= min_vol and
-                m.momentum_3m is not None
+                m.year_rise is not None
             )
         else:
             m = StockMetrics(symbol=sym)
@@ -405,7 +385,8 @@ async def run_pre_screener(db) -> dict:
     # properly ranked pool, churned ~90 stocks in and out in one morning, and
     # pointed the weekly deep scan — real Claude spend — at noise. Yesterday's
     # ranking is always better than today's coin flip.
-    coverage_pct = (len(all_data) / len(all_symbols) * 100) if all_symbols else 0
+    # Counted by a full year of history: a price alone cannot be ranked.
+    coverage_pct = (sum(m.year_rise is not None for m in metrics) / len(all_symbols) * 100) if all_symbols else 0
     if coverage_pct < MIN_COVERAGE_PCT:
         msg = (
             f"ספק הנתונים החזיר מחירים ל-{len(all_data)}/{len(all_symbols)} מניות בלבד "

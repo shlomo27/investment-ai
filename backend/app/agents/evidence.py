@@ -10,6 +10,8 @@ memory. It now receives these results and cannot overrule them.
 """
 from __future__ import annotations
 
+import re
+from statistics import median
 from typing import Any, Dict, List, Optional
 
 import numpy as np
@@ -44,6 +46,121 @@ def price_stats(closes: List[float]) -> Optional[Dict[str, float]]:
         "volatility_60d_pct": round(float(np.diff(np.log(c[-61:])).std() * np.sqrt(252) * 100), 1),
     }
     return {k: v for k, v in out.items() if v is not None}
+
+
+def relative_strength(closes: List[float], spy: List[float], sector: List[float],
+                      etf: Optional[str]) -> Dict[str, Any]:
+    """The stock against the market and its sector, and the sector against the
+    market. Measured, so that no model has to recall how a sector is doing."""
+    def ret(x: List[float], n: int) -> Optional[float]:
+        return (x[-1] / x[-1 - n] - 1) * 100 if len(x) > n and x[-1 - n] else None
+
+    out: Dict[str, Any] = {"etf": etf}
+    for label, n in (("3m", 63), ("12m", 252)):
+        own, market, peers = ret(closes, n), ret(spy, n), ret(sector, n)
+        for key, a, b in (("vs_market", own, market), ("vs_sector", own, peers), ("sector_vs_market", peers, market)):
+            if a is not None and b is not None:
+                out[f"{key}_{label}_pct"] = round(a - b, 1)
+    return out
+
+
+# ── what a decision may rest on ─────────────────────────────────────────────
+
+#: A stop closer than half an ordinary month's move is reached by chance.
+MIN_REWARD_TO_RISK = 2.0
+
+
+def required_return_pct(data: Dict[str, Any]) -> float:
+    """What a stock of this risk should return in a year to be worth holding."""
+    beta = data.get("beta")
+    return round(4.5 + 5.5 * min(max(float(beta) if beta is not None else 1.0, 0.3), 3.0), 1)
+
+
+def supported_value(data: Dict[str, Any], models: Optional[Dict[str, Any]],
+                    profile: Optional[str]) -> Optional[Dict[str, Any]]:
+    """The highest value the evidence itself supports, whatever a model hopes.
+
+    A value purchase: the middle of the analysts' consensus, the cash-flow
+    model and the sector's usual P/E. A momentum purchase is not bought for
+    being cheap, so only the consensus speaks for it. None when nothing does.
+    """
+    price, models = float(data.get("price") or 0), models or {}
+    found = {"analyst consensus": data.get("analyst_target_price")}
+    if profile != "MOMENTUM":
+        if not is_financial(data):
+            found["cash-flow model"] = (models.get("dcf") or {}).get("intrinsic_value")
+        found["sector P/E"] = (((models.get("comps") or {}).get("comparisons") or {}).get("pe") or {}).get("implied_price")
+    found = {k: float(v) for k, v in found.items() if v and float(v) > 0}
+    if price <= 0 or not found:
+        return None
+    value = median(found.values())
+    return {"value": round(value, 2), "upside_pct": round((value / price - 1) * 100, 1),
+            "sources": {k: round(v, 2) for k, v in found.items()}}
+
+
+_WORD = re.compile(r"[a-z0-9]+")
+
+
+def check_catalyst(cat: Any, data: Dict[str, Any]) -> Dict[str, Any]:
+    """The five points counted here, and only for an event that was supplied.
+    `routine` marks an ordinary earnings date, which every company has."""
+    cat = dict(cat) if isinstance(cat, dict) else {}
+    points = sum(cat.get(k) is True for k in ("is_specific", "is_dated", "is_quantified", "is_verifiable", "not_priced_in"))
+    quote = set(_WORD.findall(str(cat.get("evidence_quote") or "").lower()))
+    headline = len(quote) >= 4 and any(
+        len(quote & set(_WORD.findall(str(n.get("title") or "").lower()))) >= 0.7 * len(quote)
+        for n in data.get("news_items") or [])
+    text = f"{cat.get('primary_catalyst') or ''} {cat.get('evidence_quote') or ''}".lower()
+    routine = not headline and bool((data.get("earnings_data") or {}).get("earnings_date")) and \
+        any(w in text for w in ("earnings", "quarterly results", "guidance"))
+    cat.update(in_evidence=headline or routine, routine=routine, catalyst_score=points if headline or routine else 0)
+    return cat
+
+
+#: Points each part of the committee's score may add or take away.
+SCORE_PARTS = {"valuation": (-15, 15), "quality": (-10, 10), "catalyst": (0, 10), "agreement": (-10, 10), "red_flags": (-15, 0)}
+
+
+def decision_score(parts: Any, data: Dict[str, Any], supported: Optional[Dict[str, Any]],
+                   catalyst: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The confidence, added up here from its parts. The model used to write
+    the total itself, and it did not have to match. None if a part is missing."""
+    if not isinstance(parts, dict):
+        return None
+    out: Dict[str, int] = {}
+    for name, (low, high) in SCORE_PARTS.items():
+        v = parts.get(name)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v:
+            return None
+        out[name] = int(round(min(max(v, low), high)))
+    # No more for the price than its measured gap over the required return.
+    gap = supported["upside_pct"] - required_return_pct(data) if supported else 0.0
+    out["valuation"] = min(out["valuation"], int(round(min(max(gap, -15), 15))))
+    if not catalyst.get("in_evidence"):
+        out["catalyst"] = 0
+    elif catalyst.get("routine"):
+        out["catalyst"] = min(out["catalyst"], 3)
+    out["data"] = -min(10, round((100 - (data.get("completeness") or {}).get("pct", 0)) / 3))
+    return {"score": float(min(max(50 + sum(out.values()), 0), 100)), "parts": out}
+
+
+def trade_problem(data: Dict[str, Any], target: Optional[float], stop: Optional[float]) -> Optional[str]:
+    """Why these levels cannot be published, or None."""
+    price = float(data.get("price") or 0)
+    if price <= 0 or not target or not stop:
+        return "No target or no stop loss was set"
+    if target <= price:
+        return f"The supported target ({target:.2f}) is not above the price ({price:.2f})"
+    if stop >= price:
+        return f"The stop loss ({stop:.2f}) is not below the price ({price:.2f})"
+    vol = (data.get("price_stats") or {}).get("volatility_60d_pct")
+    risk = (1 - stop / price) * 100
+    if vol and risk < 0.5 * vol / 12 ** 0.5:
+        return f"The stop loss is {risk:.1f}% away, within the stock's ordinary monthly movement"
+    ratio = (target - price) / (price - stop)
+    if ratio < MIN_REWARD_TO_RISK - 0.005:
+        return f"The reward is {ratio:.1f} times the risk, below the required {MIN_REWARD_TO_RISK:.0f}"
+    return None
 
 
 def is_financial(data: Dict[str, Any]) -> bool:
@@ -184,6 +301,11 @@ def evidence_block(data: Dict[str, Any]) -> str:
         ]
     else:
         lines.append("NOT REPORTED")
+    r = data.get("relative_strength") or {}
+    for key, name in (("vs_market", "Against the S&P 500"), ("vs_sector", f"Against its sector ({r.get('etf')})"),
+                      ("sector_vs_market", "Its sector against the S&P 500")):
+        if r.get(f"{key}_3m_pct") is not None:
+            lines.append(f"{name}: 3 months {_v(r.get(f'{key}_3m_pct'), '%', True)} | 12 months {_v(r.get(f'{key}_12m_pct'), '%', True)}")
 
     lines += ["", "=== FINANCIAL STATEMENTS (company filings with the SEC) ==="]
     if f:
