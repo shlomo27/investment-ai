@@ -1070,8 +1070,8 @@ type ReplayPart = { analysed: number; "30": ReplayResult; "60": ReplayResult };
 export type ReplayReport = {
   status: null | { state: "running" | "done" | "failed"; done: number; total: number; error?: string; at: string };
   cost_each_usd: number; ready: boolean; current: string; skipped: number;
-  versions: Array<{ version: string; current: boolean; learn: ReplayPart; exam: ReplayPart }>;
-  rows: Array<{ id: number; as_of: string; symbol: string; score: number; positive: boolean; analyst: string | null;
+  versions: Array<{ version: string; current: boolean; learn: ReplayPart; exam: ReplayPart; excluded: ReplayPart }>;
+  rows: Array<{ id: number; as_of: string; symbol: string; score: number | null; positive: boolean; analyst: string | null;
     chair: string | null; excluded: string[]; after: number | null; market: number | null; x30: number | null; x60: number | null }>;
 };
 type ExperimentResult = {

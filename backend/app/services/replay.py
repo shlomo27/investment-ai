@@ -89,8 +89,7 @@ def state_on(symbol: str, exchange: str, sector: Optional[str], day: date, bars:
                          "beta": _beta(closes, spy.c[:m]), "sector": sector, "currency": "USD", "country": "US",
                          "earnings_data": {}}
     if f:
-        shares = cf._pick(known, cf.SHARES, "shares")
-        shares = {e: v for (s, e), v in shares.items() if cf._is_quarter(cf._days((s, e)))}
+        shares = cf.share_counts(known)
         equity = cf._first(known, ("StockholdersEquity",), date.fromisoformat(f["as_of"]))
         cap = p["price"] * shares[max(shares)] if shares else None
         profit, sales = f.get("net_income_ttm"), f.get("revenue_ttm")
@@ -175,6 +174,14 @@ async def one(symbol: str, exchange: str, sector: Optional[str], day: date, vers
     if data["completeness"]["pct"] < MIN_COMPLETENESS:
         return skip("missing: " + ", ".join(data["completeness"]["missing"]))
 
+    row["detail"] = {"price": data["price"], "price_stats": data["price_stats"],
+                     "after": {str(a): followed(bars[symbol], day, a, today) for a in AHEAD},
+                     "market": {str(a): followed(bars["SPY"], day, a, today) for a in AHEAD}}
+    broken = [f"{x['rule']} ({x['detail']})" for x in data["rules"] if x["status"] == "VIOLATED"]
+    if broken:  # a fixed rule decided: free, and kept to see whether the rules help
+        row["detail"].update(excluded=broken, skipped="rule")
+        return row
+
     token = REPLAY_NOW.set(now)
     try:
         digest = await get_news_agent().analyze(data)
@@ -190,14 +197,12 @@ async def one(symbol: str, exchange: str, sector: Optional[str], day: date, vers
     why = chair.get("own_reasoning") or chair.get("rejection_reasoning") or ""
     row.update(analysed=True, score=float(chair.get("decision_confidence") or 0),
                positive=analyst.get("recommendation_type") in buys and chair.get("own_view") in buys)
-    row["detail"] = {
+    row["detail"] |= {
         "analyst": analyst.get("recommendation_type"), "chair": chair.get("own_view"), "profile": analyst.get("entry_profile"),
         "parts": chair.get("confidence_breakdown"), "excluded": analyst.get("hard_exclusions_triggered"),
-        "supported": analyst.get("supported_value"), "price": data["price"], "headlines": len(news),
-        "completeness": data["completeness"], "price_stats": data["price_stats"], "why": why, "thesis": analyst.get("thesis"),
-        "against": chair.get("strongest_argument_against"),
-        "after": {str(a): followed(bars[symbol], day, a, today) for a in AHEAD},
-        "market": {str(a): followed(bars["SPY"], day, a, today) for a in AHEAD}}
+        "supported": analyst.get("supported_value"), "headlines": len(news),
+        "completeness": data["completeness"], "why": why, "thesis": analyst.get("thesis"),
+        "against": chair.get("strongest_argument_against")}
     return row
 
 
@@ -345,10 +350,13 @@ async def report(db) -> Dict[str, Any]:
         done = [(r, flat(r)) for r in mine if r.analysed]
         entry: Dict[str, Any] = {"version": v, "current": v == now}
         for part in ("learn", "exam"):
-            g = [f for r, f in done if (r.as_of in learn) == (part == "learn")]
+            g = [f for r, f in done if (r.as_of in learn) == (part == "learn") and not f["excluded"]]
             entry[part] = {str(a): measure([{**f, "x": f[f"x{a}"]} for f in g], a) for a in AHEAD} | {"analysed": len(g)}
+        ruled = [f for r, f in ((r, flat(r)) for r in mine) if f["excluded"] and r.as_of in learn]
+        entry["excluded"] = {str(a): measure([{**f, "x": f[f"x{a}"]} for f in ruled], a) for a in AHEAD} | {"analysed": len(ruled)}
         out["versions"].append(entry)
         if v == (now if now in versions else versions[-1]):
-            out["rows"] = [f | {"as_of": f["as_of"].isoformat()} for r, f in done if r.as_of in learn]
-            out["skipped"] = sum(not r.analysed for r in mine)
+            out["rows"] = [f | {"as_of": f["as_of"].isoformat()} for f in map(flat, mine)
+                           if f["as_of"] in learn and (f["score"] is not None or f["excluded"])]
+            out["skipped"] = sum(not r.analysed and not (r.detail or {}).get("excluded") for r in mine)
     return out

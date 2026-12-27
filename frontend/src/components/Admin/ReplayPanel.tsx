@@ -20,7 +20,7 @@ const ReplayPanel: React.FC = () => {
   const [ask, setAsk] = useState<{ count: number; part: "learn" | "exam" } | null>(null);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
-  const [texts, setTexts] = useState<Record<number, { why?: string; against?: string }>>({});
+  const [texts, setTexts] = useState<Record<number, { why?: string; against?: string; failed?: boolean }>>({});
 
   const load = useCallback(async () => {
     try { setData(await performanceApi.replay()); setFailed(false); } catch { setFailed(true); }
@@ -41,8 +41,8 @@ const ReplayPanel: React.FC = () => {
   };
   const show = (id: number) => {
     setOpen(open === id ? null : id);
-    if (texts[id]) return;
-    performanceApi.replayReason(id).then((x) => setTexts((o) => ({ ...o, [id]: x }))).catch(() => setTexts((o) => ({ ...o, [id]: {} })));
+    if (texts[id] && !texts[id].failed) return;
+    performanceApi.replayReason(id).then((x) => setTexts((o) => ({ ...o, [id]: x }))).catch(() => setTexts((o) => ({ ...o, [id]: { failed: true } })));
   };
   const cost = (n: number) => `$${Math.max(1, Math.round(n * (data?.cost_each_usd ?? 0.2)))}`;
   const now = data?.versions.find((v) => v.current);
@@ -84,6 +84,12 @@ const ReplayPanel: React.FC = () => {
              "Still few stocks. With 5, luck alone can move the average by about 9% either way. For now read the reasoning for mistakes rather than draw conclusions from the percentages.")}
         </p>
       )}
+      {now && now.excluded.analysed > 0 && now.excluded["30"].n > 0 && (
+        <p className="text-gray-400">
+          {L(`נפסלו בכלל קבוע, בלי עלות: ${now.excluded.analysed}. אחרי 30 יום מול השוק:`, `Excluded by a fixed rule, at no cost: ${now.excluded.analysed}. After 30 days against the market:`)}{" "}
+          <bdi dir="ltr" className={color(now.excluded["30"].all)}>{pct(now.excluded["30"].all)}</bdi>
+        </p>
+      )}
       {now && now.exam.analysed > 0 && block(L("מבחן סופי", "Final exam"), now.exam)}
 
       {data && data.rows.length > 0 && (
@@ -93,7 +99,7 @@ const ReplayPanel: React.FC = () => {
               <div className="flex items-center gap-x-3 gap-y-1 flex-wrap">
                 <span className="font-bold font-mono">{r.symbol}</span>
                 <span className="text-gray-500">{new Date(r.as_of).toLocaleDateString(he ? "he-IL" : undefined)}</span>
-                <span className="text-gray-400">{Math.round(r.score)}%</span>
+                {r.excluded.length === 0 && r.score != null && <span className="text-gray-400">{Math.round(r.score)}%</span>}
                 <span className={r.positive ? "text-green-400" : "text-gray-400"}>
                   {r.excluded.length ? L("נפסלה בכלל קבוע", "excluded by a rule")
                     : r.positive ? L("שניהם היו קונים", "both would buy")
@@ -111,7 +117,8 @@ const ReplayPanel: React.FC = () => {
                 <div dir="auto" className="mt-2 pt-2 border-t border-gray-800 text-gray-400 leading-relaxed space-y-1">
                   {!texts[r.id] ? L("טוען...", "Loading...") : (<>
                     {r.excluded.length > 0 && <p dir="ltr">{r.excluded.join("; ")}</p>}
-                    <p>{texts[r.id].why || "—"}</p>
+                    {texts[r.id].failed ? <p className="text-red-400">{L("הטקסט לא נטען. סגור ופתח שוב.", "The text did not load. Close and open it again.")}</p>
+                      : r.excluded.length === 0 && <p>{texts[r.id].why || "—"}</p>}
                     {texts[r.id].against && <p><b>{L("נגד:", "Against:")}</b> {texts[r.id].against}</p>}
                   </>)}
                 </div>

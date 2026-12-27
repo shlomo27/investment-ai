@@ -107,7 +107,7 @@ async def run_week() -> int:
     random.Random(f"{e.id}:{week}:{len(drawn)}").shuffle(order)
 
     paid = failures = 0
-    for symbol in order[:need * 3]:
+    for symbol in order[:need * 5]:
         if need <= 0:
             break
         async with AsyncSessionLocal() as db:  # stopped meanwhile?
@@ -120,7 +120,10 @@ async def run_week() -> int:
             failures += 1
         else:
             failures = 0
-            ok = not state.get("data_fetcher_error")
+            # Excluded by a fixed rule: no AI judged it, and nothing was paid.
+            ruled_out = bool((state.get("fundamental_analysis") or {}).get("auto_disqualified")) and not any(
+                state.get(k) for k in ("news_analysis", "macro_analysis"))
+            ok = not state.get("data_fetcher_error") and not ruled_out
             senior, analyst = state.get("senior_decision") or {}, state.get("fundamental_analysis") or {}
             raw = state.get("data_fetcher_output") or {}
             async with AsyncSessionLocal() as db:

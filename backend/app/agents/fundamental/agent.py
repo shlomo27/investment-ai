@@ -202,6 +202,17 @@ class FundamentalAnalystAgent:
         quant_models = self._compute_financial_models(market_data)
         logger.info("Quantitative models computed", symbol=market_data["symbol"], models=list(quant_models.keys()))
 
+        # The computed rules decide, whatever a model says: no paid call.
+        broken = [f"{r['rule']} ({r['detail']})" for r in market_data.get("rules") or [] if r["status"] == "VIOLATED"]
+        if broken:
+            out = self._fallback_analysis(market_data, "", quant_models)
+            text = "Excluded by a fixed rule: " + "; ".join(broken)
+            out.pop("error")
+            out.update(confidence_score=30.0, thesis=text, analyst_notes=text, bull_case="", bear_case="", risk_factors=broken,
+                       hard_exclusions_triggered=broken, auto_disqualified=True,
+                       data_completeness=(market_data.get("completeness") or {}).get("pct", 0))
+            return out
+
         prompt = self._build_analysis_prompt(
             market_data, portfolio_context, news_analysis, macro_analysis,
             quant_models=quant_models,

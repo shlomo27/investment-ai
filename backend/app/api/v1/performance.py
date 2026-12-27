@@ -393,7 +393,8 @@ async def get_replay_reason(pick_id: int, current_user: User = Depends(get_curre
     if not current_user.is_admin:
         raise HTTPException(status_code=403, detail="Admin only")
     from app.db.models.experiment import ReplayPick
-    from app.services.translation.service import normalize, translate_texts
+    from app.core.languages import normalize
+    from app.services.translation.service import translate_texts
     from app.services.replay import DAYS
     pick = await db.get(ReplayPick, pick_id)
     if pick is None or pick.as_of not in DAYS["learn"]:

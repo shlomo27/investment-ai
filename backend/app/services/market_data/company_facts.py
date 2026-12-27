@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import math
 import re
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
@@ -42,7 +43,7 @@ TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
 FILINGS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
 INSTANCE_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{accession}/{name}"
-CACHE_KEY = "investment_ai:company_facts:v3:{symbol}"
+CACHE_KEY = "investment_ai:company_facts:shares2:{symbol}"
 CACHE_SECONDS = 3 * 86400
 #: The SEC numbers a ticker has had, newest last. Kept without expiry.
 NUMBERS_KEY = "investment_ai:sec_numbers"
@@ -67,6 +68,9 @@ CAPEX = ("PaymentsToAcquireProductiveAssets", "PaymentsToAcquirePropertyPlantAnd
          "PaymentsToAcquireOilAndGasPropertyAndEquipment", "PaymentsToExploreAndDevelopOilAndGasProperties",
          "PaymentsForCapitalImprovements", "PaymentsToAcquireOtherProductiveAssets",
          "PaymentsToAcquireOtherPropertyPlantAndEquipment", "PaymentsToAcquireMachineryAndEquipment")
+#: Oil and gas producers: what they drill, first. "Productive assets" also holds
+#: companies they bought, which made Matador look as if it burned cash.
+DRILLING = "PaymentsToExploreAndDevelopOilAndGasProperties"
 OPERATING_INCOME = ("OperatingIncomeLoss",)
 DEPRECIATION = ("DepreciationDepletionAndAmortization", "DepreciationAmortizationAndAccretionNet",
                 "DepreciationAndAmortization", "UtilitiesOperatingExpenseDepreciationAndAmortization",
@@ -324,6 +328,33 @@ def _pct(a: Optional[float], b: Optional[float]) -> Optional[float]:
     return None if a is None or not b else round(a / b * 100, 1)
 
 
+def share_counts(facts: dict) -> Dict[date, float]:
+    """Diluted shares by quarter end. Some companies file them in thousands or
+    in millions without saying so: Cytokinetics came out with 139,045 shares
+    and a market value of $8 million."""
+    out = {e: v for (s, e), v in _pick(facts, SHARES, "shares").items() if _is_quarter(_days((s, e)))}
+    small = [e for e, v in out.items() if v < 2e6]
+    if not small:
+        return dict(sorted(out.items()))
+    usual = sorted(v for v in out.values() if v >= 2e6)
+    if usual:
+        # Other quarters show the real size: take the scale that comes closest.
+        size = usual[len(usual) // 2]
+        for e in small:
+            out[e] *= min((1.0, 1e3, 1e6), key=lambda k: abs(math.log(max(out[e], 1e-9) * k / size)))
+        return dict(sorted(out.items()))
+    eps = {e: v for (s, e), v in _pick(facts, ("EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted",
+                                                "EarningsPerShareBasic"), "USD/shares").items() if _is_quarter(_days((s, e)))}
+    profit = {e: v for (s, e), v in _pick(facts, NET_INCOME).items() if _is_quarter(_days((s, e)))}
+    last = max(out)
+    # Earnings over earnings per share is the number of shares. Agreeing with
+    # it, a small count is real: Seaboard has under a million.
+    if eps.get(last) and profit.get(last) and 0.5 < profit[last] / eps[last] / out[last] < 2:
+        return dict(sorted(out.items()))
+    scale = 1e6 if out[last] < 1e4 else 1e3
+    return {e: v * scale for e, v in sorted(out.items())}
+
+
 def summarise(facts: dict, today: Optional[date] = None) -> Optional[Dict[str, Any]]:
     """The figures the analysis needs, or None when there is no current filing.
     `facts` is {"us-gaap": {tag: {"units": {unit: [...]}}}, "sic": "6021"}."""
@@ -351,6 +382,8 @@ def summarise(facts: dict, today: Optional[date] = None) -> Optional[Dict[str, A
     ni_p = _pick(facts, NET_INCOME)
     ni_q = _quarters(ni_p)
     ocf_p, capex_p = _merge(facts, OPERATING_CASH), _merge(facts, CAPEX)
+    if sic[:2] == "13":
+        capex_p = {**capex_p, **_durations(facts, DRILLING, "USD")}
     ocf_y, capex_y = _years(ocf_p), _years(capex_p)
 
     # Capital spending that was not reported is unknown, not zero.
@@ -395,8 +428,7 @@ def summarise(facts: dict, today: Optional[date] = None) -> Optional[Dict[str, A
     debt, cash, liquid = _debt(facts, end), _first(facts, CASH, end), _first(facts, LIQUID, end)
     net_debt = debt - cash - (liquid or 0) if debt is not None and cash is not None else None
 
-    shares_q = {e: v for (s, e), v in _pick(facts, SHARES, "shares").items() if _is_quarter(_days((s, e)))}
-    shares_q = dict(sorted(shares_q.items()))
+    shares_q = share_counts(facts)
     share_change = _yoy(shares_q, max(shares_q)) if shares_q and (end - max(shares_q)).days <= 130 else None
 
     paid, dividends = {}, None

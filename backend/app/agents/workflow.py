@@ -143,6 +143,9 @@ async def node_enrich_data(state: AgentWorkflowState) -> AgentWorkflowState:
         )
 
     market_data = state["data_fetcher_output"]
+    # Already excluded by a computed rule: nothing below is worth paying for.
+    if any(r["status"] == "VIOLATED" for r in market_data.get("rules") or []):
+        return {**state, "news_analysis": None, "macro_analysis": None, "enrichment_error": None, "workflow_status": "enriched"}
     try:
         news_result, macro_result = await asyncio.gather(
             get_news_agent().analyze(market_data),
