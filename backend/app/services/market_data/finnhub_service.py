@@ -317,13 +317,14 @@ class FinnhubService:
             logger.debug("Finnhub insider transactions failed", symbol=symbol, error=str(e))
             return None
 
-    async def get_news(self, symbol: str, days_back: int = 7) -> List[NewsItem]:
-        """Company news from Finnhub — supplements NewsAPI."""
+    async def get_news(self, symbol: str, days_back: int = 7, until: Optional[datetime] = None) -> List[NewsItem]:
+        """Company news from Finnhub — supplements NewsAPI. `until`: as of a past day."""
         if not self.is_configured():
             return []
         try:
-            from_date = (datetime.now(timezone.utc) - timedelta(days=days_back)).strftime("%Y-%m-%d")
-            to_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+            last = until or datetime.now(timezone.utc)
+            from_date = (last - timedelta(days=days_back)).strftime("%Y-%m-%d")
+            to_date = last.strftime("%Y-%m-%d")
 
             async with httpx.AsyncClient(timeout=10) as client:
                 resp = await client.get(

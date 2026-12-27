@@ -9,8 +9,12 @@ forward-looking. A recommendation built on a spent catalyst is simply wrong.
 
 Injected into the system prompt of every agent that reasons about time.
 """
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Optional
+
+#: Set only by the replay of past dates (app/services/replay.py).
+REPLAY_NOW: ContextVar[Optional[datetime]] = ContextVar("replay_now", default=None)
 
 
 def current_date_block(as_of_iso: Optional[str] = None) -> str:
@@ -19,7 +23,7 @@ def current_date_block(as_of_iso: Optional[str] = None) -> str:
     as_of_iso: when the market data was actually fetched, so the model can tell
     a current figure from one carried over from an earlier run.
     """
-    now = datetime.now(timezone.utc)
+    now = REPLAY_NOW.get() or datetime.now(timezone.utc)
     today = now.strftime("%d %B %Y")
     q_now = (now.month - 1) // 3 + 1
     quarter = f"Q{q_now} {now.year}"

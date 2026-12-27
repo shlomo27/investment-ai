@@ -1064,6 +1064,16 @@ export type QualityRow = {
   /** Against the stocks refused in the same weeks, and after 90 days. */
   same_week?: QualityRow; day90?: QualityRow; before?: QualityRow; after?: QualityRow;
 };
+type ReplayResult = { n: number; all: number | null; positive: number | null; rest: number | null; positives: number;
+  gap: number | null; low: number | null; high: number | null };
+type ReplayPart = { analysed: number; "30": ReplayResult; "60": ReplayResult };
+export type ReplayReport = {
+  status: null | { state: "running" | "done" | "failed"; done: number; total: number; error?: string; at: string };
+  cost_each_usd: number; ready: boolean; current: string; skipped: number;
+  versions: Array<{ version: string; current: boolean; learn: ReplayPart; exam: ReplayPart }>;
+  rows: Array<{ id: number; as_of: string; symbol: string; score: number; positive: boolean; analyst: string | null;
+    chair: string | null; excluded: string[]; after: number | null; market: number | null; x30: number | null; x60: number | null }>;
+};
 type ExperimentResult = {
   weeks: number; stocks: number; positive: number; link: number | null; positive_vs_rest: number | null;
   spread: { avg: number | null; low: number | null; high: number | null };
@@ -1141,6 +1151,14 @@ export const performanceApi = {
     });
     return response.data;
   },
+
+  replay: async (): Promise<ReplayReport> => (await api.get("/performance/replay", { timeout: 60000 })).data,
+
+  runReplay: async (count: number, part: "learn" | "exam"): Promise<any> =>
+    (await api.post("/performance/replay/run", null, { params: { count, part } })).data,
+
+  replayReason: async (id: number): Promise<{ why?: string; against?: string; thesis?: string }> =>
+    (await api.get(`/performance/replay/${id}`, { timeout: 60000 })).data,
 
   experiment: async (): Promise<ExperimentReport> => {
     const response = await api.get("/performance/experiment", { timeout: 90000 });

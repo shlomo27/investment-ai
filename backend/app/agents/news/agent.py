@@ -61,11 +61,13 @@ class NewsAnalystAgent:
 
         prompt = self._build_prompt(symbol, news_items, sentiment)
 
+        # Built here: the worker thread below does not see the replayed day.
+        system = SYSTEM_PROMPT + current_date_block()
         try:
             response = await asyncio.get_event_loop().run_in_executor(
                 None,
                 lambda: llm.invoke([
-                    SystemMessage(content=SYSTEM_PROMPT + current_date_block()),
+                    SystemMessage(content=system),
                     HumanMessage(content=prompt),
                 ])
             )

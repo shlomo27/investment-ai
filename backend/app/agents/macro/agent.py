@@ -285,10 +285,11 @@ class MacroContextAgent:
         logger.debug("Macro fetched", us=realtime_macro, israeli=israeli_macro)
         prompt = self._build_prompt(market_data, realtime_macro, israeli_macro if is_israeli else None)
 
+        system = SYSTEM_PROMPT + current_date_block()
         try:
             def _invoke():
                 return llm.invoke([
-                    SystemMessage(content=SYSTEM_PROMPT + current_date_block()),
+                    SystemMessage(content=system),
                     HumanMessage(content=prompt),
                 ])
 

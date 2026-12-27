@@ -332,3 +332,79 @@ async def stop_experiment(current_user: User = Depends(get_current_active_user),
     await db.commit()
     await hold_for_experiment(0)
     return {"stopped": True}
+
+
+# ── the committee on past days ───────────────────────────────────────────────
+
+@router.get("/replay")
+async def get_replay(current_user: User = Depends(get_current_active_user),
+                     db: AsyncSession = Depends(get_db)) -> Dict[str, Any]:
+    """Admin: analyses of past days and what the stocks did next."""
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin only")
+    import json as _json
+    import redis.asyncio as aioredis
+    from app.core.config import settings
+    from app.services import replay
+    r = aioredis.from_url(settings.REDIS_URL)
+    try:
+        st = await r.get(replay.REDIS_STATUS)
+    finally:
+        await r.aclose()
+    return {"status": _json.loads(st) if st else None, **await replay.report(db)}
+
+
+@router.post("/replay/run")
+async def run_replay(count: int, part: str = "learn",
+                     current_user: User = Depends(get_current_active_user)) -> Dict[str, Any]:
+    """Admin: analyse `count` more stocks as of past days. Costs money."""
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin only")
+    import json as _json
+    import redis.asyncio as aioredis
+    from app.core.background import detach
+    from app.core.config import settings
+    from app.services import replay
+    if part not in replay.DAYS or not 1 <= count <= replay.MAX_RUN:
+        raise HTTPException(status_code=422, detail="Invalid request")
+    if not replay.days(part):
+        raise HTTPException(status_code=409, detail="No day lies after this model's training data")
+    r = aioredis.from_url(settings.REDIS_URL)
+    try:
+        # Two presses, or two servers: one run.
+        now = datetime.now(timezone.utc)
+        raw = await r.get(replay.REDIS_STATUS)
+        st = _json.loads(raw) if raw else {}
+        if st.get("state") == "running" and now - datetime.fromisoformat(st["at"]) < timedelta(minutes=10):
+            return {"started": False}
+        if not await r.set("investment_ai:replay:start", "1", nx=True, ex=30):
+            return {"started": False}
+        await r.set(replay.REDIS_STATUS, _json.dumps({"state": "running", "done": 0, "total": count, "at": now.isoformat()}))
+    finally:
+        await r.aclose()
+    detach(replay.run(count, part))
+    return {"started": True}
+
+
+@router.get("/replay/{pick_id}")
+async def get_replay_reason(pick_id: int, current_user: User = Depends(get_current_active_user),
+                            db: AsyncSession = Depends(get_db)) -> Dict[str, Any]:
+    """Admin: what the analyst and the chair wrote, in the reader's language."""
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin only")
+    from app.db.models.experiment import ReplayPick
+    from app.services.translation.service import normalize, translate_texts
+    from app.services.replay import DAYS
+    pick = await db.get(ReplayPick, pick_id)
+    if pick is None or pick.as_of not in DAYS["learn"]:
+        raise HTTPException(status_code=404, detail="Not found")
+    d = pick.detail or {}
+    texts = {k: d.get(k) for k in ("why", "against", "thesis") if d.get(k)}
+    target = normalize(getattr(current_user, "preferred_language", None))
+    if texts and target != "en":
+        try:
+            import asyncio
+            texts = await asyncio.wait_for(translate_texts(texts, target, db, symbol=pick.symbol), timeout=25)
+        except Exception:
+            pass
+    return {**texts, "parts": d.get("parts")}

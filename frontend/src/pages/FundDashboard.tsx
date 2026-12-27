@@ -3,6 +3,7 @@ import UserStatsPanel from "../components/Admin/UserStatsPanel";
 import SignalBacktestPanel from "../components/Admin/SignalBacktestPanel";
 import EvidencePanel from "../components/Admin/EvidencePanel";
 import ExperimentPanel from "../components/Admin/ExperimentPanel";
+import ReplayPanel from "../components/Admin/ReplayPanel";
 import QualityTestsPanel from "../components/Admin/QualityTestsPanel";
 import OutcomeAuditPanel from "../components/Admin/OutcomeAuditPanel";
 import { useT, useLocale } from "../i18n/t";
@@ -592,6 +593,7 @@ const FundDashboard: React.FC = () => {
       <EvidencePanel />
       <OutcomeAuditPanel />
       <QualityTestsPanel />
+      <ReplayPanel />
       <ExperimentPanel />
       <SignalBacktestPanel />
 
