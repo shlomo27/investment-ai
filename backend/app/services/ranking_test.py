@@ -118,15 +118,20 @@ def winner(net: Dict[str, List[float]], half: int) -> Optional[str]:
 
 
 async def _companies(client: httpx.AsyncClient, base: str) -> List[str]:
-    out = {}
+    return sorted(await listed(client, base))
+
+
+async def listed(client: httpx.AsyncClient, base: str) -> Dict[str, Tuple[str, bool]]:
+    """{symbol: (company name, still trading)}, those that left included."""
+    out: Dict[str, Tuple[str, bool]] = {}
     for status in ("active", "inactive"):
         resp = await client.get(f"{base}/assets", params={"status": status, "asset_class": "us_equity"})
         resp.raise_for_status()
         for a in resp.json():
             if (a.get("exchange") in ("NYSE", "NASDAQ", "AMEX") and TICKER.match(a.get("symbol") or "")
                     and not NOT_A_COMPANY.search(a.get("name") or "")):
-                out[a["symbol"]] = 1
-    return sorted(out)
+                out.setdefault(a["symbol"], (a.get("name") or "", status == "active"))
+    return out
 
 
 async def _monthly(client: httpx.AsyncClient, symbols: List[str], start: str, end: str,

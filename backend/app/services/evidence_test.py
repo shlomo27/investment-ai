@@ -9,15 +9,18 @@ bottom third in both halves of the period and the 98% range, from redrawing
 half-years, leaves out zero. Testing many figures, a looser bar would name
 some by luck.
 
-Not perfect: the stocks are today's universe, so companies that failed or were
-bought are missing. That flatters every group alike more than it favours one,
-but a figure that warns of failure looks weaker here than it is.
+Each month has its own 900 most traded stocks, companies that later left the
+market included. The first version took today's list, on the thought that this
+flatters every group alike. It does not: a small, loss-making, wildly moving
+company of 2020 is on today's list only if it did well, so exactly those looked
+best. Burning cash "earned" 6% a quarter.
 """
 from __future__ import annotations
 
 import asyncio
 import calendar
 import json
+import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -27,8 +30,9 @@ import structlog
 logger = structlog.get_logger()
 
 REDIS_STATUS = "investment_ai:evidence_test:status"
-REDIS_RESULT = "investment_ai:evidence_test:result"
-YEARS, AHEAD, MIN_STOCKS = 7, 3, 100
+REDIS_RESULT = "investment_ai:evidence_test:result:v2"
+YEARS, AHEAD, MIN_STOCKS, UNIVERSE = 7, 3, 100, 900
+FRAMES_URL = "https://data.sec.gov/api/xbrl/frames/us-gaap/Assets/USD/CY{year}Q4I.json"
 
 #: key, Hebrew, English. Higher is supposed to be better.
 FIGURES: List[Tuple[str, str, str]] = [
@@ -51,13 +55,55 @@ FIGURES: List[Tuple[str, str, str]] = [
 KEYS = [k for k, *_ in FIGURES]
 
 
+_NOT_NAME = {"inc", "incorporated", "corp", "corporation", "co", "company", "ltd", "limited", "plc", "the", "class", "a", "b", "c",
+             "common", "stock", "shares", "share", "ordinary", "sa", "nv", "ag", "lp", "llc", "new", "de", "md", "american",
+             "depositary", "of", "beneficial", "interest", "and", "par", "value"}
+
+
+def plain_name(name: str) -> str:
+    """"Twitter, Inc. Common Stock" and "TWITTER, INC." → "twitter"."""
+    words = re.findall(r"[a-z0-9]+", name.lower().replace("'", "").replace("’", ""))
+    return " ".join(w for w in words if w not in _NOT_NAME)
+
+
+def match_names(filers: List[Tuple[int, str]]) -> Dict[str, int]:
+    """Plain name → SEC number, only where the name belongs to one filer."""
+    found: Dict[str, set] = {}
+    for cik, name in filers:
+        found.setdefault(plain_name(name), set()).add(cik)
+    return {n: next(iter(c)) for n, c in found.items() if n and len(c) == 1}
+
+
+def members_by_month(close: np.ndarray, money: np.ndarray, top: int = UNIVERSE) -> np.ndarray:
+    """True where a stock (column) was among the most traded of a month (row),
+    judged on that month and the two before, with a year of history."""
+    out = np.zeros(close.shape, dtype=bool)
+    for i in range(12, close.shape[0]):
+        with np.errstate(all="ignore"):
+            whole = np.isfinite(close[i - 12:i + 1]).all(axis=0) & (close[i] >= 1)
+            m = np.where(whole, money[i - 2:i + 1].mean(axis=0), -1.0)
+        best = np.argsort(-m, kind="stable")[:top]
+        out[i, best[m[best] > 0]] = True
+    return out
+
+
+def followed(total: np.ndarray, i: int) -> Optional[float]:
+    """Percent over the next months. A stock that left the market keeps its
+    last price: nearly always it was bought at about that price. For the few
+    that collapsed overnight this is too kind."""
+    if i + AHEAD >= len(total):
+        return None
+    after = [x for x in total[i + 1:i + AHEAD + 1] if np.isfinite(x)]
+    return float(np.clip(((after[-1] if after else total[i]) / total[i] - 1) * 100, -100, 200))
+
+
 def month_end(m: str) -> date:
     y, n = int(m[:4]), int(m[5:7])
     return date(y, n, calendar.monthrange(y, n)[1])
 
 
 def one_company(facts: dict, sector: Optional[str], months: List[str], raw: np.ndarray, split: np.ndarray,
-                total: np.ndarray) -> Dict[int, Dict[str, Any]]:
+                total: np.ndarray, member: Optional[np.ndarray] = None) -> Dict[int, Dict[str, Any]]:
     """{month index: {"group", "m": multiples, "x": figures, "rules": [...]}}.
     `raw` prices as they were, `split` adjusted for splits, `total` for all."""
     from app.agents.evidence import CLEAR, VIOLATED, apply_rules
@@ -66,6 +112,7 @@ def one_company(facts: dict, sector: Optional[str], months: List[str], raw: np.n
     from app.services.replay import filed_by
 
     out: Dict[int, Dict[str, Any]] = {}
+    sector = sector or peers.sector_of(facts.get("sic"))
     factor = raw / split
     place = {m: i for i, m in enumerate(months)}
     last_seen: Optional[str] = None
@@ -73,7 +120,7 @@ def one_company(facts: dict, sector: Optional[str], months: List[str], raw: np.n
     filings = sorted({r["filed"][:10] for n in (facts.get("us-gaap") or {}).values() for u in (n.get("units") or {}).values()
                       for r in u if r.get("filed")})
     for i, m in enumerate(months):
-        if i < 12 or not np.isfinite(raw[i]) or raw[i] < 1:
+        if i < 12 or not np.isfinite(raw[i]) or raw[i] < 1 or (member is not None and not member[i]):
             continue
         day = month_end(m)
         known_to = next((f for f in reversed(filings) if f <= day.isoformat()), None)
@@ -203,7 +250,7 @@ async def run() -> None:
     from app.services import peers
     from app.services.market_data import company_facts as cf
     from app.services.market_data.alpaca_service import get_alpaca_service
-    from app.services.ranking_test import _monthly
+    from app.services.ranking_test import _monthly, listed
 
     r = aioredis.from_url(settings.REDIS_URL)
 
@@ -217,29 +264,58 @@ async def run() -> None:
                 Asset.in_universe == True))).all() if not s.endswith(".TA")}  # noqa: E712
         now = datetime.now(timezone.utc)
         start, end = (now - timedelta(days=YEARS * 365 + 400)).strftime("%Y-%m-01"), (now - timedelta(days=1)).strftime("%Y-%m-%d")
-        names = {s.replace("-", "."): s for s in stocks}
-        series: Dict[str, Dict[str, Dict[str, float]]] = {}
-        async with httpx.AsyncClient(timeout=90, headers=get_alpaca_service()._headers()) as client:
-            for kind in ("raw", "split", "all"):
-                got: Dict[str, Dict[str, float]] = {}
-                for i in range(0, len(names), 200):
-                    part = await _monthly(client, list(names)[i:i + 200], start, end, kind)
-                    got.update({names[s]: {b["t"][:7]: float(b["c"]) for b in bars} for s, bars in part.items() if s in names})
-                    await asyncio.sleep(0.4)
-                series[kind] = got
         this_month = now.strftime("%Y-%m")
-        months = sorted({m for x in series["raw"].values() for m in x if m < this_month})
-        if len(months) < 36:
-            raise RuntimeError("not enough price history")
+        service = get_alpaca_service()
+
+        async def monthly(client, symbols: List[str], kind: str, step: str) -> Dict[str, Dict[str, tuple]]:
+            got: Dict[str, Dict[str, tuple]] = {}
+            for i in range(0, len(symbols), 200):
+                for s, bars in (await _monthly(client, symbols[i:i + 200], start, end, kind)).items():
+                    got[s] = {b["t"][:7]: (float(b["c"]), float(b["v"]) * float(b.get("vw") or b["c"]))
+                              for b in bars if b["t"][:7] < this_month}
+                await status(state="running", step=step, done=min(i + 200, len(symbols)), total=len(symbols))
+                await asyncio.sleep(0.4)
+            return got
+
+        async with httpx.AsyncClient(timeout=90, headers=service._headers()) as client:
+            names = await listed(client, service._trade_base())
+            every = await monthly(client, sorted(names), "all", "prices")
+            months = sorted({m for x in every.values() for m in x})
+            if len(months) < 36:
+                raise RuntimeError("not enough price history")
+            symbols = [s for s in every if len(every[s]) >= 13]
+            total = np.array([[every[s].get(m, (np.nan, np.nan))[0] for s in symbols] for m in months])
+            money = np.array([[every[s].get(m, (np.nan, np.nan))[1] for s in symbols] for m in months])
+            member = members_by_month(total, money)
+            chosen = [j for j in range(len(symbols)) if member[:, j].any()]
+            del every, money
+            picked = [symbols[j] for j in chosen]
+            raw = await monthly(client, picked, "raw", "prices")
+            split = await monthly(client, picked, "split", "prices")
+
         rows: Dict[int, List[Dict[str, Any]]] = {}
         loop, used, streak = asyncio.get_running_loop(), 0, 0
-        order = [s for s in sorted(stocks) if all(s in series[k] for k in series)]
+        gone = found_gone = 0
+        covered = np.zeros(2)
         async with cf.client() as client:
-            for n, symbol in enumerate(order):
+            filers: List[Tuple[int, str]] = []
+            for year in range(now.year - YEARS - 1, now.year):
+                body = await cf._get(client, FRAMES_URL.format(year=year))
+                if body:
+                    filers += [(int(x["cik"]), x["entityName"]) for x in json.loads(body).get("data") or []]
+            by_name = match_names(list(set(filers)))
+            for n, j in enumerate(chosen):
+                symbol = symbols[j]
+                name, trading = names[symbol]
                 if n % 10 == 0:
-                    await status(state="running", done=n, total=len(order))
+                    await status(state="running", step="filings", done=n, total=len(chosen))
+                gone += not trading
+                covered[1] += member[:, j].sum()
                 try:
-                    facts = await cf.fetch(client, r, symbol)
+                    # A ticker that left may belong to someone else today.
+                    cik = await cf._cik(client, symbol) if trading else None
+                    cik = cik or by_name.get(plain_name(name))
+                    facts = await cf.download(client, cik) if cik else {}
                     streak = 0
                 except Exception as exc:
                     streak += 1
@@ -249,22 +325,25 @@ async def run() -> None:
                     continue
                 if not facts:
                     continue
-                raw, split, total = (np.array([series[k][symbol].get(m, np.nan) for m in months]) for k in ("raw", "split", "all"))
+                r_, s_ = (np.array([x.get(symbol, {}).get(m, (np.nan,))[0] for m in months]) for x in (raw, split))
                 try:
-                    found = await loop.run_in_executor(None, one_company, facts, stocks[symbol], months, raw, split, total)
+                    found = await loop.run_in_executor(None, one_company, facts, stocks.get(symbol.replace(".", "-")), months, r_, s_,
+                                                       total[:, j], member[:, j])
                 except Exception as exc:
                     logger.warning("[evidence test] skipped", symbol=symbol, error=str(exc))
                     continue
                 used += bool(found)
+                found_gone += bool(found) and not trading
+                covered[0] += len(found)
                 for i, row in found.items():
-                    after = total[i + AHEAD] / total[i] - 1 if i + AHEAD < len(months) else np.nan
-                    row["fwd"] = float(after) * 100 if np.isfinite(after) else None
+                    row["fwd"] = followed(total[:, j], i)
                     rows.setdefault(i, []).append(row)
                 del facts
                 await asyncio.sleep(0.15)  # the SEC allows ten requests a second
         report = await loop.run_in_executor(None, read, rows, months)
         await peers.save(report.pop("usual"))
-        report.update(stocks=used, finished_at=datetime.now(timezone.utc).isoformat())
+        report.update(stocks=used, left=gone, left_found=found_gone,
+                      covered_pct=round(float(covered[0] / covered[1]) * 100) if covered[1] else None, finished_at=datetime.now(timezone.utc).isoformat())
         await r.set(REDIS_RESULT, json.dumps(report), ex=365 * 86400)
         await status(state="done")
     except Exception as exc:

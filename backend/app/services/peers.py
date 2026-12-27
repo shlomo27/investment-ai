@@ -23,6 +23,32 @@ MULTIPLES = ("pe", "pb", "ps", "ffo", "dcf")
 SERVICES_SIC = {"6200", "7320", "7323", "7389"}
 
 
+_BY_SIC = [
+    (100, 999, "Consumer Staples"), (1000, 1299, "Materials"), (1300, 1399, "Energy"), (1400, 1499, "Materials"),
+    (1500, 1599, "Consumer Discretionary"), (1600, 1799, "Industrials"), (2000, 2199, "Consumer Staples"),
+    (2200, 2399, "Consumer Discretionary"), (2400, 2499, "Materials"), (2500, 2599, "Consumer Discretionary"),
+    (2600, 2699, "Materials"), (2700, 2799, "Communication Services"), (2830, 2836, "Healthcare"),
+    (2840, 2844, "Consumer Staples"), (2800, 2899, "Materials"), (2900, 2999, "Energy"), (3000, 3099, "Materials"),
+    (3100, 3199, "Consumer Discretionary"), (3200, 3399, "Materials"), (3570, 3579, "Technology"), (3400, 3599, "Industrials"),
+    (3630, 3639, "Consumer Discretionary"), (3690, 3699, "Industrials"), (3600, 3689, "Technology"),
+    (3711, 3716, "Consumer Discretionary"), (3700, 3819, "Industrials"), (3820, 3829, "Technology"),
+    (3830, 3851, "Healthcare"), (3852, 3999, "Consumer Discretionary"), (4000, 4799, "Industrials"),
+    (4800, 4899, "Communication Services"), (4900, 4999, "Utilities"), (5122, 5122, "Healthcare"),
+    (5140, 5159, "Consumer Staples"), (5000, 5199, "Industrials"), (5400, 5499, "Consumer Staples"),
+    (5912, 5912, "Consumer Staples"), (5200, 5999, "Consumer Discretionary"), (6500, 6599, "Real Estate"),
+    (6798, 6798, "Real Estate"), (6000, 6799, "Financials"), (7000, 7299, "Consumer Discretionary"),
+    (7320, 7323, "Financials"), (7370, 7379, "Technology"), (7300, 7399, "Industrials"), (7800, 7899, "Communication Services"),
+    (7500, 7999, "Consumer Discretionary"), (8000, 8099, "Healthcare"), (8731, 8731, "Healthcare"), (8100, 8999, "Industrials"),
+]
+
+
+def sector_of(sic: Any) -> Optional[str]:
+    """A sector from the SEC's industry code, for companies outside our list.
+    The first range that fits, so the narrow ones come first."""
+    n = int(sic) if str(sic or "").isdigit() else 0
+    return next((name for a, b, name in _BY_SIC if a <= n <= b), None)
+
+
 def group_of(sector: Optional[str], sic: Any = None, industry: Optional[str] = None) -> Optional[str]:
     from app.agents.fundamental.agent import sector_key
     key = sector_key(sector, industry, sic)

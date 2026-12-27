@@ -59,7 +59,8 @@ const EvidenceTestPanel: React.FC = () => {
         </button>
       </div>
       {failed && <p className="text-red-400">{L("הפעולה נכשלה. נסה שוב.", "That failed. Try again.")}</p>}
-      {running && <p className="text-blue-300">{st!.total ? L(`רץ: ${st!.done} מתוך ${st!.total} מניות. אפשר לעזוב את הדף.`, `Running: ${st!.done} of ${st!.total} stocks. You can leave the page.`) : L("מוריד מחירים...", "Loading prices...")}</p>}
+      {running && <p className="text-blue-300">{st!.step === "filings" ? L(`קורא דוחות: ${st!.done} מתוך ${st!.total} חברות. אפשר לעזוב את הדף.`, `Reading filings: ${st!.done} of ${st!.total} companies. You can leave the page.`)
+        : L(`מוריד מחירים: ${st!.done} מתוך ${st!.total}. אפשר לעזוב את הדף.`, `Loading prices: ${st!.done} of ${st!.total}. You can leave the page.`)}</p>}
       {st?.state === "failed" && <p className="text-red-400">{L("הריצה נעצרה", "The run stopped")}: <bdi dir="ltr">{st.error}</bdi></p>}
       {res && (
         <div className="space-y-3">
@@ -83,7 +84,8 @@ const EvidenceTestPanel: React.FC = () => {
             {res.rules.map((x) => line(x.rule, he ? RULES[x.rule] ?? x.rule : x.rule, x,
               L(`כ־${x.stocks} מניות בחודש`, `About ${x.stocks} stocks a month`), "text-gray-300"))}
           </div>
-          <p className="text-gray-500">{L("המניות הן מהרשימה של היום, ולכן חברות שקרסו חסרות.", "The stocks are from today's list, so companies that failed are missing.")}</p>
+          <p className="text-gray-500">{L(`בכל חודש 900 המניות הנסחרות ביותר באותו זמן. ${res.left} מהחברות כבר לא נסחרות, ול־${res.left_found} מהן נמצאו דוחות. בסך הכול יש נתונים ל־${res.covered_pct}% מהמקרים.`,
+               `Each month, the 900 most traded stocks of that time. ${res.left} of the companies no longer trade, and filings were found for ${res.left_found}. In all, ${res.covered_pct}% of cases have data.`)}</p>
         </div>
       )}
     </div>
