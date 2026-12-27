@@ -378,8 +378,8 @@ Risks:
         if scored["score"] < PUBLISH_MIN_CONFIDENCE:
             out["below_publication_bar"] = True
             out["rejection_reasoning"] = (
-                f"הביטחון ({scored['score']:.0f}%) מתחת לרף הפרסום ({PUBLISH_MIN_CONFIDENCE}%): "
-                f"הניתוח נוטה לחיובי, אבל לא באופן משכנע מספיק. {reasoning}")
+                f"The confidence ({scored['score']:.0f}%) is below the bar for publishing ({PUBLISH_MIN_CONFIDENCE}%): "
+                f"the analysis leans positive, but not convincingly enough. {reasoning}")
             return out
         price = float(raw["price"])
         out.update(approved=True, rejection_reasoning="", approval_reasoning=reasoning,

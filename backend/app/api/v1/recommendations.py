@@ -944,6 +944,31 @@ async def get_unread_count(
     return {"unread_count": count}
 
 
+@router.get("/scan-activity/{rec_id}/reason")
+async def get_scan_reason(
+    rec_id: int,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """The committee's reason in the reader's language. Translated when it is
+    opened, since the log lists hundreds and few are read; cached after that."""
+    row = (await db.execute(
+        select(Recommendation.senior_review_notes, Recommendation.senior_notes, Recommendation.symbol, Asset.name)
+        .outerjoin(Asset, Asset.id == Recommendation.asset_id).where(Recommendation.id == rec_id))).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    text = (row[0] or row[1] or "")[:2000]
+    target = normalize(getattr(current_user, "preferred_language", None))
+    if _needs_translation(text, target):
+        try:
+            out = await asyncio.wait_for(
+                translate_texts({"reason": text}, target, db, company=row[3], symbol=row[2]), timeout=20)
+            text = out.get("reason") or text
+        except Exception as exc:
+            logger.warning("Reason not translated", symbol=row[2], error=str(exc) or type(exc).__name__)
+    return {"reason": text}
+
+
 @router.get("/scan-activity")
 async def get_scan_activity(
     days: int = 7,
@@ -1029,7 +1054,7 @@ async def get_scan_activity(
             "abort_reason": abort_reason,
             "confidence_score": r.confidence_score,
             "created_at": r.created_at.isoformat() if r.created_at else None,
-            "reason": (r.senior_review_notes or r.senior_notes or "")[:500],
+            "reason": (r.senior_review_notes or r.senior_notes or "")[:2000],
             "trigger_type": r.trigger_type,
         })
 

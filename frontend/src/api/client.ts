@@ -583,6 +583,9 @@ export const recommendationsApi = {
     return response.data;
   },
 
+  getScanReason: async (id: number): Promise<string> =>
+    (await api.get(`/recommendations/scan-activity/${id}/reason`)).data.reason,
+
   requestTechnicalAnalysis: async (
     recommendationId: number
   ): Promise<{ technical_analysis: TechnicalAnalysis }> => {

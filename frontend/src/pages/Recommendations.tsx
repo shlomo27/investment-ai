@@ -191,6 +191,16 @@ const Recommendations: React.FC = () => {
   const [scanLog, setScanLog] = useState<Awaited<ReturnType<typeof recommendationsApi.getScanActivity>> | null>(null);
   const [scanLogLoading, setScanLogLoading] = useState(false);
   const [expandedLog, setExpandedLog] = useState<number | null>(null);
+  // Reasons are written in English and translated when opened.
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const openReason = (id: number) => {
+    setExpandedLog(expandedLog === id ? null : id);
+    const key = `${locale}:${id}`;
+    if (expandedLog === id || reasons[key]) return;
+    recommendationsApi.getScanReason(id)
+      .then((text) => setReasons((old) => ({ ...old, [key]: text })))
+      .catch(() => setReasons((old) => ({ ...old, [key]: scanLog?.items.find((i) => i.id === id)?.reason || "" })));
+  };
   const [expandedNotif, setExpandedNotif] = useState<number | null>(null);
 
   useEffect(() => {
@@ -534,7 +544,7 @@ const Recommendations: React.FC = () => {
                           </span>
                           {item.reason && (
                             <button
-                              onClick={() => setExpandedLog(expandedLog === item.id ? null : item.id)}
+                              onClick={() => openReason(item.id)}
                               className="text-xs text-gray-400 hover:text-white border border-gray-700 rounded-lg px-2 py-1"
                             >
                               {expandedLog === item.id ? (t("Hide", "הסתר")) : (t("Why", "נימוק"))}
@@ -550,8 +560,8 @@ const Recommendations: React.FC = () => {
                           )}
                         </div>
                         {expandedLog === item.id && item.reason && (
-                          <p className="text-xs text-gray-400 mt-2 pt-2 border-t border-gray-800 leading-relaxed">
-                            {item.reason}
+                          <p dir="auto" className="text-xs text-gray-400 mt-2 pt-2 border-t border-gray-800 leading-relaxed">
+                            {reasons[`${locale}:${item.id}`] ?? t("Loading...", "טוען...")}
                           </p>
                         )}
                       </div>
