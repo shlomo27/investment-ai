@@ -164,15 +164,19 @@ class NewsService:
 
         try:
             from_date = (datetime.now(timezone.utc) - timedelta(days=days_back)).strftime("%Y-%m-%d")
+            core = short_name(name) or symbol
+            query = f'"{core}"' + (f" AND {symbol}" if core.lower() in _ORDINARY else "")
 
             async with httpx.AsyncClient(timeout=self._timeout) as client:
                 resp = await client.get(
                     "https://newsapi.org/v2/everything",
                     params={
-                        "q": f'"{short_name(name) or symbol}" AND (stock OR shares OR earnings)',
+                        "q": query,
                         "from": from_date,
                         "sortBy": "publishedAt",
                         "language": "en",
+                        "searchIn": "title",
+                        "excludeDomains": "pypi.org",
                         "pageSize": 30,
                         "apiKey": settings.NEWSAPI_KEY,
                     },
@@ -193,7 +197,9 @@ class NewsService:
                     summary = description[:500] if description else title
 
                     full_text = f"{title} {description}"
-                    if not names_company(full_text, symbol, name):
+                    # In the headline: software listings and round-ups of many
+                    # stocks mention a company only further down.
+                    if not names_company(title, symbol, name):
                         continue
                     sentiment_score = _simple_sentiment(full_text)
 

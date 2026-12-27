@@ -814,8 +814,11 @@ def _claude_detail(claude_ok: bool, senior: dict) -> str:
     rec = senior.get("final_recommendation", "?")
     conf = senior.get("decision_confidence")
     if conf is not None:
+        import os
         why = senior.get("rejection_reasoning")
-        return f"fundamental+senior OK — {rec} ({conf}%)" + (f" | {str(why)[:260]}" if why else "")
+        # Which build answered: a check run during a deploy meets the old one.
+        commit = (os.getenv("RAILWAY_GIT_COMMIT_SHA") or "?")[:7]
+        return f"fundamental+senior OK — {rec} ({conf}%) | version {commit}" + (f" | {str(why)[:260]}" if why else "")
     reason = senior.get("rejection_reasoning")
     if reason:
         return f"OK — {rec} (early-rejected: {str(reason)[:80]})"
