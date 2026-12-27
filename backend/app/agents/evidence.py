@@ -115,7 +115,9 @@ def supported_value(data: Dict[str, Any], models: Optional[Dict[str, Any]],
     if profile != "MOMENTUM":
         if not is_financial(data):
             found["cash-flow model"] = (models.get("dcf") or {}).get("intrinsic_value")
-        found["sector P/E"] = (((models.get("comps") or {}).get("comparisons") or {}).get("pe") or {}).get("implied_price")
+        compared = (models.get("comps") or {}).get("comparisons") or {}
+        kind = "ffo" if "ffo" in compared else "pe"
+        found["funds from operations" if kind == "ffo" else "sector P/E"] = (compared.get(kind) or {}).get("implied_price")
     found = {k: float(v) for k, v in found.items() if v and float(v) > 0}
     if price <= 0 or not found:
         return None
@@ -349,6 +351,10 @@ def evidence_block(data: Dict[str, Any]) -> str:
             *([f"Net income jumped in the last year. On average earnings of the two years the P/E is "
                f"{data['pe_ratio'] / keep:.1f}, not {data['pe_ratio']:.1f}."]
               if 0 < (keep := lasting_share(data)["earnings"]) < 1 and data.get("pe_ratio") else []),
+            *([f"A property trust: judge its price by funds from operations ({data['market_cap'] / ffo:.1f} times), "
+               "not by the P/E, which counts write-downs of buildings as losses."]
+              if str(f.get("sic")) == "6798" and data.get("market_cap") and f.get("depreciation_ttm")
+              and (ffo := (f.get("net_income_ttm") or 0) + f["depreciation_ttm"]) > 0 else []),
             f"Share count: {_v(f.get('share_count_change_pct'), '%', True)} in a year",
         ]
         # These say nothing about a bank, whose loans and deposits move through

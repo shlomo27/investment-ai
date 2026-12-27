@@ -43,7 +43,7 @@ TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
 FILINGS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
 INSTANCE_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{accession}/{name}"
-CACHE_KEY = "investment_ai:company_facts:shares2:{symbol}"
+CACHE_KEY = "investment_ai:company_facts:v5:{symbol}"
 CACHE_SECONDS = 3 * 86400
 #: The SEC numbers a ticker has had, newest last. Kept without expiry.
 NUMBERS_KEY = "investment_ai:sec_numbers"
@@ -453,7 +453,7 @@ def summarise(facts: dict, today: Optional[date] = None) -> Optional[Dict[str, A
                      for e in list(rev_q)[-8:]],
         "revenue_ttm": revenue, "net_income_ttm": net_income, "operating_cash_ttm": ocf,
         "fcf_ttm": fcf, "fcf_years": fcf_years,
-        "ebitda_ttm": ebitda, "ebitda_partial": partial,
+        "ebitda_ttm": ebitda, "ebitda_partial": partial, "depreciation_ttm": depreciation,
         "debt": debt, "cash": cash, "short_term_investments": liquid, "net_debt": net_debt,
         "net_debt_to_ebitda": round(net_debt / ebitda, 2) if net_debt is not None and ebitda and ebitda > 0 else None,
         "dividends_ttm": abs(dividends) if dividends is not None else None,

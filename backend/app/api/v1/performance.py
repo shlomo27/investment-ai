@@ -409,3 +409,45 @@ async def get_replay_reason(pick_id: int, current_user: User = Depends(get_curre
         except Exception:
             pass
     return {**texts, "parts": d.get("parts")}
+
+
+# ── which figures were worth reading ─────────────────────────────────────────
+
+@router.get("/evidence-test")
+async def get_evidence_test(current_user: User = Depends(get_current_active_user)) -> Dict[str, Any]:
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin only")
+    import json as _json
+    import redis.asyncio as aioredis
+    from app.core.config import settings
+    from app.services import evidence_test as et
+    r = aioredis.from_url(settings.REDIS_URL)
+    try:
+        st, res = await r.get(et.REDIS_STATUS), await r.get(et.REDIS_RESULT)
+    finally:
+        await r.aclose()
+    return {"status": _json.loads(st) if st else None, "result": _json.loads(res) if res else None}
+
+
+@router.post("/evidence-test/run")
+async def run_evidence_test(current_user: User = Depends(get_current_active_user)) -> Dict[str, Any]:
+    """Admin: seven years of filings and prices. Free, no AI, in the background."""
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin only")
+    import json as _json
+    import redis.asyncio as aioredis
+    from app.core.background import detach
+    from app.core.config import settings
+    from app.services import evidence_test as et
+    r = aioredis.from_url(settings.REDIS_URL)
+    try:
+        now = datetime.now(timezone.utc)
+        raw = await r.get(et.REDIS_STATUS)
+        st = _json.loads(raw) if raw else {}
+        if st.get("state") == "running" and now - datetime.fromisoformat(st["at"]) < timedelta(minutes=5):
+            return {"started": False}
+        await r.set(et.REDIS_STATUS, _json.dumps({"state": "running", "done": 0, "total": 0, "at": now.isoformat()}))
+    finally:
+        await r.aclose()
+    detach(et.run())
+    return {"started": True}

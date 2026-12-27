@@ -23,7 +23,12 @@ const ReplayPanel: React.FC = () => {
   const [texts, setTexts] = useState<Record<number, { why?: string; against?: string; failed?: boolean }>>({});
 
   const load = useCallback(async () => {
-    try { setData(await performanceApi.replay()); setFailed(false); } catch { setFailed(true); }
+    try {
+      const got = await performanceApi.replay();
+      if (!Array.isArray(got?.versions)) throw new Error("unexpected answer");
+      setData(got);
+      setFailed(false);
+    } catch { setFailed(true); }
   }, []);
   useEffect(() => { load(); }, [load]);
   const running = data?.status?.state === "running" && Date.now() - new Date(data.status.at).getTime() < 10 * 60000;

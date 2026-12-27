@@ -104,6 +104,7 @@ class MarketDataState(TypedDict):
     # Computed here, not by the model. See app/agents/evidence.py.
     price_stats: Optional[Dict[str, float]]
     relative_strength: Dict[str, Any]
+    peers: Optional[Dict[str, Any]]
     company_facts: Optional[Dict[str, Any]]
     rules: List[Dict[str, str]]
     completeness: Dict[str, Any]

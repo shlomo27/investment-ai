@@ -147,6 +147,20 @@ def sector_key(sector: Optional[str], industry: Optional[str] = None, sic: Any =
     return None
 
 
+RISK_FREE, ERP, TERMINAL_GROWTH = 0.045, 0.055, 0.025
+
+
+def cash_flow_worth(fcf: float, growth: float, beta: Optional[float]) -> float:
+    """What the cash-flow model says a company is worth. Growth starts at last
+    year's, within limits, and fades to the long-run rate by year five."""
+    ke = RISK_FREE + min(max(beta if beta is not None else 1.0, 0.3), 3.0) * ERP
+    g, worth = min(max(growth, -0.10), 0.20), 0.0
+    for t in range(1, 6):
+        fcf *= 1 + g + (TERMINAL_GROWTH - g) * (t - 1) / 4
+        worth += fcf / (1 + ke) ** t
+    return worth + fcf * (1 + TERMINAL_GROWTH) / (ke - TERMINAL_GROWTH) / (1 + ke) ** 5
+
+
 class FundamentalAnalystAgent:
     def __init__(self):
         self._llm = None
@@ -633,9 +647,6 @@ CRITICAL RULES FOR JSON RESPONSE:
         roe         = float(data.get("roe") or 0)
         div_yield   = float(data.get("dividend_yield") or 0)
 
-        RISK_FREE        = 0.045
-        ERP              = 0.055
-        TERMINAL_GROWTH  = 0.025
         beta = max(0.3, min(beta, 3.0))
         ke   = RISK_FREE + beta * ERP  # cost of equity
 
@@ -670,8 +681,16 @@ CRITICAL RULES FOR JSON RESPONSE:
                 pv_terminal  = term_value / (1 + wacc) ** 5
                 total_equity = pv_fcf + pv_terminal
                 intrinsic    = total_equity / shares
+                # Read against what the same model says of the median stock: on
+                # its own it finds nearly every company too dear.
+                usual        = (data.get("peers") or {}).get("dcf")
+                raw_value    = intrinsic
+                if usual:
+                    intrinsic /= usual
                 upside       = (intrinsic - price) / price * 100
                 models["dcf"] = {
+                    "uncalibrated_value":  round(raw_value, 2),
+                    "median_stock_ratio":  usual,
                     "intrinsic_value":     round(intrinsic, 2),
                     "current_price":       round(price, 2),
                     "upside_pct":          round(upside, 1),
@@ -816,9 +835,27 @@ CRITICAL RULES FOR JSON RESPONSE:
             if sect_key is None:
                 raise ValueError("sector unknown — no peer comparison")
             sect_mult = SECTOR_MULTIPLES[sect_key]
+            measured  = data.get("peers") or {}
+            if measured:
+                sect_key  = measured["group"]
+                sect_mult = {k: measured[k] for k in ("pe", "pb", "ps", "ffo") if measured.get(k)}
             comparisons: Dict[str, Any] = {}
 
-            if pe and float(pe) > 0 and price > 0 and lasting["earnings"] > 0:
+            # Property trusts write down buildings that keep their value, so
+            # they are priced on earnings before that, not on profit.
+            property_ = str((data.get("company_facts") or {}).get("sic") or "") == "6798"
+            f_ = data.get("company_facts") or {}
+            ffo = (f_["net_income_ttm"] + f_["depreciation_ttm"]
+                   if f_.get("net_income_ttm") is not None and f_.get("depreciation_ttm") is not None else None)
+            if property_ and ffo and ffo > 0 and market_cap > 0 and sect_mult.get("ffo"):
+                own = market_cap / ffo
+                comparisons["ffo"] = {
+                    "company": round(own, 1), "sector_avg": sect_mult["ffo"],
+                    "premium_pct": round((own / sect_mult["ffo"] - 1) * 100, 1),
+                    "implied_price": round(price * sect_mult["ffo"] / own, 2),
+                    "upside_pct": round((sect_mult["ffo"] / own - 1) * 100, 1),
+                }
+            if pe and float(pe) > 0 and price > 0 and lasting["earnings"] > 0 and not property_ and sect_mult.get("pe"):
                 c_pe   = float(pe) / lasting["earnings"]
                 s_pe   = sect_mult["pe"]
                 eps_c  = price / c_pe
@@ -829,7 +866,7 @@ CRITICAL RULES FOR JSON RESPONSE:
                     "implied_price": round(fair_pe, 2),
                     "upside_pct": round((fair_pe / price - 1) * 100, 1),
                 }
-            if pb and float(pb) > 0 and price > 0:
+            if pb and float(pb) > 0 and price > 0 and sect_mult.get("pb"):
                 c_pb   = float(pb)
                 s_pb   = sect_mult["pb"]
                 bvps   = price / c_pb
@@ -840,7 +877,7 @@ CRITICAL RULES FOR JSON RESPONSE:
                     "implied_price": round(fair_pb, 2),
                     "upside_pct": round((fair_pb / price - 1) * 100, 1),
                 }
-            if ps and float(ps) > 0 and price > 0:
+            if ps and float(ps) > 0 and price > 0 and sect_mult.get("ps"):
                 c_ps   = float(ps)
                 s_ps   = sect_mult["ps"]
                 sps    = price / c_ps
@@ -854,7 +891,7 @@ CRITICAL RULES FOR JSON RESPONSE:
 
             models["comps"] = {
                 "sector": data.get("sector") or "Unknown",
-                "matched_key": sect_key,
+                "matched_key": sect_key, "measured": measured.get("month"),
                 "sector_averages": sect_mult,
                 "comparisons": comparisons,
             }
@@ -872,22 +909,14 @@ CRITICAL RULES FOR JSON RESPONSE:
         if dcf.get("intrinsic_value"):
             lines.append(
                 f"DCF Intrinsic Value: ${dcf['intrinsic_value']:.2f} "
-                f"({dcf['upside_pct']:+.1f}% vs current) | "
+                f"({dcf['upside_pct']:+.1f}% vs current"
+                + (f"; scaled so that the median stock is worth its price, unscaled ${dcf['uncalibrated_value']:.2f}" if dcf.get("median_stock_ratio") else "")
+                + ") | "
                 f"WACC {dcf['wacc_pct']}% | FCF growth {dcf['fcf_growth_pct']}% in year 1, fading to "
                 f"{dcf['terminal_growth_pct']}%"
             )
         else:
             lines.append(f"DCF: {dcf.get('skipped') or dcf.get('error', 'N/A')}")
-
-        ddm = models.get("ddm", {})
-        if ddm.get("intrinsic_value"):
-            lines.append(
-                f"DDM (Gordon) Intrinsic Value: ${ddm['intrinsic_value']:.2f} "
-                f"({ddm['upside_pct']:+.1f}%) | Div/share ${ddm['dividend_per_share']:.2f} | "
-                f"g={ddm['growth_rate_pct']}% | ke={ddm['cost_of_equity_pct']}%"
-            )
-        else:
-            lines.append(f"DDM: {ddm.get('skipped') or ddm.get('error', 'N/A')}")
 
         mc = models.get("monte_carlo", {})
         if mc.get("mean"):
@@ -905,13 +934,16 @@ CRITICAL RULES FOR JSON RESPONSE:
         cmp = comps.get("comparisons", {})
         if cmp:
             parts = []
+            if "ffo" in cmp:
+                parts.append(f"Price / funds from operations {cmp['ffo']['company']}x vs {cmp['ffo']['sector_avg']}x → implied ${cmp['ffo']['implied_price']} ({cmp['ffo']['upside_pct']:+.1f}%)")
             if "pe" in cmp:
                 parts.append(f"P/E {cmp['pe']['company']}x vs {cmp['pe']['sector_avg']}x sector → implied ${cmp['pe']['implied_price']} ({cmp['pe']['upside_pct']:+.1f}%)")
             if "pb" in cmp:
                 parts.append(f"P/B {cmp['pb']['company']}x vs {cmp['pb']['sector_avg']}x → implied ${cmp['pb']['implied_price']} ({cmp['pb']['upside_pct']:+.1f}%)")
             if "ps" in cmp:
                 parts.append(f"P/S {cmp['ps']['company']}x vs {cmp['ps']['sector_avg']}x → implied ${cmp['ps']['implied_price']} ({cmp['ps']['upside_pct']:+.1f}%)")
-            lines.append(f"Against typical {comps.get('matched_key', '?')} multiples (fixed table, not live peers): " + " | ".join(parts))
+            basis = "median of its group" if comps.get("measured") else "fixed table, not live peers"
+            lines.append(f"Against {comps.get('matched_key', '?')} multiples ({basis}): " + " | ".join(parts))
         else:
             lines.append(f"Comps: {comps.get('error', 'N/A')}")
 

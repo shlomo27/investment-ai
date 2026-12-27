@@ -68,7 +68,7 @@ def _beta(own: np.ndarray, market: np.ndarray) -> Optional[float]:
 
 
 def state_on(symbol: str, exchange: str, sector: Optional[str], day: date, bars: Dict[str, Series],
-             etf: Optional[str], facts: dict, news: List[dict]) -> Dict[str, Any]:
+             etf: Optional[str], facts: dict, news: List[dict], usual: Optional[dict] = None) -> Dict[str, Any]:
     """The analysts' input as it would have been after the close of `day`."""
     from app.agents.data_fetcher.agent import DataFetcherAgent
     from app.agents.evidence import apply_rules, completeness, price_stats, relative_strength
@@ -103,7 +103,7 @@ def state_on(symbol: str, exchange: str, sector: Optional[str], day: date, bars:
     evidence = {"price_stats": seen["price_stats"], "company_facts": f, "rules": apply_rules(seen),
                 "relative_strength": relative_strength(closes.tolist(), spy.c[:m].tolist(),
                                                        peers.c[:k].tolist() if peers is not None else [], etf),
-                "completeness": completeness(seen)}
+                "completeness": completeness(seen), "peers": usual}
     out = DataFetcherAgent._state(symbol, exchange, p, {"score": 0, "mentions": 0}, news, None, None, None, [], evidence)
     out["fetch_timestamp"] = day.isoformat()
     return out
@@ -169,8 +169,10 @@ async def one(symbol: str, exchange: str, sector: Optional[str], day: date, vers
     news = await get_finnhub_service().get_news(symbol, 7, until=now)
     news = [n for n in news if (n.get("published_at") or "")[:10] <= day.isoformat()]
     news.sort(key=lambda n: (names_company(n["title"], symbol, name), n["published_at"]), reverse=True)
+    from app.services import peers
+    usual = await peers.on(day, peers.group_of(sector, facts.get("sic")))
     data = await asyncio.get_running_loop().run_in_executor(
-        None, state_on, symbol, exchange, sector, day, bars, etf, facts, news)
+        None, state_on, symbol, exchange, sector, day, bars, etf, facts, news, usual)
     if data["completeness"]["pct"] < MIN_COMPLETENESS:
         return skip("missing: " + ", ".join(data["completeness"]["missing"]))
 

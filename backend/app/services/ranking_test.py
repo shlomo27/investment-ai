@@ -129,13 +129,14 @@ async def _companies(client: httpx.AsyncClient, base: str) -> List[str]:
     return sorted(out)
 
 
-async def _monthly(client: httpx.AsyncClient, symbols: List[str], start: str, end: str) -> Dict[str, List[dict]]:
+async def _monthly(client: httpx.AsyncClient, symbols: List[str], start: str, end: str,
+                   adjustment: str = "all") -> Dict[str, List[dict]]:
     from app.services.market_data.alpaca_service import DATA_BASE
     out: Dict[str, List[dict]] = {}
     token = None
     while True:
         params = {"symbols": ",".join(symbols), "timeframe": "1Month", "start": start, "end": end,
-                  "limit": 10000, "adjustment": "all", "sort": "asc"}
+                  "limit": 10000, "adjustment": adjustment, "sort": "asc"}
         if token:
             params["page_token"] = token
         resp = await client.get(f"{DATA_BASE}/stocks/bars", params=params)
@@ -147,7 +148,8 @@ async def _monthly(client: httpx.AsyncClient, symbols: List[str], start: str, en
             if len(symbols) == 1:
                 return {}
             mid = len(symbols) // 2
-            return {**await _monthly(client, symbols[:mid], start, end), **await _monthly(client, symbols[mid:], start, end)}
+            return {**await _monthly(client, symbols[:mid], start, end, adjustment),
+                    **await _monthly(client, symbols[mid:], start, end, adjustment)}
         resp.raise_for_status()
         body = resp.json()
         for s, bars in (body.get("bars") or {}).items():

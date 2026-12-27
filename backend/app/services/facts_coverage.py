@@ -129,6 +129,19 @@ async def _status(r, **f) -> None:
     await r.set(REDIS_STATUS, json.dumps({**f, "at": datetime.now(timezone.utc).isoformat()}), ex=7 * 86400)
 
 
+async def refresh_peers(basics: Dict[str, tuple]) -> None:
+    """This week's group medians, from the filings just read and the latest
+    prices. Kept under the previous month, which today's analyses read."""
+    from app.services import peers
+    from app.services.market_data.alpaca_service import get_alpaca_service
+    bars = await get_alpaca_service().get_bars_multi(list(basics), days=7)
+    rows = [(peers.group_of(sector, out.get("sic")), peers.measures(out, bars[s][-1]["close"] * shares, equity, None))
+            for s, (sector, out, shares, equity) in basics.items() if bars.get(s)]
+    if len(rows) >= 300:
+        last = datetime.now(timezone.utc).date().replace(day=1) - timedelta(days=1)
+        await peers.save({last.strftime("%Y-%m"): peers.medians(rows)})
+
+
 async def run() -> None:
     import redis.asyncio as aioredis
     from sqlalchemy import select
@@ -145,6 +158,7 @@ async def run() -> None:
                 select(Asset.symbol, Asset.sector).where(Asset.in_universe == True).order_by(Asset.symbol))).all()  # noqa: E712
                 if not s.endswith(".TA")]
         report, today = new_report(), datetime.now(timezone.utc).date()
+        basics: Dict[str, tuple] = {}
         loop = asyncio.get_running_loop()
         streak = 0
         async with cf.client() as client:
@@ -166,10 +180,19 @@ async def run() -> None:
                     continue
                 out = await loop.run_in_executor(None, cf.summarise, facts)
                 await loop.run_in_executor(None, add, report, symbol, facts, out, is_financial({"sector": sector, "company_facts": out}), today)
+                if out:
+                    shares = cf.share_counts(facts)
+                    equity = cf._first(facts, ("StockholdersEquity",), date.fromisoformat(out["as_of"]))
+                    if shares:
+                        basics[symbol] = (sector, out, shares[max(shares)], equity)
                 del facts
                 await asyncio.sleep(0.15)  # the SEC allows ten requests a second
         await r.set(REDIS_RESULT, json.dumps({"text": as_text(report, len(rows)), "gaps": gaps(report),
                                               "finished_at": datetime.now(timezone.utc).isoformat()}), ex=90 * 86400)
+        try:
+            await refresh_peers(basics)
+        except Exception as exc:
+            logger.warning("[coverage] group medians not refreshed", error=str(exc))
         await _status(r, state="done")
     except Exception as exc:
         logger.error("[coverage] failed", error=str(exc))

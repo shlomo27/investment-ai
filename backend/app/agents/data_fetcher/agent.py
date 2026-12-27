@@ -215,7 +215,11 @@ class DataFetcherAgent:
 
         seen = {**price_data, "price_stats": stats, "company_facts": facts,
                 "news_items": news if isinstance(news, list) else []}
-        return {"price_stats": stats, "relative_strength": strength, "company_facts": facts, "rules": apply_rules(seen),
+        from datetime import date
+        from app.services import peers
+        usual = None if is_tase else await peers.on(date.today(), peers.group_of(
+            price_data.get("sector"), (facts or {}).get("sic"), price_data.get("industry")))
+        return {"price_stats": stats, "peers": usual, "relative_strength": strength, "company_facts": facts, "rules": apply_rules(seen),
                 "completeness": completeness(seen)}
 
     @staticmethod

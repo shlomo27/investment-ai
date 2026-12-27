@@ -1064,6 +1064,13 @@ export type QualityRow = {
   /** Against the stocks refused in the same weeks, and after 90 days. */
   same_week?: QualityRow; day90?: QualityRow; before?: QualityRow; after?: QualityRow;
 };
+type Measured = { avg: number | null; low: number | null; high: number | null; months: number };
+export type EvidenceTest = {
+  status: null | { state: "running" | "done" | "failed"; done: number; total: number; error?: string; at: string };
+  result: null | { months: number; from: string; to: string; stocks: number; dear_pct: number | null; finished_at: string;
+    figures: Array<Measured & { key: string; he: string; en: string; early: number | null; late: number | null; holds: boolean }>;
+    rules: Array<Measured & { rule: string; stocks: number }> };
+};
 type ReplayResult = { n: number; all: number | null; positive: number | null; rest: number | null; positives: number;
   gap: number | null; low: number | null; high: number | null };
 type ReplayPart = { analysed: number; "30": ReplayResult; "60": ReplayResult };
@@ -1151,6 +1158,10 @@ export const performanceApi = {
     });
     return response.data;
   },
+
+  evidenceTest: async (): Promise<EvidenceTest> => (await api.get("/performance/evidence-test")).data,
+
+  runEvidenceTest: async (): Promise<any> => (await api.post("/performance/evidence-test/run")).data,
 
   replay: async (): Promise<ReplayReport> => (await api.get("/performance/replay", { timeout: 60000 })).data,
 
