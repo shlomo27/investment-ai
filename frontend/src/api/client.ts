@@ -797,6 +797,13 @@ export const marketApi = {
     return response.data;
   },
 
+  explanations: async (): Promise<ExplanationsOverview> => (await api.get("/market/explanations", { timeout: 60000 })).data,
+
+  runExplanations: async (): Promise<{ started: boolean }> => (await api.post("/market/explanations/run")).data,
+
+  explanation: async (symbol: string): Promise<StockExplanation> =>
+    (await api.get(`/market/explanations/${encodeURIComponent(symbol)}`, { timeout: 60000 })).data,
+
   /** Admin: the evidence analyses of these stocks would stand on. No AI. */
   evidence: async (symbols: string): Promise<EvidenceReport> => {
     const response = await api.get("/market/diagnostics/evidence", { params: { symbols }, timeout: 240000 });
@@ -1052,6 +1059,23 @@ export const watchlistApi = {
 };
 
 // ─── Performance API ──────────────────────────────────────────────────────────
+
+/** A company explained to someone who follows it: backend services/explanations.py. */
+export type StockExplanation = {
+  symbol: string; name: string | null; written_at: string; price: number | null;
+  business: string | null; summary: string; price_view: string | null; strengths: string[]; risks: string[];
+  watch: Array<{ text: string; date: string | null }>;
+  facts: { statements_to: string | null; next_results: string | null; warnings: string[]; target: number | null; target_pct: number | null;
+    pe: number | null; group_pe: number | null; sales_growth: number | null; profit_margin: number | null;
+    trend: { vs_ma50: number | null; vs_ma200: number | null; year: number | null; vs_market_year: number | null } };
+};
+export type ExplanationsOverview = {
+  status: null | { state: "running" | "done" | "stopped"; done: number; total: number; no_data: number; error?: string; at: string };
+  pause: { paused: boolean; until?: string }; waiting: number; cost_usd: number;
+  spend: { month: string; total: number; cap: number; by: Record<string, number> };
+  stocks: Array<{ symbol: string; name: string | null; status: "ok" | "no_data" | null; waiting: "new" | "month" | "moved" | "results" | null;
+    written_at: string | null; cost_usd: number | null }>;
+};
 
 export type EvidenceReport = {
   required_pct: number;

@@ -183,6 +183,9 @@ async def _translate_one(
                 temperature=0.1,
                 timeout=45,
             )
+        if resp.usage:
+            from app.workers.cost_guard import record_usage
+            await record_usage("translation", settings.OPENAI_MODEL or "gpt-4o-mini", resp.usage.prompt_tokens, resp.usage.completion_tokens)
         out = (resp.choices[0].message.content or "").strip()
         return out or None
     except Exception as e:

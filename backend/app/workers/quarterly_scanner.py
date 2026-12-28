@@ -56,6 +56,8 @@ def _order_priority(priority, date_map):
 async def trigger_quarterly_scan(quarter: str) -> dict:
     """Load ALL universe stocks into the Redis scan queue. Guards against double-start."""
     from app.core.config import settings
+    if not settings.SCAN_MARKET_FOR_BUYS:
+        return {"started": False, "total": 0, "quarter": quarter, "reason": "looking for stocks to buy is off"}
     from app.core.database import AsyncSessionLocal
     from app.db.models.asset import Asset
     from sqlalchemy import select
@@ -267,6 +269,10 @@ async def requeue_stale_live_recommendations() -> dict:
     if await is_analysis_paused():
         return {"requeued": 0, "expired": 0,
                 "reason": "analyses paused — nothing can be re-validated, so nothing is retired"}
+    # Nor while nothing would take their place: the feed would simply empty.
+    # Old cards are shown as an archive (models/recommendation.is_archived).
+    if not settings.SCAN_MARKET_FOR_BUYS:
+        return {"requeued": 0, "expired": 0, "reason": "looking for stocks to buy is off — old analyses stay as an archive"}
 
     live = [_RS.APPROVED, _RS.PRESENTED_TO_USER, _RS.ACTIONED]
     now = datetime.now(timezone.utc)
@@ -567,6 +573,8 @@ async def _on_scan_complete(quarter: str) -> None:
 async def job_quarterly_scan_batch() -> dict:
     """APScheduler entry point — runs daily at 12:00. Pops 50 symbols/day."""
     from app.core.config import settings
+    if not settings.SCAN_MARKET_FOR_BUYS:
+        return {"skipped": True, "reason": "looking for stocks to buy is off"}
     from app.core.database import AsyncSessionLocal
     from app.db.models.asset import Asset
     from app.agents.workflow import run_investment_workflow
@@ -626,6 +634,8 @@ async def job_quarterly_scan_batch() -> dict:
                         _Rec.status == _RS.REJECTED,
                         _Rec.confidence_score == 0.0,
                         _Rec.created_at >= heal_cutoff,
+                        # Zero as well, and quite genuine: no model was asked.
+                        _Rec.senior_review_notes.is_(None) | _Rec.senior_review_notes.notlike("Excluded by a fixed rule%"),
                     )
                 )).scalars().all()
                 heal_syms = sorted({r.symbol for r in bogus})
@@ -865,7 +875,8 @@ async def job_quarterly_scan_batch() -> dict:
             engine_fail_streak = 0
             from app.workers.cost_guard import clear_decision_engine_down
             await clear_decision_engine_down()
-            await record_analysis_cost(1)
+            from app.workers.cost_guard import was_paid
+            await record_analysis_cost(int(was_paid(result)))
             # Heartbeat: keep the running-flag alive per symbol so a killed
             # batch (deploy/restart) unblocks the manual resume button within
             # ~10 minutes instead of a stale 4h lock.

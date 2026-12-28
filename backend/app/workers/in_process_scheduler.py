@@ -594,6 +594,10 @@ async def job_run_full_scan():
     from app.agents.workflow import run_investment_workflow
     from sqlalchemy import select
 
+    from app.core.config import settings as _cfg
+    if not _cfg.SCAN_MARKET_FOR_BUYS:
+        logger.info("[scheduler] full_scan off — the stocks people follow are explained instead")
+        return
     logger.info("[scheduler] full_scan started")
     try:
         async with AsyncSessionLocal() as db:
@@ -687,7 +691,7 @@ async def job_run_full_scan():
             logger.info("[scheduler] full_scan: nothing to scan — all covered by recent analyses")
             return
 
-        from app.workers.cost_guard import budget_exceeded, record_analysis_cost, get_today_spend
+        from app.workers.cost_guard import budget_exceeded, record_analysis_cost, get_today_spend, was_paid
         from app.services.notifications.telegram_service import get_telegram_service
 
         from app.workers.cost_guard import (
@@ -700,7 +704,7 @@ async def job_run_full_scan():
 
         logger.info(f"[scheduler] full_scan: scanning {len(assets)} stocks")
         BATCH = 3
-        approved = rejected = errors = no_price = 0
+        approved = rejected = errors = no_price = refused_free = 0
         stopped_on_budget = False
         engine_fail_streak = 0
 
@@ -749,8 +753,10 @@ async def job_run_full_scan():
                     status = r.get("workflow_status", "")
                     if status in ("completed", "saved"):
                         approved += 1
-                    else:
+                    elif was_paid(r):
                         rejected += 1
+                    else:  # the figures said no: says nothing about the engine
+                        refused_free += 1
 
             if batch_engine_down:
                 engine_fail_streak += 1
@@ -768,7 +774,7 @@ async def job_run_full_scan():
 
             engine_fail_streak = 0
             await clear_decision_engine_down()
-            await record_analysis_cost(len(batch))
+            await record_analysis_cost(sum(isinstance(r, dict) and was_paid(r) and not is_no_price_result(r) for r in results))
             await asyncio.sleep(2)  # brief pause between batches
 
         logger.info(
@@ -1005,7 +1011,7 @@ async def job_engine_health_check():
         return "ok"
 
     async def _ping_grok() -> str | None:
-        if not (settings.XAI_API_KEY or "").strip():
+        if not settings.X_SEARCH_ENABLED or not (settings.XAI_API_KEY or "").strip():
             return None
         import httpx
         # A real (tiny) generation, so exhausted credits fail here too —
@@ -1163,7 +1169,10 @@ async def record_alert_outcome(symbol: str, kind: str, signal: str, price,
 async def _requeue_for_reanalysis(r, symbol: str) -> None:
     """Put a symbol at the front of the analysis queue. While paid analyses
     are paused it simply waits there."""
+    from app.core.config import settings
     from app.workers.quarterly_scanner import REDIS_PREFIX, TTL_SECONDS
+    if not settings.SCAN_MARKET_FOR_BUYS:
+        return
 
     pending = {p.decode() if isinstance(p, bytes) else p
                for p in await r.lrange(REDIS_PREFIX + "todo", 0, -1)}
@@ -1727,6 +1736,16 @@ def create_scheduler(sync_db_url: str) -> AsyncIOScheduler:
         replace_existing=True,
     )
 
+    # Every stock someone follows, explained: once a day, before the morning
+    # brief in Israel and after New York's evening reports.
+    from app.services.explanations import job_explanations
+    scheduler.add_job(
+        job_explanations,
+        CronTrigger(hour=7, minute=9, timezone="Asia/Jerusalem"),
+        id="scheduled_explanations",
+        replace_existing=True,
+    )
+
     # News & social watcher — every 30 minutes
     from app.workers.news_watcher import job_watch_news
     scheduler.add_job(
@@ -1916,6 +1935,7 @@ KNOWN_JOB_IDS = {
     "scheduled_earnings_reminders",
     "scheduled_ta_scan",
     "scheduled_news_watcher",
+    "scheduled_explanations",
     "scheduled_quarterly_scan_batch",
     "scheduled_quarterly_recovery",
     "scheduled_digest_sender",

@@ -129,7 +129,19 @@ class Settings(BaseSettings):
     TELEGRAM_CHAT_ID: str = ""
     TELEGRAM_ADMIN_CHAT_ID: str = ""  # separate channel for ops alerts (engine failures, spend cap)
 
+    # The product explains the stocks people follow (services/explanations.py).
+    # Looking for stocks to buy is off: the weekly scan, the quarterly sweep and
+    # the analysis of every company that reports. Over eight years no way of
+    # choosing beat the index, and it was most of the bill.
+    SCAN_MARKET_FOR_BUYS: bool = False
+    # Reading X through Grok. xAI bills it per post found, so one look can cost
+    # more than explaining a company.
+    X_SEARCH_ENABLED: bool = False
+
     # Operational guardrails
+    # Everything the AI providers charge in a calendar month (UTC), together.
+    # At this sum paid work stops until the next month.
+    MONTHLY_AI_BUDGET_USD: float = 60.0
     DAILY_CLAUDE_BUDGET_USD: float = 0.0   # 0 = disabled; when >0, scans stop for the day once hit
     EST_COST_PER_FULL_ANALYSIS_USD: float = 0.20  # Claude+GPT+Grok per one full stock analysis
 

@@ -7,6 +7,7 @@ from app.db.models.notification import Notification, NotificationType
 from app.db.models.watchlist import Watchlist
 from app.db.models.portfolio_history import PortfolioHistory
 from app.db.models.experiment import Experiment, ExperimentPick, ReplayPick
+from app.db.models.explanation import StockExplanation
 
 __all__ = [
     "User", "RiskProfile",
@@ -17,5 +18,6 @@ __all__ = [
     "Notification", "NotificationType",
     "Watchlist",
     "PortfolioHistory",
-    "Experiment", "ExperimentPick",
+    "Experiment", "ExperimentPick", "ReplayPick",
+    "StockExplanation",
 ]

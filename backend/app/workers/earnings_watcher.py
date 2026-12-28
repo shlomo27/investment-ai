@@ -115,6 +115,9 @@ async def _analyze_reporters_now(syms: list) -> int:
     """Run a full analysis on each freshly-reported company immediately (used
     when no quarterly sweep will cover it). Budget-guarded — stops at the daily
     cap; the rest are picked up by the next quarterly trigger."""
+    from app.core.config import settings
+    if not settings.SCAN_MARKET_FOR_BUYS:
+        return 0
     from app.workers.cost_guard import (
         budget_exceeded, record_analysis_cost, is_decision_engine_down,
         is_engine_down_result, mark_decision_engine_down, clear_decision_engine_down,
@@ -148,7 +151,8 @@ async def _analyze_reporters_now(syms: list) -> int:
                 logger.error("[earnings_watcher] immediate analysis halted — engine DOWN")
                 break
             await clear_decision_engine_down()
-            await record_analysis_cost(1)
+            from app.workers.cost_guard import was_paid
+            await record_analysis_cost(int(was_paid(result)))
             analyzed += 1
             await asyncio.sleep(1)
         except Exception as e:

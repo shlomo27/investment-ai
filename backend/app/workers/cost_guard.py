@@ -31,7 +31,10 @@ async def _redis():
 async def record_analysis_cost(n: int = 1) -> float:
     """Add n full-analysis units to today's spend. Returns the new day total (USD)."""
     from app.core.config import settings
+    if n <= 0:
+        return await get_today_spend()
     inc = settings.EST_COST_PER_FULL_ANALYSIS_USD * n
+    await record_spend("committee", inc)
     try:
         r = await _redis()
         key = _today_key()
@@ -52,6 +55,85 @@ async def get_today_spend() -> float:
         return float(val or 0.0)
     except Exception:
         return 0.0
+
+
+def was_paid(result: dict) -> bool:
+    """False for a stock the figures ruled out before any model was asked."""
+    r = result or {}
+    refused = (r.get("fundamental_analysis") or {}).get("auto_disqualified")
+    return not (refused and not r.get("news_analysis") and not r.get("macro_analysis"))
+
+
+# ─── The month's bill ─────────────────────────────────────────────────────────
+#: USD per million tokens, in and out. Claude's from its price page, December
+#: 2026. A model that is not listed is counted at the dearest.
+PRICES = {
+    "claude-sonnet-4-6": (3.0, 15.0),
+    "claude-haiku-4-5": (1.0, 5.0),
+    "gpt-4o-mini": (0.15, 0.60),
+    "gemini-2.5-flash": (0.30, 2.50),
+}
+_MONTH_KEY = "investment_ai:ai_spend:"  # + YYYY-MM, a hash: what for → USD
+_MONTH_TTL = 400 * 86400
+
+
+def _month() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m")
+
+
+def cost_of(model: str, tokens_in: int, tokens_out: int) -> float:
+    a, b = next((p for name, p in PRICES.items() if model.startswith(name)), max(PRICES.values(), key=lambda p: p[1]))
+    return (tokens_in * a + tokens_out * b) / 1e6
+
+
+async def record_usage(what: str, model: str, tokens_in: int, tokens_out: int) -> float:
+    """Count one call to a model by the tokens it reported. Returns its cost."""
+    usd = cost_of(model, tokens_in or 0, tokens_out or 0)
+    await record_spend(what, usd)
+    return usd
+
+
+async def record_spend(what: str, usd: float) -> None:
+    from app.core.config import settings
+    try:
+        r = await _redis()
+        try:
+            key = _MONTH_KEY + _month()
+            await r.hincrbyfloat(key, what, usd)
+            await r.expire(key, _MONTH_TTL)
+            total = sum(float(v) for v in (await r.hgetall(key)).values())
+            cap = settings.MONTHLY_AI_BUDGET_USD or 0.0
+            reached = 0 < cap <= total and await r.set(f"{key}:told", "1", nx=True, ex=40 * 86400)
+        finally:
+            await r.aclose()
+        if reached:
+            from app.services.notifications.telegram_service import get_telegram_service
+            await get_telegram_service().send_admin_alert(
+                f"💰 <b>הגעת לתקרת ההוצאה החודשית על AI</b>\n${total:.2f} מתוך ${cap:.0f}. "
+                "ניתוחים חדשים עוצרים עד תחילת החודש הבא. ההתראות והמצב הטכני ממשיכים כרגיל.")
+    except Exception as exc:
+        logger.warning(f"[cost_guard] month's spend not recorded: {exc}")
+
+
+async def month_spend() -> dict:
+    """{"month", "total", "cap", "by": {what for: USD}}. Raises if it cannot be read."""
+    from app.core.config import settings
+    r = await _redis()
+    try:
+        by = {k: round(float(v), 4) for k, v in (await r.hgetall(_MONTH_KEY + _month())).items()}
+    finally:
+        await r.aclose()
+    return {"month": _month(), "total": round(sum(by.values()), 4), "cap": settings.MONTHLY_AI_BUDGET_USD, "by": by}
+
+
+async def month_is_spent() -> bool:
+    """A cap that cannot be read counts as reached: it is there for the day
+    something goes wrong."""
+    try:
+        m = await month_spend()
+    except Exception:
+        return True
+    return 0 < m["cap"] <= m["total"]
 
 
 # ─── Deliberate pause ─────────────────────────────────────────────────────────
@@ -145,14 +227,14 @@ async def is_analysis_paused() -> bool:
 
 
 async def budget_exceeded() -> bool:
-    """True if analyses are paused, or a daily cap is set and today's spend
-    reached it.
+    """True if analyses are paused, the month's cap is reached, or a daily cap
+    is set and today's spend reached it.
 
     The pause is folded in here rather than added as a separate check at each
     call site: every path that spends money already consults this, so one
     switch covers all of them and no future path can forget it.
     """
-    if await is_analysis_paused():
+    if await is_analysis_paused() or await month_is_spent():
         return True
     from app.core.config import settings
     cap = settings.DAILY_CLAUDE_BUDGET_USD or 0.0

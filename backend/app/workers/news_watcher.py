@@ -198,6 +198,8 @@ async def _analyze_news_with_llm(symbol: str, articles: list) -> dict:
             max_tokens=200,
             messages=[{"role": "user", "content": prompt}],
         )
+        from app.workers.cost_guard import record_usage
+        await record_usage("news", "claude-haiku-4-5", response.usage.input_tokens, response.usage.output_tokens)
         raw = response.content[0].text.strip()
         if raw.startswith("```"):
             raw = raw.split("```")[1]
@@ -250,10 +252,10 @@ async def _run_news_watch() -> dict:
     # The news pass spends on its own account — Claude Haiku for the article
     # read and Grok for the X sentiment — and never consulted the budget guard,
     # so it would have kept billing straight through a deliberate pause.
-    from app.workers.cost_guard import is_analysis_paused
-    if await is_analysis_paused():
-        logger.info("[news_watcher] analyses paused — skipping")
-        return {"skipped": True, "reason": "analyses paused"}
+    from app.workers.cost_guard import budget_exceeded
+    if await budget_exceeded():
+        logger.info("[news_watcher] analyses paused or the month's cap reached — skipping")
+        return {"skipped": True, "reason": "analyses paused or the month's cap reached"}
 
     redis_client = aioredis.from_url(settings.REDIS_URL)
     notifier = NotificationService()
@@ -288,8 +290,12 @@ async def _run_news_watch() -> dict:
             ).distinct()
         )
         live_symbols = {r[0] for r in live_rows.all()}
+        # What people follow is what they expect to hear about.
+        from app.db.models.watchlist import Watchlist
+        followed = {r[0] for r in (await db.execute(
+            select(Watchlist.symbol).where(Watchlist.alert_on_technical_signal == True).distinct())).all()}
 
-    symbols = sorted(master_symbols | held_symbols | live_symbols)
+    symbols = sorted(master_symbols | held_symbols | live_symbols | followed)
     if not symbols:
         logger.info("[news_watcher] nothing to watch — no master list, holdings or live recs")
         return {"symbols_checked": 0}
@@ -524,6 +530,9 @@ async def _social_buzz_pass(redis_client, notifier) -> int:
     X is searched only for symbols whose price or volume actually moved (plus a
     once-a-day floor per symbol), because each search is billed and a post that
     moves a stock moves its tape too."""
+    from app.core.config import settings
+    if not settings.X_SEARCH_ENABLED:
+        return 0
     from app.core.database import AsyncSessionLocal
     from app.db.models.portfolio import Portfolio
     from app.db.models.watchlist import Watchlist

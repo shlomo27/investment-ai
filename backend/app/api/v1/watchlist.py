@@ -121,6 +121,35 @@ async def get_watchlist(
     return response
 
 
+@router.get("/explanations/{symbol}")
+async def get_explanation(
+    symbol: str,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    """What the company has going for it, what could hurt it and what to look at
+    next, in the reader's language. For the stocks they follow or hold, and for
+    subscribers any stock that was explained."""
+    from app.db.models.portfolio import Portfolio
+    from app.services import explanations
+    from app.workers.cost_guard import budget_exceeded
+    symbol = symbol.upper()
+    mine = (await db.execute(select(Watchlist.id).where(
+        Watchlist.user_id == current_user.id, Watchlist.symbol == symbol))).first() or (await db.execute(
+            select(Portfolio.id).where(Portfolio.user_id == current_user.id, Portfolio.symbol == symbol, Portfolio.quantity > 0))).first()
+    if not mine and not entitlements_for(current_user).full_research:
+        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail={"error": "research_locked"})
+    row = (await explanations.newest(db, [symbol], ok_only=True)).get(symbol)
+    if row is not None:
+        name = (await db.execute(select(Asset.name).where(Asset.symbol == symbol))).scalar_one_or_none()
+        return {"status": "ready", **await explanations.for_reader(db, row, getattr(current_user, "preferred_language", None), name)}
+    if mine and symbol not in await explanations.followed(db):
+        return {"status": "not_covered"}  # a fund, or listed outside the US
+    if (await explanations.newest(db, [symbol])).get(symbol) is not None:
+        return {"status": "no_data"}
+    return {"status": "paused" if await budget_exceeded() else "preparing"}
+
+
 @router.post("/", response_model=WatchlistItemResponse, status_code=status.HTTP_201_CREATED)
 async def add_to_watchlist(
     request: AddToWatchlistRequest,
@@ -225,8 +254,12 @@ async def add_to_watchlist(
     db.add(watchlist_item)
     await db.flush()
 
+    # Both run behind the answer, and must find the new row.
+    await db.commit()
+    from app.services import explanations
     from app.workers.in_process_scheduler import refresh_signal_on_follow
     detach(refresh_signal_on_follow(current_user.id, symbol))
+    detach(explanations.on_follow(symbol, current_user.id))
 
     return WatchlistItemResponse(
         id=watchlist_item.id,

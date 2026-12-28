@@ -3,7 +3,7 @@ Market Data API routes
 GET /market/search, GET /market/asset/{symbol}, GET /market/tase/search, GET /market/pool
 """
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -494,6 +494,7 @@ async def _run_scan_background(symbols_with_meta: list[dict]) -> None:
     from app.agents.workflow import run_investment_workflow
     from app.core.database import AsyncSessionLocal
     from app.db.models.asset import Asset as AssetModel
+    from app.workers.cost_guard import budget_exceeded, is_no_price_result, record_analysis_cost, was_paid
     from sqlalchemy import update as sa_update
 
     state = await _scan_state_get()
@@ -506,6 +507,9 @@ async def _run_scan_background(symbols_with_meta: list[dict]) -> None:
     BATCH = 3
     try:
         for i in range(0, len(symbols_with_meta), BATCH):
+            if await budget_exceeded():
+                state["error"] = "הניתוחים מושהים או שהגעת לתקרת ההוצאה"
+                break
             batch = symbols_with_meta[i: i + BATCH]
             results = await _aio.gather(
                 *[
@@ -517,6 +521,7 @@ async def _run_scan_background(symbols_with_meta: list[dict]) -> None:
                 ],
                 return_exceptions=True,
             )
+            await record_analysis_cost(sum(isinstance(r, dict) and was_paid(r) and not is_no_price_result(r) for r in results))
             now = datetime.now(timezone.utc)
             analyzed_symbols: list[str] = []
             for s, r in zip(batch, results):
@@ -765,6 +770,8 @@ async def _run_ai_engines_check(sym: str) -> None:
     from app.services.experiment import analyse
     try:
         state = await analyse(sym, "TASE" if sym.endswith(".TA") else "NASDAQ")
+        from app.workers.cost_guard import record_analysis_cost, was_paid
+        await record_analysis_cost(int(was_paid(state) and not state.get("data_fetcher_error")))
         result = await _build_ai_check_report(sym, state)
         result["running"] = False
         await _ai_check_state_set(result)
@@ -779,6 +786,8 @@ async def _probe_grok(sym: str) -> dict:
     exactly why grok/X is 0 instead of swallowing it."""
     from app.core.config import settings
     from app.services.market_data.sentiment_service import SentimentService
+    if not settings.X_SEARCH_ENABLED:
+        return {"ok": False, "detail": "switched off on purpose: X is billed per post found (X_SEARCH_ENABLED)"}
     if not (settings.XAI_API_KEY or "").strip():
         return {"ok": False, "detail": "XAI_API_KEY not set in this service"}
     if sym.endswith(".TA"):
@@ -2254,6 +2263,78 @@ async def get_analyses_status(
         return {"paused": bool(st.get("paused"))}
     except Exception:
         return {"paused": False}
+
+
+@router.get("/explanations")
+async def explanations_overview(
+    current_user: User = Depends(get_current_active_user), db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    """Admin: which followed stocks are explained, what is waiting, what it
+    would cost and what this month has cost so far."""
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+    import json as _json
+    import redis.asyncio as aioredis
+    from app.core.config import settings
+    from app.services import explanations as ex
+    from app.workers.cost_guard import get_pause_status, month_spend
+    stocks = await ex.followed(db)
+    last = await ex.newest(db, stocks)
+    waiting = await ex.waiting(db)
+    r = aioredis.from_url(settings.REDIS_URL)
+    try:
+        st = await r.get(ex.REDIS_STATUS)
+    finally:
+        await r.aclose()
+    why = {x["symbol"]: x["reason"] for x in waiting}
+    return {
+        "status": _json.loads(st) if st else None, "pause": await get_pause_status(), "spend": await month_spend(),
+        "waiting": len(waiting), "cost_usd": round(len(waiting) * ex.EST_COST_USD, 2),
+        "stocks": [{"symbol": s, "name": stocks[s]["name"], "status": e.status if e else None, "waiting": why.get(s),
+                    "written_at": e.created_at.isoformat() if e else None, "cost_usd": e.cost_usd if e else None}
+                   for s in sorted(stocks) for e in [last.get(s)]]}
+
+
+@router.post("/explanations/run")
+async def run_explanations(current_user: User = Depends(get_current_active_user)) -> Dict[str, Any]:
+    """Admin: write what is waiting now. Costs money."""
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+    import json as _json
+    import redis.asyncio as aioredis
+    from app.core.background import detach
+    from app.core.config import settings
+    from app.services import explanations as ex
+    from app.workers.cost_guard import budget_exceeded
+    if await budget_exceeded():
+        raise HTTPException(status_code=409, detail="paused, or the month's cap is reached")
+    r = aioredis.from_url(settings.REDIS_URL)
+    try:
+        raw = await r.get(ex.REDIS_STATUS)
+        st = _json.loads(raw) if raw else {}
+        fresh = st.get("state") == "running" and datetime.now(timezone.utc) - datetime.fromisoformat(st["at"]) < timedelta(minutes=10)
+        if fresh or not await r.set("investment_ai:explanations:start", "1", nx=True, ex=20):
+            return {"started": False}
+        await r.set(ex.REDIS_STATUS, _json.dumps({"state": "running", "done": 0, "total": 0, "no_data": 0, "at": datetime.now(timezone.utc).isoformat()}))
+    finally:
+        await r.aclose()
+    detach(ex.run())
+    return {"started": True}
+
+
+@router.get("/explanations/{symbol}")
+async def read_explanation(
+    symbol: str, current_user: User = Depends(get_current_active_user), db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    """Admin: one explanation as its readers get it."""
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+    from app.services import explanations as ex
+    row = (await ex.newest(db, [symbol.upper()], ok_only=True)).get(symbol.upper())
+    if row is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    name = (await db.execute(select(Asset.name).where(Asset.symbol == row.symbol))).scalar_one_or_none()
+    return await ex.for_reader(db, row, getattr(current_user, "preferred_language", None), name)
 
 
 @router.get("/analyses/pause")

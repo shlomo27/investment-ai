@@ -265,6 +265,8 @@ class SentimentService:
         the call fails. .TA symbols are skipped (little Hebrew X coverage).
         """
         empty = {"score": 0.0, "count": 0, "posts": [], "themes": []}
+        if not settings.X_SEARCH_ENABLED:
+            return empty
 
         # Grok bills per search, and this is reached from several paths — the
         # deep analysis, the news pass, and on-demand screens. Check the pause
