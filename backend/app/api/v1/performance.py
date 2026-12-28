@@ -8,8 +8,8 @@ GET /performance/portfolio-history — daily portfolio value snapshots
 POST /performance/track-now — manually trigger outcome tracking (admin)
 POST /performance/snapshot-now — manually trigger portfolio snapshot (admin)
 """
-from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional
 import structlog
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -454,7 +454,8 @@ async def run_evidence_test(current_user: User = Depends(get_current_active_user
 
 
 @router.get("/duel")
-async def get_duel(current_user: User = Depends(get_current_active_user),
+async def get_duel(start: Optional[date] = None, end: Optional[date] = None,
+                   current_user: User = Depends(get_current_active_user),
                    db: AsyncSession = Depends(get_db)) -> Dict[str, Any]:
     """Admin: the same sum in every buy call and in the S&P 500. Free."""
     if not current_user.is_admin:
@@ -463,13 +464,13 @@ async def get_duel(current_user: User = Depends(get_current_active_user),
     import redis.asyncio as aioredis
     from app.core.config import settings
     from app.services import duel
-    key = f"investment_ai:duel:v1:{datetime.now(timezone.utc):%Y-%m-%d}"
+    key = f"investment_ai:duel:v2:{datetime.now(timezone.utc):%Y-%m-%d}:{start}:{end}"
     r = aioredis.from_url(settings.REDIS_URL)
     try:
         raw = await r.get(key)
         if raw:
             return _json.loads(raw)
-        out = await duel.run(db)
+        out = await duel.run(db, start, end)
         await r.set(key, _json.dumps(out), ex=6 * 3600)
         return out
     finally:

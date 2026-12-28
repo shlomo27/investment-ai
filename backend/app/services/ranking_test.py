@@ -59,6 +59,7 @@ def replay(months: List[str], O: np.ndarray, C: np.ndarray, V: np.ndarray,
     net: Dict[str, List[float]] = {k: [] for k, *_ in RULES}
     turned: Dict[str, List[float]] = {k: [] for k, *_ in RULES}
     held: Dict[str, set] = {}
+    live: List[Dict[str, Any]] = []
     when, gone, names = [], 0, set()
     for i in range(12, len(months) - 1):
         with np.errstate(all="ignore"):
@@ -87,7 +88,10 @@ def replay(months: List[str], O: np.ndarray, C: np.ndarray, V: np.ndarray,
             share = 1.0 if before is None else len(pick - before) / top
             held[name] = pick
             turned[name].append(share)
-            net[name].append(float(fwd[list(pick)].mean()) - base - share * 2 * COST)
+            made = float(fwd[list(pick)].mean()) - share * 2 * COST
+            net[name].append(made - base)
+            if name == LIVE:
+                live.append({"month": months[i + 1], "ours": round(made, 3)})
         when.append(months[i + 1])
     half = len(when) // 2
     rules = []
@@ -100,7 +104,7 @@ def replay(months: List[str], O: np.ndarray, C: np.ndarray, V: np.ndarray,
                       "turnover_pct": round(float(np.mean(turned[name]) * 100)) if len(x) else None,
                       "years": {y: round(float(x[[w[:4] == y for w in when]].mean()), 2) for y in years}})
     return {"rules": rules, "months": len(when), "from": when[0] if when else None, "to": when[-1] if when else None,
-            "stocks": len(names), "left_market": gone, "cost_pct": COST, "winner": winner(net, half)}
+            "stocks": len(names), "left_market": gone, "cost_pct": COST, "winner": winner(net, half), "live": live}
 
 
 def winner(net: Dict[str, List[float]], half: int) -> Optional[str]:
@@ -176,6 +180,9 @@ async def run(on: Callable, years: int = 7) -> Dict[str, Any]:
     end = (now - timedelta(days=1)).strftime("%Y-%m-%d")
     async with httpx.AsyncClient(timeout=90, headers=headers) as client:
         symbols = await _companies(client, service._trade_base())
+        # The index over the same hours: from each month's first open to its close.
+        index = {b["t"][:7]: round((float(b["c"]) / float(b["o"]) - 1) * 100, 3)
+                 for b in (await _monthly(client, ["SPY"], start, end)).get("SPY") or []}
         months: Dict[str, int] = {}
         found: Dict[str, List[Tuple[str, float, float, float]]] = {}
         for i in range(0, len(symbols), 200):
@@ -197,4 +204,6 @@ async def run(on: Callable, years: int = 7) -> Dict[str, Any]:
                 if o > 0 and c > 0:
                     O[at[m], j], C[at[m], j], V[at[m], j] = o, c, v
         return replay(order, O, C, V)
-    return await asyncio.get_running_loop().run_in_executor(None, work)
+    out = await asyncio.get_running_loop().run_in_executor(None, work)
+    out["live"] = [{**m, "index": index[m["month"]]} for m in out["live"] if m["month"] in index]
+    return out

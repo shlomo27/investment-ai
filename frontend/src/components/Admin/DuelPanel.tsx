@@ -2,16 +2,27 @@
  * The recommendations against the S&P 500: the same sum on the same days.
  * Admin only, free. See backend app/services/duel.py.
  */
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Duel, performanceApi } from "../../api/client";
 import { useLanguage } from "../../i18n/t";
+import RankingDuel from "./RankingDuel";
 
 const money = (v: number) => `${v < 0 ? "-" : "+"}$${Math.abs(Math.round(v)).toLocaleString("en")}`;
 const pct = (v: number | null) => (v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(1)}%`);
 const tone = (v: number) => (v > 0 ? "text-green-400" : v < 0 ? "text-red-400" : "text-gray-300");
 const BLUE = "#60a5fa", GRAY = "#9ca3af";
 type How = "30" | "90" | "levels";
+type Period = "all" | "ytd" | "6m" | "3m" | "1m" | "own";
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const back = (months: number) => {
+  const d = new Date();
+  const day = d.getDate();
+  d.setDate(1);
+  d.setMonth(d.getMonth() - months);
+  d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+  return iso(d);
+};
 
 const DuelPanel: React.FC = () => {
   const he = useLanguage() === "he";
@@ -19,14 +30,26 @@ const DuelPanel: React.FC = () => {
   const [data, setData] = useState<Duel | null>(null);
   const [state, setState] = useState<"idle" | "loading" | "failed">("idle");
   const [how, setHow] = useState<How>("90");
-  const run = async () => {
+  const [source, setSource] = useState<"calls" | "ranking">("calls");
+  const [period, setPeriod] = useState<Period>("all");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const latest = useRef(0);
+  const run = async (p: Period = period) => {
+    const start = { all: undefined, ytd: `${new Date().getFullYear()}-01-01`, "6m": back(6), "3m": back(3), "1m": back(1), own: from || undefined }[p];
+    const mine = ++latest.current;
     setState("loading");
     try {
-      const got = await performanceApi.duel();
+      const got = await performanceApi.duel(start, p === "own" ? to || undefined : undefined);
       if (!got?.exits) throw new Error("unexpected answer");
+      if (mine !== latest.current) return; // another period was chosen meanwhile
       setData(got);
       setState("idle");
-    } catch { setState("failed"); }
+    } catch { if (mine === latest.current) setState("failed"); }
+  };
+  const PERIOD: Record<Period, string> = {
+    all: L("הכול", "All"), ytd: L("מתחילת השנה", "This year"), "6m": L("חצי שנה", "6 months"), "3m": L("3 חודשים", "3 months"),
+    "1m": L("חודש", "1 month"), own: L("בחירה", "Custom"),
   };
   const d = data?.exits[how];
   const HOW: Record<How, string> = {
@@ -40,15 +63,41 @@ const DuelPanel: React.FC = () => {
       <div className="flex justify-between items-start gap-3">
         <div>
           <h3 className="font-bold text-base">{L("ההמלצות מול S&P 500", "The recommendations against the S&P 500")}</h3>
-          <p className="text-gray-500 mt-1 leading-relaxed">
+          {source === "calls" && <p className="text-gray-500 mt-1 leading-relaxed">
             {L("1,000 דולר בכל המלצת קנייה, ובאותו יום בדיוק 1,000 דולר ב־S&P 500. שניהם נמכרים באותו יום. כולל דיבידנדים ועלות של 0.1% לכל קנייה ומכירה. חינם.",
                "$1,000 in every buy call, and on the same day $1,000 in the S&P 500. Both are sold on the same day. Dividends included, and a cost of 0.1% on each purchase and sale. Free.")}
-          </p>
+          </p>}
         </div>
-        <button onClick={run} disabled={state === "loading"} className="rounded-lg px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 disabled:opacity-50 shrink-0">
+        {source === "calls" && <button onClick={() => run()} disabled={state === "loading"} className="rounded-lg px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 disabled:opacity-50 shrink-0">
           {state === "loading" ? "..." : L("השווה", "Compare")}
-        </button>
+        </button>}
       </div>
+      <div className="flex gap-2 flex-wrap">
+        {([["calls", L("ההמלצות שפורסמו", "The published calls")], ["ranking", L("הדירוג בלי AI, עד 7 שנים", "The ranking without AI, up to 7 years")]] as const).map(([k, name]) => (
+          <button key={k} onClick={() => setSource(k)} aria-pressed={source === k}
+                  className={`rounded-lg px-3 py-1.5 ${source === k ? "bg-blue-600 text-white" : "bg-gray-800 text-gray-300"}`}>{name}</button>
+        ))}
+      </div>
+      {source === "ranking" && <RankingDuel />}
+      {source === "calls" && (<>
+      <div className="flex gap-2 flex-wrap items-center">
+        <span className="text-gray-400">{L("המלצות מתקופה:", "Calls made in:")}</span>
+        {(["all", "ytd", "6m", "3m", "1m", "own"] as const).map((k) => (
+          <button key={k} onClick={() => { setPeriod(k); if (k !== "own") run(k); }} aria-pressed={period === k}
+                  className={`rounded-lg px-3 py-1.5 ${period === k ? "bg-blue-600 text-white" : "bg-gray-800 text-gray-300"}`}>{PERIOD[k]}</button>
+        ))}
+      </div>
+      {period === "own" && (
+        <div className="flex gap-2 flex-wrap items-center">
+          {([[L("מתאריך", "From"), from, setFrom], [L("עד", "To"), to, setTo]] as const).map(([name, v, set]) => (
+            <label key={name} className="flex items-center gap-1 text-gray-400">{name}
+              <input type="date" value={v} onChange={(e) => set(e.target.value)} className="bg-gray-800 border border-gray-700 rounded-lg px-2 py-1 text-gray-200" />
+            </label>
+          ))}
+          <button onClick={() => run("own")} disabled={!from && !to} className="rounded-lg px-3 py-1.5 bg-blue-600 disabled:opacity-50">{L("הצג", "Show")}</button>
+        </div>
+      )}
+      {data?.first_call && <p className="text-gray-500">{L(`ההמלצה הראשונה פורסמה ב־${new Date(data.first_call).toLocaleDateString("he-IL")}, ולכן אין המלצות מוקדמות יותר.`, `The first call was published on ${new Date(data.first_call).toLocaleDateString()}, so there are none before it.`)}</p>}
       {state === "failed" && <p className="text-red-400">{L("הפעולה נכשלה. נסה שוב.", "That failed. Try again.")}</p>}
       {data && (
         <div className="flex gap-2 flex-wrap items-center">
@@ -125,6 +174,7 @@ const DuelPanel: React.FC = () => {
              "These are the calls that were published, most of them from before the committee was fixed. They show what happened, not necessarily what the new committee will do.")}
           {data!.unpriced > 0 && ` ${L(`${data!.unpriced} המלצות לא נכללו, כי אין להן מחירים.`, `${data!.unpriced} calls are left out for lack of prices.`)}`}
         </p>
+      </>)}
       </>)}
     </div>
   );

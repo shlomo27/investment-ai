@@ -1069,7 +1069,7 @@ export type DuelSide = { trades: number; invested: number; ours: number; index: 
   gap: { avg: number | null; low: number | null; high: number | null; clear: boolean };
   line: Array<{ day: string; ours: number; index: number }>;
   months: Array<{ month: string; trades: number; ours: number; index: number }>; best: DuelTrade[]; worst: DuelTrade[] };
-export type Duel = { calls: number; stake: number; unpriced: number; exits: Partial<Record<"30" | "90" | "levels", DuelSide>> };
+export type Duel = { calls: number; stake: number; unpriced: number; first_call: string | null; exits: Partial<Record<"30" | "90" | "levels", DuelSide>> };
 type Measured = { avg: number | null; low: number | null; high: number | null; months: number };
 type Figure = Measured & { key: string; he: string; en: string; early: number | null; late: number | null; holds: boolean };
 export type EvidenceTest = {
@@ -1102,7 +1102,7 @@ export type ExperimentReport = {
 };
 export type QualityReport = {
   calls: { calls: number; kinds: QualityRow[]; verdicts: QualityRow[]; sectors: QualityRow[]; horizons: (QualityRow & { days: number })[] };
-  pool: null | { months: number; from: string; to: string; stocks: number; left_market: number; cost_pct: number; winner: string | null;
+  pool: null | { months: number; from: string; to: string; stocks: number; left_market: number; cost_pct: number; winner: string | null; live?: Array<{ month: string; ours: number; index: number }>;
     rules: (QualityRow & { early: number | null; late: number | null; turnover_pct: number | null;
       years: Record<string, number | null> })[] };
   pool_error?: string; finished_at: string;
@@ -1167,7 +1167,8 @@ export const performanceApi = {
     return response.data;
   },
 
-  duel: async (): Promise<Duel> => (await api.get("/performance/duel", { timeout: 120000 })).data,
+  duel: async (start?: string, end?: string): Promise<Duel> =>
+    (await api.get("/performance/duel", { params: { start, end }, timeout: 120000 })).data,
 
   evidenceTest: async (): Promise<EvidenceTest> => (await api.get("/performance/evidence-test")).data,
 

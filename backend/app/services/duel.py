@@ -93,7 +93,8 @@ def tally(trades: List[Dict[str, Any]], days: List[str], held: int = 30) -> Dict
             "best": rows[:5], "worst": rows[-5:][::-1] if len(rows) > 5 else []}
 
 
-async def run(db) -> Dict[str, Any]:
+async def run(db, start: Optional[date] = None, end: Optional[date] = None) -> Dict[str, Any]:
+    """Calls made from `start` to `end`, both included; all of them by default."""
     from sqlalchemy import select
     from app.db.models.recommendation import Recommendation as R, RecommendationType as T
     from app.services.market_data.alpaca_service import get_alpaca_service
@@ -106,7 +107,11 @@ async def run(db) -> Dict[str, Any]:
     # A stock recommended again within 30 days is still the same call.
     calls = [{"symbol": r.symbol, "at": _utc(r.approved_at), "price": r.price, "stop": r.stop_loss, "target": r.target_price}
              for r in count_once(rows) if not r.symbol.endswith(".TA")]
-    out: Dict[str, Any] = {"calls": len(calls), "stake": STAKE, "exits": {}, "unpriced": 0}
+    first_ever = calls[0]["at"].date().isoformat() if calls else None
+    # After repeats were dropped: a repeat must not become a new call because
+    # the period starts between the two.
+    calls = [c for c in calls if (start is None or c["at"].date() >= start) and (end is None or c["at"].date() <= end)]
+    out: Dict[str, Any] = {"calls": len(calls), "stake": STAKE, "exits": {}, "unpriced": 0, "first_call": first_ever}
     if not calls:
         return out
     span = (datetime.now(timezone.utc) - calls[0]["at"]).days + 15
