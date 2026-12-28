@@ -85,7 +85,7 @@ def tally(trades: List[Dict[str, Any]], days: List[str], held: int = 30) -> Dict
     keep = sorted(set(range(0, len(days), step)) | {len(days) - 1}) if days else []
     return {"trades": len(trades), "invested": round(STAKE * len(trades)),
             "ours": round(float(ours[-1])) if days else 0, "index": round(float(index[-1])) if days else 0,
-            "won": sum(g > 0 for g in gap), "made_money": sum(t["path"][-1] > 0 for t in trades),
+            "won": sum(g > 0 for g in gap), "made_money": sum(float(t["path"][-1]) > 0 for t in trades),
             "gap": summary(gap, weeks), "open": sum(t["why"] == "open" for t in trades),
             "line": [{"day": days[k], "ours": round(float(ours[k])), "index": round(float(index[k]))} for k in keep],
             "months": [{"month": m, "trades": len(g), "ours": round(sum(r["ours"] for r in g)),

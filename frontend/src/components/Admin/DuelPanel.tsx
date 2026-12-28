@@ -48,7 +48,7 @@ const DuelPanel: React.FC = () => {
     } catch { if (mine === latest.current) setState("failed"); }
   };
   const PERIOD: Record<Period, string> = {
-    all: L("הכול", "All"), ytd: L("מתחילת השנה", "This year"), "6m": L("חצי שנה", "6 months"), "3m": L("3 חודשים", "3 months"),
+    all: L("מההמלצה הראשונה", "Since the first call"), ytd: L("מתחילת השנה", "This year"), "6m": L("חצי שנה", "6 months"), "3m": L("3 חודשים", "3 months"),
     "1m": L("חודש", "1 month"), own: L("בחירה", "Custom"),
   };
   const d = data?.exits[how];
@@ -56,6 +56,7 @@ const DuelPanel: React.FC = () => {
     "30": L("30 יום", "30 days"), "90": L("90 יום", "90 days"), levels: L("לפי היעד והסטופ", "By target and stop"),
   };
   const WHY = { time: "", open: L("עדיין פתוח", "still open"), stop: L("סטופ", "stop"), target: L("יעד", "target") };
+  const day = (x: string) => new Date(x).toLocaleDateString(he ? "he-IL" : undefined);
   const share = (v: number) => (d && d.invested ? (v / d.invested) * 100 : null);
 
   return (
@@ -110,6 +111,9 @@ const DuelPanel: React.FC = () => {
       )}
       {d && d.trades === 0 && <p className="text-gray-400">{L("אין המלצות קנייה להשוואה.", "No buy calls to compare.")}</p>}
       {d && d.trades > 0 && (<>
+        <p className="font-semibold text-sm">
+          {L("התקופה בבדיקה:", "Period compared:")} {day(d.line[0].day)} – {day(d.line[d.line.length - 1].day)}
+        </p>
         <div className="grid grid-cols-2 gap-3">
           {([[L("ההמלצות", "Recommendations"), d.ours], ["S&P 500", d.index]] as const).map(([name, v]) => (
             <div key={name} className="bg-gray-800/50 rounded-xl p-3">

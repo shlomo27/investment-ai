@@ -38,7 +38,7 @@ const RankingDuel: React.FC = () => {
     return { month: m.month, ours: Math.round(ours), index: Math.round(index) };
   }));
   const won = chosen.filter((m) => m.ours > m.index).length;
-  const SPAN = [["ytd", L("השנה", "This year")], [12, L("שנה", "1 year")], [36, L("3 שנים", "3 years")], [60, L("5 שנים", "5 years")], [999, L("הכול", "All")]] as const;
+  const SPAN = [["ytd", L("השנה", "This year")], [12, L("שנה", "1 year")], [36, L("3 שנים", "3 years")], [60, L("5 שנים", "5 years")], [999, L("כל התקופה", "All of it")]] as const;
 
   return (
     <div className="space-y-4">
