@@ -9,6 +9,7 @@ the one of the published record (performance_service.settle).
 """
 from __future__ import annotations
 
+import asyncio
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
@@ -20,6 +21,13 @@ COST_PCT = 0.1      # of the sum, when buying, both sides
 #: Every call is still held, so calls made weeks apart share the same market.
 #: They are counted as one period per quarter when asking whether a gap is luck.
 PERIOD_WEEKS = 13
+#: A few stocks without prices are normal. More than this share means that the
+#: price feed failed, and a result from the rest would look whole and be wrong.
+MOST_MISSING = 0.1
+
+
+class NoPrices(RuntimeError):
+    """The price feed did not answer for enough of the stocks."""
 
 
 def play(call: Dict[str, Any], s: Series, spy: Series) -> Optional[Dict[str, Any]]:
@@ -77,6 +85,28 @@ def tally(trades: List[Dict[str, Any]], days: List[str]) -> Optional[Dict[str, A
             "months": [{"month": m, **_average(g)} for m, g in sorted(months.items())]}
 
 
+async def load_prices(names: List[str], span: int) -> Dict[str, Series]:
+    """Daily bars of all the names and SPY, asked for a second time where the
+    first brought nothing: a batch refused by the feed's rate limit comes back
+    empty, not as an error."""
+    from app.services.market_data.alpaca_service import get_alpaca_service
+    bars: Dict[str, Series] = {}
+    for attempt in range(2):
+        left = sorted(({*names, "SPY"}) - set(bars))
+        if not left:
+            break
+        if attempt:
+            await asyncio.sleep(3)
+        for i in range(0, len(left), 60):
+            got = await get_alpaca_service().get_bars_multi(left[i:i + 60], days=span, adjustment="all")
+            bars.update({s: Series(b) for s, b in got.items() if b})
+    missing = [s for s in names if s not in bars]
+    if "SPY" not in bars or len(missing) > max(3, MOST_MISSING * len(names)):
+        raise NoPrices(f"prices for {len(names) - len(missing)} of {len(names)} stocks"
+                       + ("" if "SPY" in bars else ", none for the S&P 500"))
+    return bars
+
+
 async def wrong_prices(calls: List[Dict[str, Any]], span: int) -> List[Dict[str, Any]]:
     """Calls whose stored price the stock did not trade near. The price must
     lie within the range of that day and the session before it, give or take
@@ -104,7 +134,6 @@ async def run(db, start: Optional[date] = None, end: Optional[date] = None) -> D
     """Calls made from `start` to `end`, both included; all of them by default."""
     from sqlalchemy import select
     from app.db.models.recommendation import Recommendation as R, RecommendationType as T
-    from app.services.market_data.alpaca_service import get_alpaca_service
     from app.services.performance_service import NOT_CHOSEN, fund_symbols, settle
 
     rows = (await db.execute(select(
@@ -124,13 +153,7 @@ async def run(db, start: Optional[date] = None, end: Optional[date] = None) -> D
         return out
 
     span = (datetime.now(timezone.utc) - calls[0]["at"]).days + 15
-    names = sorted({c["symbol"] for c in calls if c["state"] != "tel_aviv"} | {"SPY"})
-    bars: Dict[str, Series] = {}
-    for i in range(0, len(names), 60):
-        got = await get_alpaca_service().get_bars_multi(names[i:i + 60], days=span, adjustment="all")
-        bars.update({s: Series(b) for s, b in got.items() if b})
-    if "SPY" not in bars:
-        raise RuntimeError("no S&P 500 prices")
+    bars = await load_prices(sorted({c["symbol"] for c in calls if c["state"] != "tel_aviv"}), span)
     spy = bars["SPY"]
 
     for c in calls:

@@ -24,30 +24,49 @@ const back = (months: number) => {
   return iso(d);
 };
 
+/** The screen and the server are deployed apart, and the screen comes first:
+ *  for a few minutes it meets the server before it. Tried again by itself. */
+const RETRY_SECONDS = 20, RETRIES = 30;
+
 const DuelPanel: React.FC = () => {
   const he = useLanguage() === "he";
   const locale = useLocale();
   const L = useCallback((h: string, e: string) => (he ? h : e), [he]);
   const [data, setData] = useState<Duel | null>(null);
-  const [state, setState] = useState<"idle" | "loading" | "failed">("loading");
+  const [state, setState] = useState<"idle" | "loading" | "updating" | "failed">("loading");
+  const [why, setWhy] = useState("");
+  const [tries, setTries] = useState(0);
   const [period, setPeriod] = useState<Period>("all");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [listed, setListed] = useState(false);
   const latest = useRef(0);
+  const asked = useRef<[string?, string?]>([]);
 
-  const load = useCallback(async (start?: string, end?: string) => {
+  const load = useCallback(async (start?: string, end?: string, quietly = false) => {
     const mine = ++latest.current;
-    setState("loading");
+    asked.current = [start, end];
+    if (!quietly) { setState("loading"); setTries(0); }
     try {
       const got = await performanceApi.duel(start, end);
-      if (!Array.isArray(got?.calls)) throw new Error("unexpected answer");
       if (mine !== latest.current) return; // another period was chosen meanwhile
+      if (!Array.isArray(got?.calls)) { setState("updating"); setTries((n) => n + 1); return; }
       setData(got);
       setState("idle");
-    } catch { if (mine === latest.current) setState("failed"); }
+    } catch (e: any) {
+      if (mine !== latest.current) return;
+      const status = e?.response?.status;
+      if (!status || status === 502 || status === 504) { setState("updating"); setTries((n) => n + 1); return; }
+      setWhy(`${status} ${e.response.data?.detail ?? ""}`.trim());
+      setState("failed");
+    }
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (state !== "updating" || tries > RETRIES) return;
+    const id = setTimeout(() => load(...asked.current, true), RETRY_SECONDS * 1000);
+    return () => clearTimeout(id);
+  }, [state, tries, load]);
   const choose = (p: Period) => {
     setPeriod(p);
     if (p !== "own") load({ "1m": back(1), "3m": back(3), "6m": back(6), ytd: `${new Date().getFullYear()}-01-01`, "12m": back(12), all: undefined }[p]);
@@ -89,9 +108,13 @@ const DuelPanel: React.FC = () => {
       )}
 
       {state === "loading" && <p className="text-gray-500">{L("טוען...", "Loading...")}</p>}
-      {state === "failed" && (
-        <p className="text-red-400">{L("הטעינה נכשלה.", "Loading failed.")}{" "}
-          <button onClick={() => (period === "own" ? load(from || undefined, to || undefined) : choose(period))} className="underline">{L("נסה שוב", "Try again")}</button>
+      {(state === "failed" || state === "updating") && (
+        <p className={state === "failed" ? "text-red-400" : "text-blue-300"}>
+          {state === "updating" ? L("השרת מתעדכן כרגע. התוצאה תופיע כאן לבד בעוד כמה דקות.", "The server is being updated. The result will appear here by itself in a few minutes.")
+            : why.startsWith("503") ? L("ספק המחירים לא החזיר מספיק נתונים, ולכן אין תוצאה. נסה שוב בעוד דקה.", "The price provider did not return enough data, so there is no result. Try again in a minute.")
+            : L("הטעינה נכשלה.", "Loading failed.")}{" "}
+          <button onClick={() => load(...asked.current)} className="underline">{L("נסה עכשיו", "Try now")}</button>
+          {state === "failed" && <bdi dir="ltr" className="block text-gray-500 mt-1">{why}</bdi>}
         </p>
       )}
       {state === "idle" && data && !r && (

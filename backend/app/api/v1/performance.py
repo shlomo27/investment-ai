@@ -470,7 +470,11 @@ async def get_duel(start: Optional[date] = None, end: Optional[date] = None,
         raw = await r.get(key)
         if raw:
             return _json.loads(raw)
-        out = await duel.run(db, start, end)
+        try:
+            out = await duel.run(db, start, end)
+        except duel.NoPrices as exc:
+            # Not stored: the next try may well succeed.
+            raise HTTPException(status_code=503, detail=f"no prices: {exc}")
         await r.set(key, _json.dumps(out), ex=6 * 3600)
         return out
     finally:
