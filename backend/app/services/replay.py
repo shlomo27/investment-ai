@@ -43,7 +43,7 @@ DAYS = {"learn": [date(2026, m, 17) for m in (2, 4, 6, 8, 10)],
 MAX_RUN = 100
 AT_ONCE = 4
 REDIS_STATUS = "investment_ai:replay:status"
-REDIS_REPORT = "investment_ai:replay:report:v2"
+REDIS_REPORT = "investment_ai:replay:report:v3"
 #: Bump when the way a past day is rebuilt changes.
 METHOD = "s1"
 #: The analysts whose targets count: published in the last months, enough firms.
@@ -463,10 +463,16 @@ def read(rows: List[Dict[str, Any]], bars: Dict[str, Series], today: date) -> Di
     trades = lambda g: [held[r["id"]] for r in g if r["id"] in held]  # noqa: E731
     bought = trades([r for r in judged if r["positive"]])
     price = lambda r: held.get(r["id"])  # noqa: E731
+    # Shown like the published calls: the committee's purchases once it has
+    # made any, until then all that it could still approve.
+    approved = [r for r in judged if r["positive"] and r["id"] in held]
+    chosen = approved or passed
+    listed = [{"symbol": r["symbol"], "day": r["as_of"].isoformat(), "ours": round(float(price(r)["ours"][-1]), 1),
+               "index": round(float(price(r)["index"][-1]), 1)} for r in sorted(chosen, key=lambda r: (r["as_of"], r["symbol"])) if price(r)]
     return {
+        "view": {"of": "approved" if approved else "rules", "result": tally(trades(chosen), line), "calls": listed},
         "levels": {"ranking": level(trades(rows), line, today), "rules": level(trades(passed), line, today),
                    "approved": level(bought, line, today), "refused": level(trades([r for r in judged if not r["positive"]]), line, today)},
-        "result": tally(bought, line),
         "open": len(passed) - len(judged), "judged": len(judged),
         "skipped": sum("skipped" in r["detail"] for r in rows),
         "targets": sum(r["detail"].get("target") is not None for r in rows),
@@ -515,6 +521,7 @@ async def report(db) -> Dict[str, Any]:
             out[part] = json.loads(raw)
             if part == "exam":  # its stocks are not for reading one by one
                 out[part].pop("calls")
+                out[part]["view"].pop("calls")
     finally:
         await r.aclose()
     return out

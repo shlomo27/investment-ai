@@ -6,6 +6,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ReplayReport, performanceApi } from "../../api/client";
 import { useLanguage, useLocale } from "../../i18n/t";
+import DuelView from "./DuelView";
 
 const pct = (v: number | null) => (v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(1)}%`);
 const tone = (v: number | null) => (v == null ? "text-gray-500" : v > 0 ? "text-green-400" : v < 0 ? "text-red-400" : "text-gray-300");
@@ -29,7 +30,7 @@ const NewSystem: React.FC = () => {
     try {
       const got = await performanceApi.replay();
       if (!alive.current) return;
-      if (!Array.isArray(got?.days)) { setState("updating"); return; } // the server before this one
+      if (!Array.isArray(got?.days) || (got.learn && !got.learn.view)) { setState("updating"); return; } // the server before this one
       setData(got);
       setState("ok");
     } catch (e: any) {
@@ -72,9 +73,6 @@ const NewSystem: React.FC = () => {
     ["refused", L("ומה שהוועדה דחתה", "And what it refused")],
   ];
   const chip = (on: boolean) => `rounded-lg px-3 py-1.5 ${on ? "bg-blue-600 text-white" : "bg-gray-800 text-gray-300"}`;
-  const last = r && (r.judged > 0 && r.levels.approved.calls > 0 ? r.levels.approved : r.levels.rules);
-  const shown = last && (month ? last.month : last);
-  const gap = shown && shown.ours != null && shown.index != null ? shown.ours - shown.index : null;
 
   return (
     <div className="space-y-4">
@@ -102,37 +100,40 @@ const NewSystem: React.FC = () => {
 
       {r && (<>
         {!data!.current && <p className="text-amber-300">{L("הכללים השתנו מאז הבדיקה הזו. לחץ \"בדוק שוב\".", "The rules have changed since this check. Press \"Check again\".")}</p>}
-        <div className="flex gap-2 flex-wrap items-center">
-          <span className="text-gray-400">{L("השווי:", "Worth:")}</span>
-          <button onClick={() => setMonth(false)} aria-pressed={!month} className={chip(!month)}>{L("היום", "Today")}</button>
-          <button onClick={() => setMonth(true)} aria-pressed={month} className={chip(month)}>{L("30 יום אחרי הקנייה", "30 days after buying")}</button>
-        </div>
-        <table className="w-full">
-          <thead><tr className="text-gray-500">
-            <th className="text-start font-normal py-1">{L("שלב", "Step")}</th>
-            <th className="text-end font-normal">{L("המערכת", "System")}</th><th className="text-end font-normal">{L("השוק", "Market")}</th>
-          </tr></thead>
-          <tbody>{STEPS.map(([k, name]) => {
-            const v = month ? r.levels[k].month : r.levels[k];
-            if (k === "refused" && !r.judged) return null;
-            return (
-              <tr key={k} className="border-t border-gray-800">
-                <td className="py-2">{name}
-                  <span className="block text-gray-500">{k === "approved" && !r.judged ? L("עוד לא נבדק", "Not tested yet") : L(`${v.calls} מניות`, `${v.calls} stocks`)}</span></td>
-                <td className={`text-end text-sm font-bold ${tone(v.ours)}`}><bdi dir="ltr">{pct(v.ours)}</bdi></td>
-                <td className={`text-end text-sm ${tone(v.index)}`}><bdi dir="ltr">{pct(v.index)}</bdi></td>
-              </tr>
-            );
-          })}</tbody>
-        </table>
-        {gap != null && (
-          <div className="rounded-xl p-3 text-center border bg-amber-950/30 border-amber-800/50">
-            <p className="text-base font-bold text-amber-200">
-              {gap > 0 ? L("בתאריכים האלה המערכת הובילה ב־", "On these days the system led by ") : L("בתאריכים האלה השוק היה טוב יותר ב־", "On these days the market did better by ")}<bdi dir="ltr">{Math.abs(gap).toFixed(1)}%</bdi>
-            </p>
-            <p className="text-gray-400 mt-1">{L("אלה מעט תאריכים מאותה שנה, ולכן זה סימן ולא הוכחה.", "These are few days of one year, so it is a sign and not proof.")}</p>
+        {r.view.result && (<>
+          <p className="text-gray-300">
+            {r.view.of === "approved" ? L("המניות שהוועדה אישרה לקנות:", "The stocks the committee approved:")
+              : L(`ועדת ה־AI עוד לא אישרה מניות, ולכן אלה כל ${r.view.result.calls} המניות שהיא יכולה לאשר:`, `The AI committee has not approved any yet, so these are all ${r.view.result.calls} stocks it could approve:`)}
+          </p>
+          <DuelView result={r.view.result} calls={r.view.calls ?? []} note={L("מעט תאריכים מאותה שנה, ולכן זה סימן ולא הוכחה.", "Few days of one year, so it is a sign and not proof.")} />
+        </>)}
+
+        <div className="border-t border-gray-800 pt-4 space-y-3">
+          <div className="flex gap-2 flex-wrap items-center">
+            <p className="font-semibold text-sm">{L("מה כל שלב תרם", "What each step added")}</p>
+            <span className="flex-1" />
+            <button onClick={() => setMonth(false)} aria-pressed={!month} className={chip(!month)}>{L("עד היום", "To today")}</button>
+            <button onClick={() => setMonth(true)} aria-pressed={month} className={chip(month)}>{L("אחרי 30 יום", "After 30 days")}</button>
           </div>
-        )}
+          <table className="w-full">
+            <thead><tr className="text-gray-500">
+              <th className="text-start font-normal py-1">{L("שלב", "Step")}</th>
+              <th className="text-end font-normal">{L("המערכת", "System")}</th><th className="text-end font-normal">{L("השוק", "Market")}</th>
+            </tr></thead>
+            <tbody>{STEPS.map(([k, name]) => {
+              const v = month ? r.levels[k].month : r.levels[k];
+              if (k === "refused" && !r.judged) return null;
+              return (
+                <tr key={k} className="border-t border-gray-800">
+                  <td className="py-2">{name}
+                    <span className="block text-gray-500">{k === "approved" && !r.judged ? L("עוד לא נבדק", "Not tested yet") : L(`${v.calls} מניות`, `${v.calls} stocks`)}</span></td>
+                  <td className={`text-end text-sm font-bold ${tone(v.ours)}`}><bdi dir="ltr">{pct(v.ours)}</bdi></td>
+                  <td className={`text-end text-sm ${tone(v.index)}`}><bdi dir="ltr">{pct(v.index)}</bdi></td>
+                </tr>
+              );
+            })}</tbody>
+          </table>
+        </div>
         {blind && <p className="text-red-300">{L(`נמצאו תחזיות אנליסטים רק ל־${r.targets} מתוך ${r.levels.ranking.calls}. בלעדיהן שלב 2 לא אמין. נסה לבדוק שוב מאוחר יותר.`, `Analysts' targets were found for only ${r.targets} of ${r.levels.ranking.calls}. Without them step 2 is not reliable. Check again later.`)}</p>}
 
         {!running && !blind && data!.current && r.open > 0 && (ask ? (

@@ -1091,6 +1091,8 @@ type ReplayWorth = { calls: number; ours: number | null; index: number | null; w
 type ReplayLevel = ReplayWorth & { month: ReplayWorth };
 export type ReplayPart = {
   levels: Record<"ranking" | "rules" | "approved" | "refused", ReplayLevel>;
+  /** What to show like the published calls: the approved ones, or all that could be. */
+  view: { of: "approved" | "rules"; result: Duel["result"]; calls?: Duel["calls"] };
   open: number; judged: number; skipped: number; targets: number;
   calls?: Array<{ id: number; symbol: string; day: string; score: number | null; approved: boolean; ours: number | null; index: number | null }>;
 };
