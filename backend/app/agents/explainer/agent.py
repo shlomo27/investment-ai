@@ -4,15 +4,21 @@ It says what the company has going for it, what could hurt it and what to look
 at next, in plain words. It does not say whether to buy: over eight years no
 way of choosing stocks that was tested here beat the index.
 
-Models write convincing figures that are in no source. So every number in the
-answer is looked up in what was supplied, and a sentence with one that is not
-there is left out before anyone reads it.
+Models write convincing figures and events that are in no source. So every
+point has to name the lines of the data it rests on. A point whose lines are
+not there, or whose numbers are not in those lines, is left out before anyone
+reads it. The first version listed eight quarters in a sentence and spoke of
+EBITDA; length and analysts' words are now checked too.
+
+It is written in English and then said again in the reader's language by the
+same model. A word-for-word translation was correct and nobody talks like that.
 """
 from __future__ import annotations
 
 import asyncio
 import json
 import re
+import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
 import structlog
@@ -21,27 +27,38 @@ from app.core.config import settings
 
 logger = structlog.get_logger(__name__)
 
-SYSTEM_PROMPT = """You explain a company to someone who follows its stock and does not work in finance.
+SYSTEM_PROMPT = """You explain a company to someone who follows its stock and does not work in finance. Write the way you would tell a friend: short, concrete, calm.
 
-You do not say whether to buy, hold or sell, and you do not predict the price. The reader decides. You have done your work well when they know what the company has going for it, what could hurt it, and what to look at next.
+NEVER
+- Say whether to buy, hold or sell, or where the price is going. The reader decides.
+- Add anything that is not in the data, not even without a number. "Historically its biggest quarter" is memory, and memory is not allowed.
+- Calculate. Use the figures as they are given. You may round them.
+- Speak like an analyst: no EBITDA, margins, multiples, valuation, momentum, headwinds, guidance, free cash flow. Say what it means: "the cash left after paying for everything".
 
-ONLY THE SUPPLIED DATA. Every number, date and event you write must appear in it. What you remember is out of date, and nobody can check it. Do not calculate new figures. "NOT REPORTED" means unknown: do not guess, and do not build a point on it.
-
-PLAIN WORDS. Short sentences. Say what a figure means and not only what it is: "Sales grew 12% in a year, faster than the year before." No jargon: write "it keeps more of each dollar it sells", not "margin expansion". Where a term cannot be avoided, explain it in a few words.
-
-BOTH SIDES. Give the good and the bad the same care. A warning sign marked FOUND belongs in "risks". Do not soften it and do not add drama. A fall in the price alone is not a risk, and a rise alone is not a strength: say what stands behind it, if the data shows it."""
+ALWAYS
+- One idea in a sentence, and one or two numbers at most. Never list quarters one after the other: say whether it is getting better or worse.
+- Say why it matters to someone who owns the stock.
+- Say something new in every point. The price and the analysts' target belong only in "price".
+- Make every warning sign marked FOUND one of the risks.
+- Give the good and the bad the same care, and exaggerate neither."""
 
 FORMAT = """
-Respond ONLY with valid JSON:
+Respond ONLY with valid JSON. An example of the tone and the length, about an invented company:
 {
-  "business": "<one sentence: what the company does and how it earns money, from the description supplied; null if there is none>",
-  "summary": "<two or three sentences: what is going on with the company now, its strongest point and the main worry>",
-  "strengths": ["<one or two sentences, with the figure it rests on>"],
-  "risks": ["<one or two sentences, with the figure it rests on>"],
-  "watch": [{"text": "<what to look at next, and why it matters>", "date": "<YYYY-MM-DD from the data, or null>"}],
-  "price": "<one or two sentences: how its price compares with similar companies and with the analysts' average target; null if neither is supplied>"
+  "business": "It sells sports shoes, mostly in its own shops in the US.",
+  "summary": "Sales are growing again after a weak year. The main worry is debt: it owes far more than it holds in cash.",
+  "strengths": [{"text": "Sales grew 9% in the latest quarter, faster than in the quarters before, so more people are buying again.",
+                 "sources": ["Latest quarter (to 2026-08-31): $1.2 billion, 9.1% more than a year before."]}],
+  "risks": [{"text": "It owes $3 billion and holds only $0.4 billion in cash, so a bad year would hurt it quickly.",
+             "sources": ["It owes $3.0 billion and holds $0.4 billion in cash and short-term investments."]}],
+  "watch": [{"text": "The next results will show whether the growth holds after the summer.", "date": "2026-12-10", "sources": ["Next results: 2026-12-10"]}],
+  "price": "You pay 14 dollars for each dollar it earns in a year, less than for the usual shop chain. The analysts' average target is 8% above the price."
 }
-Two to four strengths, two to four risks, one to three things to watch. Fewer when the data does not support more."""
+business: under 18 words, or null if the data does not say. summary: two sentences, under 32 words. Two or three strengths and two or three risks, each one sentence under 24 words. watch: one or two, each one sentence under 24 words, without the date in the text. price: under 34 words, or null.
+sources: the lines of the data the point rests on, copied word for word."""
+
+#: Most words of each part. A little more is let through.
+LIMITS = {"business": 18, "summary": 32, "point": 24, "price": 34}
 
 #: What the computed warning signs mean, for the model and for the reader.
 WARNINGS = {
@@ -52,82 +69,120 @@ WARNINGS = {
     "Net debt above 4.5x EBITDA": "its debt is large next to what it earns",
     "Analyst consensus is to sell": "most analysts recommend selling",
 }
-
 #: A warning sign the answer passes over is added in these words.
 _SIGN_WORDS = {
     "Market cap below $500M": r"\bsmall", "Revenue down year on year 3 quarters running": r"\b(sales|revenue)",
     "Three-year average free cash flow negative": r"\bcash", "Dividends above free cash flow": r"\bdividend",
-    "Net debt above 4.5x EBITDA": r"\bdebt", "Analyst consensus is to sell": r"\banalyst",
+    "Net debt above 4.5x EBITDA": r"\b(debt|owes)", "Analyst consensus is to sell": r"\banalyst",
 }
 
 _NUMBER = re.compile(r"(?<![\w.])[-+]?(\$?)(\d[\d,]*(?:\.\d+)?)(?:\s*(%|percent\b|trillion\b|billion\b|million\b|thousand\b|dollars?\b|[TBMK]\b))?", re.I)
 _UNITS = {"trillion": 1e12, "t": 1e12, "billion": 1e9, "b": 1e9, "million": 1e6, "m": 1e6, "thousand": 1e3, "k": 1e3}
 _SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z\"'$(])")
 _ADVICE = re.compile(r"\b(you should|investors should|we recommend|i recommend|worth buying|worth selling|(good|right|great) time to|"
-                     r"(buy|sell|hold) (it|now|the stock|the shares)|is an? (strong |clear )?(buy|sell|hold)\b|"
+                     r"(?<!you )(?<!who )(buy|sell|hold) (it|now|the stock|the shares)|is an? (strong |clear )?(buy|sell|hold)\b|"
                      r"will (rise|fall|climb|drop|double)|attractive entry|buying opportunity)", re.I)
+_JARGON = re.compile(r"\b(EBITDA|accruals?|TTM|YoY|basis points|top[- ]line|bottom[- ]line|momentum|multiples?|valuations?|net debt|free cash flow|"
+                     r"(profit|operating|gross|net) margins?|tailwinds?|headwinds?|guidance|capex|52-week)\b", re.I)
+
+
+# ── what it may use ──────────────────────────────────────────────────────────
+
+def _usd(v: float) -> str:
+    a = abs(v)
+    return f"${a / 1e12:,.2f} trillion" if a >= 1e12 else f"${a / 1e9:,.1f} billion" if a >= 1e9 else f"${a / 1e6:,.0f} million"
+
+
+def _more(pct: float) -> str:
+    if pct >= 100:
+        return f"{1 + pct / 100:.1f} times as much as"
+    return "about the same as" if abs(pct) < 0.05 else f"{abs(pct):.1f}% {'more' if pct > 0 else 'less'} than"
 
 
 def evidence(data: Dict[str, Any], about: Dict[str, Any]) -> str:
-    """Everything the model may use, and what its answer is checked against."""
-    from app.agents.evidence import evidence_block
-    from app.agents.fundamental.agent import FundamentalAnalystAgent as Analyst
-    body = evidence_block(data).split("=== ELIMINATION RULES")[0].rstrip()
-    rules = data.get("rules") or []
-    signs = [f"  FOUND: {WARNINGS.get(r['rule'], r['rule'])} ({r['detail']})" for r in rules if r["status"] == "VIOLATED"]
-    clear = [WARNINGS.get(r["rule"], r["rule"]) for r in rules if r["status"] == "CLEAR"]
+    """Everything the model may use, one fact a line, in words a reader knows.
+    What the share price did is left out: it is shown beside the text, and as
+    a strength or a risk it says nothing about the company."""
+    from app.agents.evidence import is_financial, lasting_share
+    f, usual = data.get("company_facts") or {}, data.get("peers") or {}
+    price, target, cap = data.get("price"), data.get("analyst_target_price"), data.get("market_cap")
+    money_house = is_financial(data)
+    quarters = f.get("quarters") or []
+    out = [f"{about.get('longName') or data['symbol']} ({data['symbol']}). Sector: {data.get('sector') or 'not known'}.",
+           "", "WHAT THE COMPANY SAYS IT DOES", (about.get("longBusinessSummary") or "Not known.").strip()[:900]]
 
-    price, target, usual = data.get("price"), data.get("analyst_target_price"), data.get("peers") or {}
-    pe, growth = data.get("pe_ratio"), data.get("revenue_growth")
-    against = [f"Price: ${price:,.2f}"]
-    if pe and pe > 0:
-        against.append(f"Price for each dollar of yearly profit (P/E): {pe:.1f}"
-                       + (f". The usual company of its kind ({usual['group']}): {usual['pe']:.1f}" if usual.get("pe") and usual.get("group") != "all" else ""))
-    if data.get("price_to_sales"):
-        against.append(f"Price for each dollar of yearly sales: {data['price_to_sales']:.1f}"
-                       + (f". The usual company of its kind: {usual['ps']:.1f}" if usual.get("ps") and usual.get("group") != "all" else ""))
-    if target and price:
-        n = about.get("numberOfAnalystOpinions")
-        against.append(f"Average target of the analysts{f' ({int(n)} of them)' if n else ''}: ${target:,.2f}, "
-                       f"{abs(target / price - 1) * 100:.0f}% {'above' if target > price else 'below'} the price")
-    else:
-        against.append("Average target of the analysts: NOT REPORTED")
-    if growth is not None:
-        against.append(f"Sales of the latest quarter against a year before: {growth * 100:+.1f}%")
+    out += ["", "SALES"]
+    if quarters:
+        q = quarters[-1]
+        if q.get("revenue") and q.get("revenue_yoy_pct") is not None:
+            out.append(f"Latest quarter (to {q['end']}): {_usd(q['revenue'])}, {_more(q['revenue_yoy_pct'])} a year before.")
+        yoy = [x["revenue_yoy_pct"] for x in quarters if x.get("revenue_yoy_pct") is not None]
+        if len(yoy) >= 4:
+            out.append(f"Change against a year before in the last {len(yoy)} quarters, the oldest first: " + ", ".join(f"{y:+.1f}%" for y in yoy) + ".")
+    if f.get("revenue_ttm"):
+        out.append(f"Last four quarters together: {_usd(f['revenue_ttm'])}.")
+
+    out += ["", "PROFIT"]
+    earned = [x.get("net_income") for x in quarters]
+    if len(earned) >= 8 and None not in earned[-8:]:
+        now, before = sum(earned[-4:]), sum(earned[-8:-4])
+        if now > 0 and before > 0:
+            out.append(f"Last four quarters: a profit of {_usd(now)}, {_more((now / before - 1) * 100)} in the four before.")
+        else:
+            said = lambda v: f"a {'profit' if v >= 0 else 'loss'} of {_usd(v)}"  # noqa: E731
+            out.append(f"Last four quarters: {said(now)}. The four before: {said(before)}.")
     if data.get("profit_margin") is not None:
         kept = data["profit_margin"] * 100
-        against.append(f"Of each $100 of sales in the last four quarters it {f'kept ${kept:.1f} as profit' if kept >= 0 else f'lost ${-kept:.1f}'} ({abs(kept):.1f}%)")
-    if data.get("dividend_yield"):
-        against.append(f"Dividend: {data['dividend_yield'] * 100:.1f}% of the price a year")
+        out.append(f"Of each $100 of sales it {f'kept ${kept:.1f} as profit' if kept >= 0 else f'lost ${-kept:.1f}'} ({abs(kept):.1f}%).")
+    beaten = [r["surprise_pct"] for r in (data.get("earnings_data") or {}).get("earnings_history") or [] if r.get("surprise_pct") is not None]
+    if len(beaten) >= 2:
+        out.append(f"It earned more than the analysts expected in {sum(b > 0 for b in beaten)} of the last {len(beaten)} quarters.")
+        out.append(f"In the latest one it earned {_more(beaten[0])} they expected.")
 
-    earnings = data.get("earnings_data") or {}
-    news = "\n".join(f"  [{(n.get('published_at') or '')[:10] or 'undated'}] {n['title']}" for n in (data.get("news_items") or [])[:12]) or "  None"
-    description = (about.get("longBusinessSummary") or "").strip()
-    return f"""{about.get('longName') or data['symbol']} ({data['symbol']}), sector: {data.get('sector') or 'NOT REPORTED'}
+    if not money_house and f:
+        out += ["", "CASH AND DEBT"]
+        if f.get("fcf_ttm") is not None:
+            left = f["fcf_ttm"]
+            years = ", ".join(f"{y['year_end'][:4]} {'-' if y['value'] < 0 else ''}{_usd(y['value'])}" for y in f.get("fcf_years") or [])
+            out.append(f"Last four quarters: {_usd(left)} {'left after paying for everything, investment included' if left >= 0 else 'more went out than came in'}."
+                       + (f" By fiscal year: {years}." if years else ""))
+        if f.get("debt") is not None and f.get("cash") is not None:
+            out.append(f"It owes {_usd(f['debt'])} and holds {_usd(f['cash'] + (f.get('short_term_investments') or 0))} in cash and short-term investments.")
 
-=== WHAT THE COMPANY SAYS IT DOES ===
-{description[:900] or 'NOT REPORTED'}
+    shares, paid = f.get("share_count_change_pct"), data.get("dividend_yield")
+    if shares is not None or paid:
+        out += ["", "FOR THE OWNERS"]
+        if shares is not None:
+            out.append(f"Number of shares: {_more(shares)} a year before." + (" It bought back its own shares, so each one left owns more of the company." if shares <= -1
+                       else " It issued new shares, so each one owns less of the company." if shares >= 2 else ""))
+        if paid:
+            out.append(f"It pays its owners {paid * 100:.1f}% of the price a year in dividends.")
 
-{body}
+    out += ["", "PRICE", f"The price: ${price:,.2f} a share."]
+    ffo = (f.get("net_income_ttm") or 0) + (f.get("depreciation_ttm") or 0)
+    if str(f.get("sic")) == "6798" and cap and ffo > 0:
+        out.append(f"You pay {cap / ffo:.1f} dollars for each dollar it takes in a year before writing down its buildings, the usual measure for a property company"
+                   + (f". Other property companies: {usual['ffo']:.1f}." if usual.get("ffo") and usual.get("group") != "all" else "."))
+    elif data.get("pe_ratio") and data["pe_ratio"] > 0:
+        out.append(f"You pay {data['pe_ratio']:.1f} dollars for each dollar it earned in the last year."
+                   + (f" The usual company of its kind ({usual['group']}): {usual['pe']:.1f}." if usual.get("pe") and usual.get("group") != "all" else ""))
+        keep = lasting_share(data)["earnings"]
+        if 0 < keep < 1:
+            out.append(f"Its profit jumped in the last year. Against the average of two years you pay {data['pe_ratio'] / keep:.1f}.")
+    elif (f.get("net_income_ttm") or 0) < 0:
+        out.append("It lost money in the last year, so the price cannot be set against its profit.")
+    if target and price:
+        n = about.get("numberOfAnalystOpinions")
+        out.append(f"The analysts' average target{f' ({int(n)} analysts)' if n else ''}: ${target:,.2f}, {abs(target / price - 1) * 100:.0f}% {'above' if target > price else 'below'} the price.")
 
-=== WARNING SIGNS (computed from the filings) ===
-{chr(10).join(signs) or '  None found'}
-Checked and not found: {', '.join(clear) or 'nothing could be checked'}
+    signs = [f"FOUND: {WARNINGS.get(r['rule'], r['rule'])}." for r in data.get("rules") or [] if r["status"] == "VIOLATED"]
+    out += ["", "WARNING SIGNS, computed from its filings", *(signs or ["None found."])]
+    out += ["", "HEADLINES OF THE LAST WEEK", *([f"{(n.get('published_at') or '')[:10] or 'undated'}: {n['title']}" for n in (data.get("news_items") or [])[:12]] or ["None."])]
+    out += ["", "COMING DATES", f"Next results: {(data.get('earnings_data') or {}).get('earnings_date') or 'not known'}"]
+    return "\n".join(out) + "\n"
 
-=== PRICE AGAINST OTHERS ===
-{chr(10).join(against)}
 
-=== RESULTS AGAINST FORECASTS ===
-{Analyst._format_earnings(earnings)}
-Next results: {earnings.get('earnings_date') or 'NOT REPORTED'}
-
-=== TRADES BY THE COMPANY'S OWN MANAGERS ===
-{Analyst._format_insider_activity(data.get('insider_activity'))}
-
-=== HEADLINES OF THE LAST WEEK ===
-{news}
-"""
-
+# ── checking what it wrote ───────────────────────────────────────────────────
 
 def _values(text: str) -> List[Tuple[str, float, float]]:
     """Each number in a text without its sign: percent, money or plain, its
@@ -150,38 +205,124 @@ def unsupported(text: str, source: List[Tuple[str, float, float]]) -> List[str]:
     for kind, value, slack in _values(text):
         if kind == "" and slack == 0.5 and (value <= 12 or 2015 <= value <= 2035):
             continue
-        if not any(abs(value - v) <= slack * (1 + 1e-9) for k, v, _ in source if kind in ("", k)):
+        # "28 cents of each dollar" and "14 dollars for each dollar" are not
+        # sums of money: a small dollar figure may match a plain one.
+        if not any(abs(value - v) <= slack * (1 + 1e-9) for k, v, _ in source if kind in ("", k) or (kind == "$" and value < 1000 and k in ("", "%"))):
             out.append(f"{'$' if kind == '$' else ''}{value:,g}{'%' if kind == '%' else ''}")
     return out
 
 
-def checked(answer: Dict[str, Any], supplied: str) -> Tuple[Dict[str, Any], List[str]]:
-    """The answer without what the data does not support, and what was removed."""
-    source = _values(supplied)
-    removed: List[str] = []
+def _words(text: str) -> List[str]:
+    return re.findall(r"[a-z0-9]+(?:\.[0-9]+)?", text.lower())
 
-    def clean(text: Any) -> str:
+
+def _lines_named(sources: Any, supplied: str) -> str:
+    """Those lines of the data that a point says it rests on."""
+    named = []
+    lines = [x for x in supplied.split("\n") if len(_words(x)) >= 2]
+    for s in sources if isinstance(sources, list) else [sources]:
+        for part in str(s or "").split("\n"):
+            w = _words(part)
+            if len(w) < 2:
+                continue
+            best = max(lines, key=lambda x: sum(t in _words(x) for t in w))
+            if sum(t in _words(best) for t in w) >= 0.8 * len(w):
+                named.append(best)
+    return "\n".join(named)
+
+
+def _short(text: str, limit: int) -> str:
+    """Whole sentences up to the limit, at least one."""
+    kept: List[str] = []
+    for s in _SENTENCE.split(text):
+        if kept and len(" ".join([*kept, s]).split()) > limit * 1.25:
+            break
+        kept.append(s)
+    return " ".join(kept)
+
+
+def checked(answer: Dict[str, Any], supplied: str) -> Tuple[Dict[str, Any], List[str], List[str]]:
+    """The answer without what the data does not support; what was removed; and
+    what should be said better: too long, or an analyst's word."""
+    whole = _values(supplied)
+    removed: List[str] = []
+    better: List[str] = []
+
+    def clean(text: Any, limit: int, source: List[Tuple[str, float, float]]) -> str:
         kept = []
         for s in _SENTENCE.split(str(text or "").strip()):
-            wrong = unsupported(s, source)
             if not s or s.lower() in ("null", "none"):
                 continue
+            wrong = unsupported(s, source)
             if wrong or _ADVICE.search(s):
-                removed.append(f"{s} [{'not in the data: ' + ', '.join(wrong) if wrong else 'advice'}]")
+                removed.append(f"{s} [{'not in the lines named: ' + ', '.join(wrong) if wrong else 'advice'}]")
             else:
                 kept.append(s)
-        return " ".join(kept)
+        out = " ".join(kept)
+        if len(out.split()) > limit * 1.25:
+            better.append(f"{out} [{len(out.split())} words, at most {limit}]")
+        for w in {m.group(0) for m in _JARGON.finditer(out)}:
+            better.append(f"{out} [an analyst's word: {w}]")
+        return _short(out, limit)
 
-    many = lambda name, most: [t for t in (clean(x) for x in (answer.get(name) or [])[:most]) if t]  # noqa: E731
-    watch = []
-    for w in (answer.get("watch") or [])[:3]:
-        w = w if isinstance(w, dict) else {"text": w}
-        text, day = clean(w.get("text")), str(w.get("date") or "")[:10]
-        if text:
-            watch.append({"text": text, "date": day if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) and day in supplied else None})
-    return {"business": clean(answer.get("business")) or None, "summary": clean(answer.get("summary")),
-            "strengths": many("strengths", 4), "risks": many("risks", 4), "watch": watch,
-            "price": clean(answer.get("price")) or None}, removed
+    def points(name: str, most: int) -> List[Dict[str, Any]]:
+        out = []
+        for x in (answer.get(name) or [])[:most]:
+            x = x if isinstance(x, dict) else {"text": x}
+            lines = _lines_named(x.get("sources"), supplied)
+            if not lines:
+                if x.get("text"):
+                    removed.append(f"{x['text']} [no such line in the data]")
+                continue
+            text = clean(x.get("text"), LIMITS["point"], _values(lines))
+            if text:
+                day = str(x.get("date") or "")[:10]
+                out.append({"text": text, "date": day if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) and day in supplied else None})
+        return out
+
+    return ({"business": clean(answer.get("business"), LIMITS["business"], whole) or None,
+             "summary": clean(answer.get("summary"), LIMITS["summary"], whole),
+             "strengths": [x["text"] for x in points("strengths", 3)], "risks": [x["text"] for x in points("risks", 3)],
+             "watch": points("watch", 2), "price": clean(answer.get("price"), LIMITS["price"], whole) or None}, removed, better)
+
+
+# ── saying it in another language ────────────────────────────────────────────
+
+SAY_PROMPT = """You put a short explanation of a company into {language}, for someone who does not work in finance.
+
+Say it the way a native speaker would tell a friend. Do not translate word for word: build each sentence anew so that it sounds natural in {language}. Keep the meaning exactly. Add nothing, leave nothing out, change no number.
+- Money in words, as people say it: "$63.6 billion" becomes 63.6, then the words for billion and dollars.
+- The company's everyday name, without "Inc." or "Corporation". Names of companies that people write in Latin letters stay so.
+{more}
+Respond ONLY with the same JSON: the same keys, the same number of items, every text in {language}."""
+
+SAY_MORE = {
+    "he": """- עברית פשוטה ויומיומית: מכירות, רווח, רבעון, דוח, חוב, מזומן. לא "הכנסות נטו", לא "המטרה הממוצעת".
+- "The analysts' average target" הוא "יעד המחיר הממוצע של האנליסטים". "The next results" הוא "הדוח הבא". "Kept $28 of each $100 of sales as profit" הוא "מכל 100 דולר של מכירות נשארים לה 28 דולר רווח". "It bought back its own shares" הוא "היא קנתה בחזרה מניות של עצמה". "You pay 38 dollars for each dollar it earned" הוא "משלמים 38 דולר על כל דולר שהיא מרוויחה בשנה".
+- לא לפתוח משפט במילה באותיות לועזיות: לכתוב "החברה" או להפוך את הסדר.""",
+    "ar": "- Do not open a sentence with a word in Latin letters: write \"the company\" in Arabic, or turn the order around.",
+}
+#: Where 63,6 is sixty-three and six tenths.
+_COMMA = {"de", "es", "fr", "it", "pt-BR"}
+#: Large sums are counted in other units there, so numbers cannot be compared.
+_OWN_UNITS = {"ko", "ja"}
+
+
+def new_numbers(said: str, original: str, language: str) -> List[str]:
+    """Numbers in the other language that the original does not have."""
+    if language in _OWN_UNITS:
+        return []
+    text = "".join(str(unicodedata.digit(c)) if c.isdigit() and not c.isascii() else c for c in said).replace("٫", ".").replace("٬", ",")
+    have = [float(d.rstrip(",").replace(",", "")) for _, d, _ in _NUMBER.findall(original)]
+    out = []
+    for d in re.findall(r"\d(?:[\d.,]*\d)?", text):
+        # Read the local way, and the English way where a model kept it.
+        ways = [d.translate(str.maketrans(",.", ".,")), d] if language in _COMMA else [d]
+        read = [float(w.replace(",", "")) for w in ways if w.replace(",", "").count(".") <= 1]
+        # In words in one language, in digits in the other: small counts pass.
+        if not any(v <= 12 or any(abs(v - h) < 1e-9 for h in have) for v in read):
+            out.append(d)
+    return out
 
 
 class ExplainerAgent:
@@ -193,43 +334,82 @@ class ExplainerAgent:
             return None
         if self._llm is None:
             from langchain_anthropic import ChatAnthropic
-            self._llm = ChatAnthropic(model=settings.CLAUDE_MODEL, api_key=settings.ANTHROPIC_API_KEY, max_tokens=2000, temperature=0.0)
+            self._llm = ChatAnthropic(model=settings.CLAUDE_MODEL, api_key=settings.ANTHROPIC_API_KEY, max_tokens=2500, temperature=0.0)
         return self._llm
 
-    async def explain(self, data: Dict[str, Any], about: Dict[str, Any]) -> Dict[str, Any]:
-        """{"text", "removed", "cost_usd"}. Raises when no usable answer came."""
-        from langchain_core.messages import HumanMessage, SystemMessage
-        from app.agents.time_context import current_date_block
+    async def _ask(self, messages: list) -> Tuple[Any, Optional[dict], float]:
+        """The reply, its JSON or None, and what it cost."""
         from app.workers.cost_guard import record_usage
         llm = self._get_llm()
         if llm is None:
             raise RuntimeError("ANTHROPIC_API_KEY not configured")
+        reply = await asyncio.get_running_loop().run_in_executor(None, llm.invoke, messages)
+        used = getattr(reply, "usage_metadata", None) or {}
+        cost = await record_usage("explanations", settings.CLAUDE_MODEL, used.get("input_tokens", 0), used.get("output_tokens", 0))
+        raw = reply.content if isinstance(reply.content, str) else "".join(p.get("text", "") for p in reply.content)
+        try:
+            answer = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
+        except ValueError:
+            answer = None
+        return reply, answer if isinstance(answer, dict) else None, cost
+
+    async def explain(self, data: Dict[str, Any], about: Dict[str, Any]) -> Dict[str, Any]:
+        """{"text", "removed", "cost_usd"}. Raises when no usable answer came."""
+        from langchain_core.messages import HumanMessage, SystemMessage
         supplied = evidence(data, about)
-        messages = [SystemMessage(content=SYSTEM_PROMPT + current_date_block(data.get("fetch_timestamp"))), HumanMessage(content=supplied + FORMAT)]
-        cost = 0.0
+        first = [SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=f"THE DATA\n{supplied}\n{FORMAT}")]
+        messages, cost, usable, problem = first, 0.0, None, ""
         for attempt in range(2):
-            reply = await asyncio.get_running_loop().run_in_executor(None, llm.invoke, messages)
-            used = getattr(reply, "usage_metadata", None) or {}
-            cost += await record_usage("explanations", settings.CLAUDE_MODEL, used.get("input_tokens", 0), used.get("output_tokens", 0))
-            raw = reply.content if isinstance(reply.content, str) else "".join(p.get("text", "") for p in reply.content)
-            try:
-                answer = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
-            except ValueError:
+            reply, answer, paid = await self._ask(messages)
+            cost += paid
+            if answer is None:
                 problem = "The answer was not valid JSON."
             else:
-                text, removed = checked(answer, supplied)
-                for rule in (x["rule"] for x in data.get("rules") or [] if x["status"] == "VIOLATED"):
-                    if not any(re.search(_SIGN_WORDS.get(rule, "$^"), t, re.I) for t in text["risks"]):
-                        said = WARNINGS.get(rule, rule)
-                        text["risks"].append(said[0].upper() + said[1:] + ".")
+                text, removed, better = checked(answer, supplied)
                 if text["summary"] and text["strengths"] and text["risks"]:
-                    if removed:
-                        logger.info("[explainer] sentences removed", symbol=data["symbol"], removed=removed[:6])
-                    return {"text": text, "removed": removed, "cost_usd": round(cost, 4)}
-                problem = ("These sentences were not accepted, because they hold numbers that are not in the data, or advice: "
-                           + " | ".join(removed[:8])) if removed else "The summary, the strengths or the risks were missing."
-            messages = messages[:2] + [reply, HumanMessage(content=problem + " Answer again, in the same format.")]
-        raise ValueError(f"no usable explanation: {problem[:300]}")
+                    usable = {"text": text, "removed": removed}
+                    if not better and not removed:
+                        break
+                problem = "\n".join(
+                    (["Not accepted, because the data does not say so:", *removed[:8]] if removed else [])
+                    + (["Too long, or not in plain words:", *better[:8]] if better else [])) or "The summary, the strengths or the risks were missing."
+            messages = [*first, reply, HumanMessage(content=f"{problem}\nAnswer again, complete, in the same format.")]
+        if usable is None:
+            raise ValueError(f"no usable explanation: {problem[:300]}")
+        text = usable["text"]
+        for rule in (x["rule"] for x in data.get("rules") or [] if x["status"] == "VIOLATED"):
+            if not any(re.search(_SIGN_WORDS.get(rule, "$^"), t, re.I) for t in text["risks"]):
+                said = WARNINGS.get(rule, rule)
+                text["risks"].append(said[0].upper() + said[1:] + ".")
+        if usable["removed"]:
+            logger.info("[explainer] sentences removed", symbol=data["symbol"], removed=usable["removed"][:6])
+        return {**usable, "cost_usd": round(cost, 4)}
+
+    async def say_in(self, text: Dict[str, Any], language: str) -> Dict[str, Any]:
+        """{"text", "cost_usd"}: the same explanation in another language, or
+        raises. No number may appear that the original does not have."""
+        from langchain_core.messages import HumanMessage, SystemMessage
+        from app.core.languages import BY_CODE
+        plain = {k: text.get(k) for k in ("business", "summary", "strengths", "risks", "price")} | {"watch": [w["text"] for w in text.get("watch") or []]}
+        original = json.dumps(plain, ensure_ascii=False)
+        first = [SystemMessage(content=SAY_PROMPT.format(language=BY_CODE[language].english_name, more=SAY_MORE.get(language, ""))), HumanMessage(content=original)]
+        messages, cost, problem = first, 0.0, ""
+        for attempt in range(2):
+            reply, said, paid = await self._ask(messages)
+            cost += paid
+            if said is None or any(len(said.get(k) or []) != len(plain[k]) for k in ("strengths", "risks", "watch")) or not said.get("summary"):
+                problem = "The answer did not have the same keys and the same number of items."
+            else:
+                extra = new_numbers(json.dumps({k: said.get(k) for k in plain}, ensure_ascii=False), original, language)
+                if not extra:
+                    s = lambda v: str(v).strip() if v else None  # noqa: E731
+                    return {"cost_usd": round(cost, 4), "text": {
+                        "business": s(said.get("business")), "summary": s(said["summary"]), "price": s(said.get("price")),
+                        "strengths": [str(x).strip() for x in said["strengths"]], "risks": [str(x).strip() for x in said["risks"]],
+                        "watch": [{"text": str(x).strip(), "date": w.get("date")} for x, w in zip(said["watch"], text.get("watch") or [])]}}
+                problem = "These numbers are not in the original: " + ", ".join(extra[:8])
+            messages = [*first, reply, HumanMessage(content=problem + " Answer again, complete.")]
+        raise ValueError(f"not said in {language}: {problem[:200]}")
 
 
 _agent: Optional[ExplainerAgent] = None

@@ -41,19 +41,22 @@ const ExplanationsPanel: React.FC = () => {
     setAsk(null);
     try {
       if (what === "resume") await marketApi.resumeAnalyses();
-      else await marketApi.runExplanations();
+      else { await marketApi.runExplanations(); setOpen(null); }
       await load();
     } catch { setFailed("act"); }
   };
-  const show = (symbol: string) => {
-    setOpen(open === symbol ? null : symbol);
-    if (texts[symbol] && texts[symbol] !== "failed") return;
-    marketApi.explanation(symbol).then((x) => setTexts((o) => ({ ...o, [symbol]: x }))).catch(() => setTexts((o) => ({ ...o, [symbol]: "failed" })));
+  // By when it was written, so that a new text replaces the one read before.
+  const keyOf = (s: { symbol: string; written_at: string | null }) => `${s.symbol} ${s.written_at}`;
+  const show = (s: { symbol: string; written_at: string | null }) => {
+    const key = keyOf(s);
+    setOpen(open === s.symbol ? null : s.symbol);
+    if (texts[key] && texts[key] !== "failed") return;
+    marketApi.explanation(s.symbol).then((x) => setTexts((o) => ({ ...o, [key]: x }))).catch(() => setTexts((o) => ({ ...o, [key]: "failed" })));
   };
 
   const day = (x: string) => new Date(x).toLocaleDateString(he ? "he-IL" : undefined);
   const ready = data?.stocks.filter((s) => s.status === "ok").length ?? 0;
-  const WHY = { new: L("מחכה", "waiting"), month: L("מחכה לעדכון חודשי", "waiting for its monthly update"),
+  const WHY = { new: L("מחכה", "waiting"), better: L("ייכתב מחדש בנוסח החדש", "to be written again, in the new style"), month: L("מחכה לעדכון חודשי", "waiting for its monthly update"),
                 moved: L("המחיר זז הרבה, מחכה לעדכון", "the price moved far, waiting"), results: L("יצא דוח חדש, מחכה לעדכון", "new results, waiting") };
   const btn = "rounded-lg px-4 py-2 text-sm";
 
@@ -110,19 +113,20 @@ const ExplanationsPanel: React.FC = () => {
         <div>
           {data.stocks.map((s) => (
             <div key={s.symbol} className="border-t border-gray-800 py-2">
-              <div className="flex items-center gap-x-3 gap-y-1 flex-wrap">
-                <b className="font-mono">{s.symbol}</b><span dir="ltr" className="text-gray-500 truncate max-w-[45%]">{s.name}</span>
-                <span className="flex-1" />
-                <span className={s.waiting ? "text-amber-300" : s.status === "ok" ? "text-green-400" : "text-gray-500"}>
-                  {s.waiting ? WHY[s.waiting] : s.status === "ok" ? `${L("מוכן", "ready")} · ${day(s.written_at!)}` : L("אין מספיק נתונים", "not enough data")}
-                </span>
-                {s.status === "ok" && <button onClick={() => show(s.symbol)} aria-expanded={open === s.symbol} className="border border-gray-700 rounded-lg px-3 py-1 text-gray-300">{open === s.symbol ? L("סגור", "Close") : L("קרא", "Read")}</button>}
+              <div className="flex items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-baseline gap-2"><b className="font-mono">{s.symbol}</b><span dir="ltr" className="text-gray-500 truncate">{s.name}</span></p>
+                  <p className={s.waiting ? "text-amber-300" : s.status === "ok" ? "text-green-400" : "text-gray-500"}>
+                    {s.waiting ? WHY[s.waiting] : s.status === "ok" ? `${L("מוכן", "ready")} · ${day(s.written_at!)}` : L("אין מספיק נתונים", "not enough data")}
+                  </p>
+                </div>
+                {s.status === "ok" && <button onClick={() => show(s)} aria-expanded={open === s.symbol} className="shrink-0 border border-gray-700 rounded-lg px-3 py-1.5 text-gray-300">{open === s.symbol ? L("סגור", "Close") : L("קרא", "Read")}</button>}
               </div>
               {open === s.symbol && (
                 <div className="mt-3 bg-gray-800/40 rounded-xl p-4">
-                  {!texts[s.symbol] ? <p className="text-gray-400">{L("טוען...", "Loading...")}</p>
-                    : texts[s.symbol] === "failed" ? <p className="text-red-400">{L("הטקסט לא נטען. סגור ופתח שוב.", "The text did not load. Close and open it again.")}</p>
-                    : <StockExplanation e={texts[s.symbol] as Explanation} />}
+                  {!texts[keyOf(s)] ? <p className="text-gray-400">{L("טוען...", "Loading...")}</p>
+                    : texts[keyOf(s)] === "failed" ? <p className="text-red-400">{L("הטקסט לא נטען. סגור ופתח שוב.", "The text did not load. Close and open it again.")}</p>
+                    : <StockExplanation e={texts[keyOf(s)] as Explanation} />}
                 </div>
               )}
             </div>

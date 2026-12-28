@@ -15,13 +15,19 @@ const List: React.FC<{ title: string; mark: string; tone: string; items: string[
   </div>
 );
 
+/** By the text and not by its first letter: "Apple ..." opens many a Hebrew
+ *  sentence, and turned the whole page around. */
+export const textDir = (text: string) => (/[\u0590-\u08FF]/.test(text) ? "rtl" : "ltr");
+
+const pct = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(0)}%`;
+
 const StockExplanation: React.FC<{ e: Explanation }> = ({ e }) => {
   const he = useLanguage() === "he";
   const locale = useLocale();
   const L = (h: string, en: string) => (he ? h : en);
   const day = (x: string) => new Date(x).toLocaleDateString(locale, { day: "numeric", month: "numeric", year: "numeric" });
   return (
-    <div dir="auto" className="space-y-4 text-sm leading-relaxed text-gray-200">
+    <div dir={textDir(e.summary)} className="space-y-4 text-sm leading-relaxed text-gray-200 text-start">
       {e.business && <p className="text-gray-400">{e.business}</p>}
       <p className="font-medium text-gray-100">{e.summary}</p>
       <List title={L("מה טוב", "What is good")} mark="✓" tone="text-green-400" items={e.strengths} />
@@ -30,8 +36,8 @@ const StockExplanation: React.FC<{ e: Explanation }> = ({ e }) => {
         <div>
           <p className="font-semibold text-blue-300">{L("מה לבדוק", "What to look at next")}</p>
           <ul className="mt-1 space-y-1.5">
-            {e.watch.map((w) => <li key={w.text} className="flex gap-2"><span className="text-blue-300 shrink-0" aria-hidden>→</span>
-              <span>{w.text}{w.date && <span className="text-gray-400"> ({day(w.date)})</span>}</span></li>)}
+            {e.watch.map((w) => <li key={w.text} className="flex gap-2"><span className="text-blue-300 shrink-0" aria-hidden>•</span>
+              <span>{w.date && <b className="text-blue-200">{day(w.date)}: </b>}{w.text}</span></li>)}
           </ul>
         </div>
       )}
@@ -39,6 +45,10 @@ const StockExplanation: React.FC<{ e: Explanation }> = ({ e }) => {
         <div>
           <p className="font-semibold text-gray-300">{L("המחיר", "The price")}</p>
           <p className="mt-1">{e.price_view}</p>
+          {e.facts.trend?.year != null && (
+            <p className="mt-1 text-gray-400">{L("בשנה האחרונה: המניה", "Over the last year: the stock")} <bdi dir="ltr">{pct(e.facts.trend.year)}</bdi>
+              {e.facts.trend.market_year != null && <>, S&P 500 <bdi dir="ltr">{pct(e.facts.trend.market_year)}</bdi></>}.</p>
+          )}
         </div>
       )}
       <p className="text-xs text-gray-500">

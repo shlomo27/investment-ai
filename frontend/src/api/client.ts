@@ -1067,13 +1067,13 @@ export type StockExplanation = {
   watch: Array<{ text: string; date: string | null }>;
   facts: { statements_to: string | null; next_results: string | null; warnings: string[]; target: number | null; target_pct: number | null;
     pe: number | null; group_pe: number | null; sales_growth: number | null; profit_margin: number | null;
-    trend: { vs_ma50: number | null; vs_ma200: number | null; year: number | null; vs_market_year: number | null } };
+    trend: { vs_ma50: number | null; vs_ma200: number | null; year: number | null; market_year: number | null } };
 };
 export type ExplanationsOverview = {
   status: null | { state: "running" | "done" | "stopped"; done: number; total: number; no_data: number; error?: string; at: string };
   pause: { paused: boolean; until?: string }; waiting: number; cost_usd: number;
   spend: { month: string; total: number; cap: number; by: Record<string, number> };
-  stocks: Array<{ symbol: string; name: string | null; status: "ok" | "no_data" | null; waiting: "new" | "month" | "moved" | "results" | null;
+  stocks: Array<{ symbol: string; name: string | null; status: "ok" | "no_data" | null; waiting: "new" | "better" | "month" | "moved" | "results" | null;
     written_at: string | null; cost_usd: number | null }>;
 };
 
