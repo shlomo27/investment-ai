@@ -1064,20 +1064,18 @@ export type QualityRow = {
   /** Against the stocks refused in the same weeks, and after 90 days. */
   same_week?: QualityRow; day90?: QualityRow; before?: QualityRow; after?: QualityRow;
 };
-type DuelTrade = { symbol: string; from: string; to: string; why: "time" | "open" | "stop" | "target"; ours: number; index: number };
-export type DuelSide = { trades: number; invested: number; ours: number; index: number; won: number; made_money: number; open: number;
-  gap: { avg: number | null; low: number | null; high: number | null; clear: boolean };
-  line: Array<{ day: string; ours: number; index: number }>;
-  months: Array<{ month: string; trades: number; ours: number; index: number }>; best: DuelTrade[]; worst: DuelTrade[] };
-/** What became of a published call in the comparison: one of these, each. */
-export type DuelState = "counted" | "repeat" | "starting_list" | "fund" | "manual" | "unpriced" | "tel_aviv";
-type DuelResult = null | { ours_pct: number; index_pct: number; calls: number };
+type DuelAverage = { ours: number; index: number; calls: number };
+/** The system's own buy calls against the S&P 500, in percent, to today. */
 export type Duel = {
-  stake: number; first_call: string | null; published: number; states: Partial<Record<DuelState, number>>;
-  list: Array<{ symbol: string; day: string; state: DuelState; ours_pct: number | null; index_pct: number | null }>;
-  with_repeats?: DuelResult; with_not_chosen?: DuelResult;
+  first_call: string | null;
+  result: null | (DuelAverage & {
+    won: number; gap: { avg: number | null; low: number | null; high: number | null; clear: boolean };
+    line: Array<{ day: string; ours: number; index: number }>; months: Array<DuelAverage & { month: string }>;
+  });
+  calls: Array<{ symbol: string; day: string; ours: number; index: number }>;
+  published: number; states: Partial<Record<"counted" | "repeat" | "starting_list" | "fund" | "manual" | "unpriced" | "tel_aviv", number>>;
+  with_repeats: DuelAverage | null; with_not_chosen: DuelAverage | null;
   wrong_prices: Array<{ symbol: string; day: string; stored: number; low: number; high: number }>;
-  exits: Partial<Record<"now" | "30" | "90" | "levels", DuelSide>>;
 };
 type Measured = { avg: number | null; low: number | null; high: number | null; months: number };
 type Figure = Measured & { key: string; he: string; en: string; early: number | null; late: number | null; holds: boolean };
