@@ -54,6 +54,36 @@ FIGURES: List[Tuple[str, str, str]] = [
 ]
 KEYS = [k for k, *_ in FIGURES]
 
+#: Weak signs can add up. Every figure above is in one of these, the ones that
+#: did badly alone included: choosing the winners after seeing them would only
+#: describe the past. Within a group and between groups all count the same.
+TOGETHER: List[Tuple[str, str, str, List[str]]] = [
+    ("value", "מחיר זול (4 נתונים)", "Cheap (4 figures)", ["cheap_pe", "cheap_ps", "dcf", "fcf_yield"]),
+    ("quality", "איכות (5 נתונים)", "Quality (5 figures)", ["profitable", "margin", "cash_backed", "fewer_shares", "low_debt"]),
+    ("growing", "צמיחה (3 נתונים)", "Growth (3 figures)", ["growth", "speeding", "profit_growth"]),
+    ("rising", "מגמה (2 נתונים)", "Trend (2 figures)", ["momentum", "trend"]),
+    ("steady", "רוגע (נתון 1)", "Calm (1 figure)", ["calm"]),
+]
+
+
+def add_together(g: List[Dict[str, Any]]) -> None:
+    """Each group's average rank within the month, and "all" of them."""
+    ranks: Dict[str, Dict[int, float]] = {}
+    for k in KEYS:
+        have = [(r["x"][k], n) for n, r in enumerate(g) if k in r["x"]]
+        if len(have) >= MIN_STOCKS:
+            order = np.argsort(np.argsort([v for v, _ in have], kind="stable"), kind="stable")
+            ranks[k] = {n: float(o) / (len(have) - 1) - 0.5 for (_, n), o in zip(have, order)}
+    for n, r in enumerate(g):
+        found = []
+        for name, _, _, keys in TOGETHER:
+            v = [ranks[k][n] for k in keys if n in ranks.get(k, {})]
+            if len(v) * 2 >= len(keys):
+                r["x"][name] = float(np.mean(v))
+                found.append(r["x"][name])
+        if len(found) >= 4:
+            r["x"]["all"] = float(np.mean(found))
+
 
 _NOT_NAME = {"inc", "incorporated", "corp", "corporation", "co", "company", "ltd", "limited", "plc", "the", "class", "a", "b", "c",
              "common", "stock", "shares", "share", "ordinary", "sa", "nv", "ag", "lp", "llc", "new", "de", "md", "american",
@@ -182,7 +212,8 @@ def _range(values: np.ndarray, months: List[str], tail: float = 1.0) -> Tuple[Op
 def read(rows: Dict[int, List[Dict[str, Any]]], months: List[str]) -> Dict[str, Any]:
     """`rows[i]`: the stocks of month i with "fwd", the percent that followed."""
     from app.services import peers
-    held: Dict[str, List[Tuple[int, float]]] = {k: [] for k in KEYS}
+    joint = [(k, he, en) for k, he, en, _ in TOGETHER] + [("all", "כל 15 הנתונים ביחד", "All 15 figures together")]
+    held: Dict[str, List[Tuple[int, float]]] = {k: [] for k in KEYS + [j[0] for j in joint]}
     rules: Dict[str, List[Tuple[int, float, int]]] = {}
     usual: Dict[str, Dict[str, Dict[str, float]]] = {}
     shares_dear: List[float] = []
@@ -201,12 +232,13 @@ def read(rows: Dict[int, List[Dict[str, Any]]], months: List[str]) -> Dict[str, 
                     r["x"][key] = float(np.log(fair / r["m"][name]))
             if r["m"].get("dcf"):
                 r["x"]["dcf"] = r["m"]["dcf"]
+        add_together(g)
         shares_dear += [r["m"]["dcf"] for r in g if r["m"].get("dcf")]
         g = [r for r in g if r.get("fwd") is not None]
         if len(g) < MIN_STOCKS:
             continue
         mean = float(np.mean([r["fwd"] for r in g]))
-        for k in KEYS:
+        for k in held:
             v = [(r["x"][k], r["fwd"]) for r in g if k in r["x"]]
             if len(v) < MIN_STOCKS:
                 continue
@@ -219,23 +251,23 @@ def read(rows: Dict[int, List[Dict[str, Any]]], months: List[str]) -> Dict[str, 
             if hit:
                 rules.setdefault(name, []).append((i, float(np.mean(hit)) - mean, len(hit)))
 
-    out: List[Dict[str, Any]] = []
-    for k, he, en in FIGURES:
+    def summary(k: str, he: str, en: str) -> Dict[str, Any]:
         x = np.array([v for _, v in held[k]])
         when = [months[i] for i, _ in held[k]]
         half = len(x) // 2
         lo, hi = _range(x, when)
         early, late = (float(x[:half].mean()), float(x[half:].mean())) if half else (None, None)
-        out.append({"key": k, "he": he, "en": en, "months": len(x), "avg": round(float(x.mean()), 2) if len(x) else None,
+        return {"key": k, "he": he, "en": en, "months": len(x), "avg": round(float(x.mean()), 2) if len(x) else None,
                     "low": lo, "high": hi, "early": round(early, 2) if half else None, "late": round(late, 2) if half else None,
-                    "holds": bool(half and lo is not None and early * late > 0 and (lo > 0 or hi < 0))})
+                    "holds": bool(half and lo is not None and early * late > 0 and (lo > 0 or hi < 0))}
+
     ruled = []
     for name, v in sorted(rules.items()):
         x = np.array([a for _, a, _ in v])
         lo, hi = _range(x, [months[i] for i, *_ in v])
         ruled.append({"rule": name, "avg": round(float(x.mean()), 2), "low": lo, "high": hi, "months": len(x),
                       "stocks": round(float(np.mean([n for *_, n in v])))})
-    return {"figures": out, "rules": ruled, "months": len({i for v in held.values() for i, _ in v}),
+    return {"figures": [summary(*f) for f in FIGURES], "together": [summary(*j) for j in joint], "rules": ruled, "months": len({i for v in held.values() for i, _ in v}),
             "from": min(usual) if usual else None, "to": max(usual) if usual else None,
             "dear_pct": round(float(np.mean(np.array(shares_dear) < 1)) * 100) if shares_dear else None, "usual": usual}
 

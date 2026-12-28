@@ -1065,11 +1065,12 @@ export type QualityRow = {
   same_week?: QualityRow; day90?: QualityRow; before?: QualityRow; after?: QualityRow;
 };
 type Measured = { avg: number | null; low: number | null; high: number | null; months: number };
+type Figure = Measured & { key: string; he: string; en: string; early: number | null; late: number | null; holds: boolean };
 export type EvidenceTest = {
   status: null | { state: "running" | "done" | "failed"; done: number; total: number; step?: string; error?: string; at: string };
   result: null | { months: number; from: string; to: string; stocks: number; dear_pct: number | null; finished_at: string;
     left: number; left_found: number; covered_pct: number | null;
-    figures: Array<Measured & { key: string; he: string; en: string; early: number | null; late: number | null; holds: boolean }>;
+    figures: Figure[]; together?: Figure[];
     rules: Array<Measured & { rule: string; stocks: number }> };
 };
 type ReplayResult = { n: number; all: number | null; positive: number | null; rest: number | null; positives: number;

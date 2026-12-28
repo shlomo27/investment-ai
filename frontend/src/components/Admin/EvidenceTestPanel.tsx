@@ -44,6 +44,11 @@ const EvidenceTestPanel: React.FC = () => {
     </div>
   );
 
+  type Row = NonNullable<EvidenceTest["result"]>["figures"][number];
+  const figure = (f: Row) => line(f.key, he ? f.he : f.en, f,
+              `${L("חצי ראשון", "First half")} ${pct(f.early)} · ${L("חצי שני", "second half")} ${pct(f.late)}`,
+              !f.holds ? "text-gray-300" : (f.avg ?? 0) > 0 ? "text-green-400 font-semibold" : "text-red-400 font-semibold");
+
   return (
     <div dir={he ? "rtl" : "ltr"} className="bg-gray-900 rounded-2xl p-5 border border-gray-800 space-y-3 text-xs">
       <div className="flex justify-between items-start gap-3">
@@ -73,10 +78,13 @@ const EvidenceTestPanel: React.FC = () => {
               {L(`מודל התזרים, בלי הכיול החדש, מצא ש־${res.dear_pct}% מהמניות יקרות מדי.`, `The cash-flow model, without the new calibration, found ${res.dear_pct}% of stocks too dear.`)}
             </p>
           )}
+          {res.together && (<>
+            <p className="font-semibold text-sm">{L("ביחד", "Together")}</p>
+            <div className="space-y-1.5">{[...res.together].reverse().map(figure)}</div>
+            <p className="font-semibold text-sm pt-1">{L("כל נתון לבד", "Each figure alone")}</p>
+          </>)}
           <div className="space-y-1.5">
-            {[...res.figures].sort((a, b) => (b.avg ?? -99) - (a.avg ?? -99)).map((f) => line(f.key, he ? f.he : f.en, f,
-              `${L("חצי ראשון", "First half")} ${pct(f.early)} · ${L("חצי שני", "second half")} ${pct(f.late)}`,
-              !f.holds ? "text-gray-300" : (f.avg ?? 0) > 0 ? "text-green-400 font-semibold" : "text-red-400 font-semibold"))}
+            {[...res.figures].sort((a, b) => (b.avg ?? -99) - (a.avg ?? -99)).map(figure)}
           </div>
           <p className="font-semibold text-sm pt-1">{L("הכללים שפוסלים מניות", "The rules that exclude stocks")}</p>
           <p className="text-gray-500">{L("כמה עשו המניות שנפסלו מול כל השאר. מספר שלילי אומר שהכלל עזר.", "What the excluded stocks made against the rest. Negative means the rule helped.")}</p>
