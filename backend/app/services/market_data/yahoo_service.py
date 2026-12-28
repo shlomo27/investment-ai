@@ -1,7 +1,6 @@
 """
 Yahoo Finance Service
 Async wrapper around yfinance for global stock data.
-Uses browser-like session to avoid 403 on cloud IPs.
 """
 import asyncio
 import time
@@ -12,6 +11,9 @@ import pandas as pd
 import requests
 import yfinance as yf
 
+from app.services.market_data import yahoo_access
+from app.services.market_data.yahoo_access import HEADERS
+
 logger = structlog.get_logger(__name__)
 
 # TTL cache: {symbol: (timestamp, data)}
@@ -20,20 +22,8 @@ _CACHE_TTL = 300  # 5 minutes
 
 
 def _make_session() -> requests.Session:
-    """Create a browser-like requests session to avoid 403 on cloud IPs."""
     session = requests.Session()
-    session.headers.update({
-        "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) "
-            "Chrome/124.0.0.0 Safari/537.36"
-        ),
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": "en-US,en;q=0.5",
-        "Accept-Encoding": "gzip, deflate, br",
-        "Connection": "keep-alive",
-        "Upgrade-Insecure-Requests": "1",
-    })
+    session.headers.update(HEADERS)
     return session
 
 
@@ -64,15 +54,14 @@ class YahooFinanceService:
             raise
 
     async def get_ex_dividend_info(self, symbol: str) -> Dict[str, Any]:
-        """Ex-dividend date + amount from yfinance .info, and whether today is
+        """Ex-dividend date + amount, and whether today is
         the ex-dividend day. On ex-div day a stock drops ~the dividend amount
         MECHANICALLY — the technical layer flags it so a same-day drop is not
         misread as bearish."""
         from datetime import datetime, timezone, date
 
         def _fetch():
-            t = yf.Ticker(symbol, session=_make_session())
-            info = t.info or {}
+            info = yahoo_access.info(symbol)
             return {
                 "exDividendDate": info.get("exDividendDate"),
                 "dividendRate": info.get("dividendRate") or info.get("lastDividendValue"),
@@ -156,14 +145,7 @@ class YahooFinanceService:
                 lambda: requests.get(
                     f"https://query2.finance.yahoo.com/v8/finance/chart/{symbol}",
                     params={"interval": "1d", "range": v8_range},
-                    headers={
-                        "User-Agent": (
-                            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                            "AppleWebKit/537.36 (KHTML, like Gecko) "
-                            "Chrome/124.0.0.0 Safari/537.36"
-                        ),
-                        "Accept": "application/json",
-                    },
+                    headers=HEADERS,
                     timeout=15,
                 )
             )
@@ -297,31 +279,23 @@ class YahooFinanceService:
                             "type": "STOCK",
                             "currency": currency,
                         })
-                        # Try to enrich name from info without raising on failure
-                        try:
-                            info = ticker.info or {}
-                            if info.get("symbol"):
-                                results[0]["name"] = info.get("shortName") or info.get("longName") or symbol_found
-                                results[0]["exchange"] = info.get("exchange", exchange)
-                        except Exception:
-                            pass
+                        info = yahoo_access.info(symbol_found)
+                        if info.get("symbol"):
+                            results[0]["name"] = info.get("shortName") or info.get("longName") or symbol_found
+                            results[0]["exchange"] = info.get("exchange", exchange)
                         return results
                 except Exception:
                     pass
 
-                # Fallback: try ticker.info
-                try:
-                    info = ticker.info or {}
-                    if info and info.get("symbol"):
-                        results.append({
-                            "symbol": info.get("symbol", symbol_found),
-                            "name": info.get("shortName") or info.get("longName", ""),
-                            "exchange": info.get("exchange", ""),
-                            "type": "STOCK",
-                            "currency": info.get("currency", "USD"),
-                        })
-                except Exception:
-                    pass
+                info = yahoo_access.info(symbol_found)
+                if info.get("symbol"):
+                    results.append({
+                        "symbol": info["symbol"],
+                        "name": info.get("shortName") or info.get("longName", ""),
+                        "exchange": info.get("exchange", ""),
+                        "type": "STOCK",
+                        "currency": info.get("currency", "USD"),
+                    })
 
                 return results
 
@@ -337,8 +311,8 @@ class YahooFinanceService:
     def _fetch_ticker_info(self, symbol: str) -> Dict[str, Any]:
         """Synchronous fetch - runs in thread pool.
 
-        Uses fast_info (v8 endpoint) as primary price source; falls back to
-        ticker.info for fundamentals.  Results are cached for 5 minutes.
+        Prices from fast_info (v8 endpoint), fundamentals and analysts from
+        yahoo_access. Results are cached for 5 minutes.
         """
         now = time.monotonic()
         cached = _INFO_CACHE.get(symbol)
@@ -373,12 +347,8 @@ class YahooFinanceService:
         except Exception as e:
             logger.debug("fast_info unavailable", symbol=symbol, error=str(e))
 
-        # --- Secondary: ticker.info for fundamentals ---
-        info: Dict[str, Any] = {}
-        try:
-            info = ticker.info or {}
-        except Exception as e:
-            logger.debug("ticker.info unavailable", symbol=symbol, error=str(e))
+        # --- Secondary: Yahoo's own record, for fundamentals and analysts ---
+        info = yahoo_access.info(symbol)
 
         # --- Tertiary: v7 quote API for 52w/MA when fast_info didn't supply them ---
         # fast_info.year_high uses a different internal call than last_price and
@@ -392,7 +362,7 @@ class YahooFinanceService:
                         "fields": "fiftyTwoWeekHigh,fiftyTwoWeekLow,fiftyDayAverage,"
                                   "twoHundredDayAverage,recommendationMean,shortPercentOfFloat",
                     },
-                    headers={"User-Agent": "Mozilla/5.0 (compatible)"},
+                    headers=HEADERS,
                     timeout=8,
                 )
                 q_result = q_resp.json().get("quoteResponse", {}).get("result", [{}])[0]
@@ -417,14 +387,7 @@ class YahooFinanceService:
                 v8_resp = requests.get(
                     f"https://query2.finance.yahoo.com/v8/finance/chart/{symbol}",
                     params={"interval": "1d", "range": "5d"},
-                    headers={
-                        "User-Agent": (
-                            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                            "AppleWebKit/537.36 (KHTML, like Gecko) "
-                            "Chrome/124.0.0.0 Safari/537.36"
-                        ),
-                        "Accept": "application/json",
-                    },
+                    headers=HEADERS,
                     timeout=10,
                 )
                 v8_meta = v8_resp.json()["chart"]["result"][0]["meta"]
@@ -473,29 +436,9 @@ class YahooFinanceService:
         # --- Earnings data ---
         earnings_data = None
         try:
-            calendar = ticker.calendar
-
-            eps_est = None
-            earnings_date_str = None
-
-            if calendar is not None and isinstance(calendar, dict):
-                eps_est = (
-                    calendar.get("Earnings Estimate", {}).get(symbol)
-                    if isinstance(calendar.get("Earnings Estimate"), dict)
-                    else None
-                )
-                earnings_date = calendar.get("Earnings Date")
-                if earnings_date is not None:
-                    if hasattr(earnings_date, "__iter__") and not isinstance(earnings_date, str):
-                        try:
-                            earnings_date_str = str(list(earnings_date)[0])
-                        except Exception:
-                            pass
-                    else:
-                        earnings_date_str = str(earnings_date)
-
+            earnings_date_str = info.get("earningsDate")
             last_eps = info.get("trailingEps")
-            eps_estimate = info.get("forwardEps") or eps_est
+            eps_estimate = info.get("forwardEps") or info.get("earningsAverage")
 
             revenue_last = info.get("totalRevenue", 0)
 
@@ -551,7 +494,7 @@ class YahooFinanceService:
             "currency": currency,
             "analyst_target_price": self._safe_float(info.get("targetMeanPrice")),
             "analyst_recommendation": info.get("recommendationKey"),
-            "institutional_ownership": self._safe_float(info.get("institutionsPercentHeld")),
+            "institutional_ownership": self._safe_float(info.get("heldPercentInstitutions")),
             "short_interest": self._safe_float(info.get("shortPercentOfFloat")),
             # Days to cover, and the change in shares short against the
             # prior month: the two readings besides short % of float that

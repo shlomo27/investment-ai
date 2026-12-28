@@ -152,7 +152,8 @@ class AlpacaService:
         return out
 
     async def get_bars_multi(
-        self, symbols: List[str], timeframe: str = "1Day", days: int = 200, adjustment: str = "split"
+        self, symbols: List[str], timeframe: str = "1Day", days: int = 200, adjustment: str = "split",
+        asof: Optional[str] = None,
     ) -> Dict[str, List[Dict]]:
         """Daily bars for MANY symbols per request → {symbol: [bars]}.
 
@@ -160,6 +161,9 @@ class AlpacaService:
         costs a handful of paginated requests instead of one per symbol. This
         is the direct replacement for the bulk Yahoo download, which is
         rate-limited to the point of returning nothing from cloud IPs.
+
+        `asof`: the day on which the tickers named these companies, for one
+        that was renamed or taken off the market since.
         """
         headers = self._headers()
         if not headers or not symbols:
@@ -189,10 +193,18 @@ class AlpacaService:
                         "adjustment": adjustment,
                         "sort": "asc",
                     }
+                    if asof:
+                        params["asof"] = asof
                     if page_token:
                         params["page_token"] = page_token
                     try:
                         resp = await client.get(f"{DATA_BASE}/stocks/bars", params=params)
+                        if resp.status_code in (400, 422) and len(batch) > 1 and not page_token:
+                            # One ticker the feed does not know refuses them all.
+                            names, half = [from_alpaca[b] for b in batch], len(batch) // 2
+                            for part in (names[:half], names[half:]):
+                                out.update(await self.get_bars_multi(part, timeframe, days, adjustment, asof))
+                            break
                         if resp.status_code != 200:
                             logger.warning(
                                 "Alpaca multi-bars non-200",

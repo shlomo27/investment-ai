@@ -85,21 +85,37 @@ def tally(trades: List[Dict[str, Any]], days: List[str]) -> Optional[Dict[str, A
             "months": [{"month": m, **_average(g)} for m, g in sorted(months.items())]}
 
 
-async def load_prices(names: List[str], span: int) -> Dict[str, Series]:
+def after(trade: Dict[str, Any], days: List[str], ahead: int, today: date) -> Optional[Dict[str, float]]:
+    """The same trade as it stood `ahead` days after the purchase, or None if
+    that is still to come. `days`: the index's, as in tally."""
+    due = date.fromisoformat(trade["from"]) + timedelta(days=ahead)
+    if due >= today:
+        return None
+    first = int(np.searchsorted(days, trade["from"]))
+    k = min(int(np.searchsorted(days, due.isoformat(), side="right")) - 1 - first, len(trade["ours"]) - 1)
+    return {"ours": float(trade["ours"][k]), "index": float(trade["index"][k])}
+
+
+async def load_prices(names: List[str], span: int, adjustment: str = "all",
+                      asof: Optional[Dict[str, str]] = None) -> Dict[str, Series]:
     """Daily bars of all the names and SPY, asked for a second time where the
     first brought nothing: a batch refused by the feed's rate limit comes back
-    empty, not as an error."""
+    empty, not as an error. `asof`: for a company renamed or taken off the
+    market since, a day on which the ticker was its own."""
     from app.services.market_data.alpaca_service import get_alpaca_service
     bars: Dict[str, Series] = {}
+    asof = asof or {}
     for attempt in range(2):
         left = sorted(({*names, "SPY"}) - set(bars))
         if not left:
             break
         if attempt:
             await asyncio.sleep(3)
-        for i in range(0, len(left), 60):
-            got = await get_alpaca_service().get_bars_multi(left[i:i + 60], days=span, adjustment="all")
-            bars.update({s: Series(b) for s, b in got.items() if b})
+        for when in sorted({asof.get(s, "") for s in left}):
+            group = [s for s in left if asof.get(s, "") == when]
+            for i in range(0, len(group), 60):
+                got = await get_alpaca_service().get_bars_multi(group[i:i + 60], days=span, adjustment=adjustment, asof=when or None)
+                bars.update({s: Series(b) for s, b in got.items() if b})
     missing = [s for s in names if s not in bars]
     if "SPY" not in bars or len(missing) > max(3, MOST_MISSING * len(names)):
         raise NoPrices(f"prices for {len(names) - len(missing)} of {len(names)} stocks"

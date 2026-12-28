@@ -532,6 +532,7 @@ async def download(client: httpx.AsyncClient, cik: int, before: Iterable[int] = 
     run = lambda fn, *a: loop.run_in_executor(None, fn, *a)  # noqa: E731
     tags: dict = {}
     sic = ""
+    results: set = set()
     for i, number in enumerate(dict.fromkeys((cik, *PREDECESSORS.get(cik, ()), *before))):
         body = await _get(client, FACTS_URL.format(cik=number))
         found = (await run(lambda b: json.loads(b).get("facts") or {}, body)).get("us-gaap") or {} if body else {}
@@ -539,6 +540,9 @@ async def download(client: httpx.AsyncClient, cik: int, before: Iterable[int] = 
         info = await run(json.loads, listing) if listing else {}
         sic = sic or str(info.get("sic") or "")
         recent = (info.get("filings") or {}).get("recent") or {}
+        # Item 2.02 of an 8-K: the day a company announced its results.
+        results.update(filed for form, items, filed in zip(*(recent.get(k) or [] for k in ("form", "items", "filingDate")))
+                       if form == "8-K" and "2.02" in items)
         known = await run(_accessions, found)
         cutoff = (datetime.now(timezone.utc).date() - timedelta(days=500)).isoformat()
         for form, report, filed, accession, name in zip(*(recent.get(k) or [] for k in (
@@ -550,7 +554,7 @@ async def download(client: httpx.AsyncClient, cik: int, before: Iterable[int] = 
             if instance:
                 _blend(found, await run(parse_instance, instance, filed))
         _blend(tags, found)
-    return {"us-gaap": tags, "sic": sic} if tags else {}
+    return {"us-gaap": tags, "sic": sic, "results_on": sorted(results)} if tags else {}
 
 
 _ciks: Dict[str, int] = {}

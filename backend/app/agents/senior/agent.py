@@ -15,7 +15,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.core.config import settings
 from app.agents.evidence import (
-    check_catalyst, decision_score, evidence_block, required_return_pct, supported_value, trade_problem)
+    EXTRA_RETURN_PCT, check_catalyst, decision_score, evidence_block, required_return_pct, supported_value, trade_problem)
 from app.agents.state import MarketDataState
 
 logger = structlog.get_logger(__name__)
@@ -85,9 +85,6 @@ Reject when the case does not stand. You may not raise anything: this is a check
 """ + _RULES
 
 
-#: Expected value has to beat the return the stock's risk calls for by this.
-#: At average risk that is the +15% asked for before.
-EXTRA_RETURN_PCT = 5.0
 #: Of the five catalyst points. One was enough before.
 MIN_CATALYST = 3
 

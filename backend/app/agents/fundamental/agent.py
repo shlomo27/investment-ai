@@ -15,7 +15,7 @@ from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.core.config import settings
-from app.agents.evidence import check_catalyst, evidence_block, lasting_share, required_return_pct, supported_value
+from app.agents.evidence import check_catalyst, evidence_block, lasting_share, required_return_pct, settled, supported_value
 from app.agents.state import MarketDataState
 
 logger = structlog.get_logger(__name__)
@@ -217,7 +217,7 @@ class FundamentalAnalystAgent:
         logger.info("Quantitative models computed", symbol=market_data["symbol"], models=list(quant_models.keys()))
 
         # The computed rules decide, whatever a model says: no paid call.
-        broken = [f"{r['rule']} ({r['detail']})" for r in market_data.get("rules") or [] if r["status"] == "VIOLATED"]
+        broken = settled(market_data, quant_models)
         if broken:
             out = self._fallback_analysis(market_data, "", quant_models)
             text = "Excluded by a fixed rule: " + "; ".join(broken)

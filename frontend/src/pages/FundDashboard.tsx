@@ -5,7 +5,6 @@ import EvidencePanel from "../components/Admin/EvidencePanel";
 import ExperimentPanel from "../components/Admin/ExperimentPanel";
 import DuelPanel from "../components/Admin/DuelPanel";
 import EvidenceTestPanel from "../components/Admin/EvidenceTestPanel";
-import ReplayPanel from "../components/Admin/ReplayPanel";
 import QualityTestsPanel from "../components/Admin/QualityTestsPanel";
 import OutcomeAuditPanel from "../components/Admin/OutcomeAuditPanel";
 import { useT, useLocale } from "../i18n/t";
@@ -597,7 +596,6 @@ const FundDashboard: React.FC = () => {
       <OutcomeAuditPanel />
       <QualityTestsPanel />
       <EvidenceTestPanel />
-      <ReplayPanel />
       <ExperimentPanel />
       <SignalBacktestPanel />
 

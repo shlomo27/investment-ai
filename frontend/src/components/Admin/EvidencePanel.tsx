@@ -16,6 +16,12 @@ const HE: Record<string, string> = {
   "three years of free cash flow": "תזרים חופשי ל־3 שנים", "net debt and EBITDA": "חוב נטו ו־EBITDA",
 };
 
+const RULE_HE: Record<string, string> = {
+  "Market cap below": "שווי שוק מתחת ל־500 מיליון דולר", "Revenue down": "ההכנסות ירדו 3 רבעונים ברצף",
+  "Three-year average free": "תזרים חופשי שלילי ב־3 השנים האחרונות", "Dividends above": "דיבידנד גבוה מהתזרים החופשי",
+  "Net debt above": "חוב גבוה מדי ביחס לרווח", "Analyst consensus is to sell": "האנליסטים ממליצים למכור",
+};
+
 const EvidencePanel: React.FC = () => {
   const he = useLanguage() === "he";
   const L = (h: string, e: string) => (he ? h : e);
@@ -54,6 +60,16 @@ const EvidencePanel: React.FC = () => {
   };
   const scanning = scan?.status?.state === "running";
 
+  /** Whether a purchase is still possible, before any AI is paid. */
+  const ruled = (why: string[]) => {
+    if (!why.length) return L("יכולה לעבור: הוועדה תנתח אותה.", "Can pass: the committee would analyse it.");
+    const n = why[0].match(/supports is ([+-][\d.]+)%.*?([+-][\d.]+)%/);
+    return L("נפסלת בלי תשלום: ", "Ruled out at no cost: ") + (!he ? why.join("; ")
+      : n ? `הנתונים תומכים ב־\u2066${n[1]}%\u2069 לכל היותר, ונדרש \u2066${n[2]}%\u2069.`
+      : why[0].startsWith("No independent") ? "אין מקור שתומך בערך גבוה מהמחיר."
+      : why.map((w) => RULE_HE[Object.keys(RULE_HE).find((k) => w.startsWith(k)) ?? ""] ?? w).join(", ") + ".");
+  };
+
   const run = async () => {
     setBusy(true); setFailed(false); setReport(null);
     try { setReport(await marketApi.evidence(symbols)); } catch { setFailed(true); } finally { setBusy(false); }
@@ -87,6 +103,15 @@ const EvidencePanel: React.FC = () => {
                   {s.pct}% · {s.pct >= report.required_pct ? L("מספיק לניתוח", "enough") : L("לא מספיק", "not enough")}
                 </p>
               </div>
+              {s.target !== undefined && (<>
+                <p className={s.target ? "text-gray-300" : "text-red-400"}>
+                  {s.target
+                    ? <>{L("תחזית האנליסטים:", "Analysts' target:")} <bdi dir="ltr">${s.target.toFixed(2)} ({(s.target_pct ?? 0) > 0 ? "+" : ""}{s.target_pct}%)</bdi></>
+                    : L("אין תחזית אנליסטים. בלעדיה הוועדה לא יכולה לאשר מניה בעלייה.", "No analysts' target. Without it the committee cannot approve a rising stock.")}
+                  {s.results_on && <> · {L("דוח הבא:", "Next results:")} {new Date(s.results_on).toLocaleDateString(he ? "he-IL" : undefined)}</>}
+                </p>
+                <p className={s.ruled_out?.length ? "text-amber-300" : "text-green-400"}>{ruled(s.ruled_out ?? [])}</p>
+              </>)}
               {!!s.missing.length && (
                 <p className="text-gray-400">{L("חסר", "Missing")}: {s.missing.map((m) => (he ? HE[m] ?? m : m)).join(", ")}</p>
               )}

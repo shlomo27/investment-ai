@@ -96,6 +96,13 @@ def relative_strength(closes: List[float], spy: List[float], sector: List[float]
 MIN_REWARD_TO_RISK = 2.0
 
 
+#: Expected value has to beat the return the stock's risk calls for by this.
+#: At average risk that is the +15% asked for before.
+EXTRA_RETURN_PCT = 5.0
+#: A stop closer than this share of a month's usual movement is hit by noise.
+STOP_NOISE = 0.5
+
+
 def required_return_pct(data: Dict[str, Any]) -> float:
     """What a stock of this risk should return in a year to be worth holding."""
     beta = data.get("beta")
@@ -184,12 +191,47 @@ def trade_problem(data: Dict[str, Any], target: Optional[float], stop: Optional[
         return f"The stop loss ({stop:.2f}) is not below the price ({price:.2f})"
     vol = (data.get("price_stats") or {}).get("volatility_60d_pct")
     risk = (1 - stop / price) * 100
-    if vol and risk < 0.5 * vol / 12 ** 0.5:
+    if vol and risk < STOP_NOISE * vol / 12 ** 0.5:
         return f"The stop loss is {risk:.1f}% away, within the stock's ordinary monthly movement"
     ratio = (target - price) / (price - stop)
     if ratio < MIN_REWARD_TO_RISK - 0.005:
         return f"The reward is {ratio:.1f} times the risk, below the required {MIN_REWARD_TO_RISK:.0f}"
     return None
+
+
+def out_of_reach(data: Dict[str, Any], models: Optional[Dict[str, Any]]) -> Optional[str]:
+    """Why no committee could approve this stock today, or None.
+
+    A model may lower the target and the expected value but never raise them
+    above what the evidence supports. So where the evidence itself falls short
+    the answer is known, and nobody has to be paid for it. On the hundred
+    stocks picked on each of five days of 2026 that was the case for six in
+    seven of them.
+    """
+    p = data.get("price_stats") or {}
+    rising = min(p.get("vs_ma50_pct") or -1, p.get("vs_ma200_pct") or -1, p.get("return_12m_skip_last_month_pct") or -1) > 0
+    found = [supported_value(data, models, "VALUE")] + ([supported_value(data, models, "MOMENTUM")] if rising else [])
+    price = float(data.get("price") or 0)
+    found = [round((s["value"] / price - 1) * 100, 1) for s in found if s]
+    if not found:
+        return "No independent source supports a value above the price"
+    best, need = max(found), required_return_pct(data) + EXTRA_RETURN_PCT
+    if best < need:
+        return f"The most the evidence supports is {best:+.1f}% against the price, below the required {need:+.1f}%"
+    # The reward must be twice the risk, and the stop outside the usual noise.
+    swing = (MIN_REWARD_TO_RISK - 0.005) * STOP_NOISE * (p.get("volatility_60d_pct") or 0) / 12 ** 0.5
+    if best + 0.05 < swing:  # best is rounded
+        return f"The most the evidence supports is {best:+.1f}% against the price, too little for a stock that swings this much ({swing:+.1f}% needed)"
+    return None
+
+
+def settled(data: Dict[str, Any], models: Optional[Dict[str, Any]]) -> List[str]:
+    """What rules a purchase out before anyone is paid; empty if nothing does."""
+    broken = [f"{r['rule']} ({r['detail']})" for r in data.get("rules") or [] if r["status"] == VIOLATED]
+    if broken:
+        return broken
+    why = out_of_reach(data, models)
+    return [why] if why else []
 
 
 def is_financial(data: Dict[str, Any]) -> bool:

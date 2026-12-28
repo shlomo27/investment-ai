@@ -1,26 +1,33 @@
-"""The committee on past days: would its analyses have beaten the market?
+"""The system on past days: would its purchases have beaten the market?
+
+On each day it does what the live system does. It ranks the stocks that were in
+the S&P 500 and 400 on that day, takes the hundred best, rules out what the
+figures rule out, and lets the committee decide on the rest. Each purchase is
+then held against the S&P 500 bought on the same morning.
 
 A model asked about a day it was trained on may remember what followed, and no
 instruction makes it forget. So only days after its training data ended are
-used, and it is given only what was public on the day: prices to that close,
-statements filed by then, that week's headlines.
+used, and everything it reads is as it was known then: prices to that close,
+statements filed by then, that week's headlines, the analysts' targets of the
+four months before. Rebuilt for today those targets came within 3% of the
+published average. Insider trades, social sentiment, past earnings surprises
+and the economy panel are not available for the past.
 
-Not the same as a live analysis. Analysts' price targets of the past are not
-available, and neither are social sentiment, insider trades and the economy
-panel. So what is tested is the score and whether both would buy, not the
-publishing rules that need a consensus.
-
-Half the days are for learning. The other half is an exam, whose stocks are not
-listed one by one: a rule improved on the days it is then tested on only looks
-better.
+The first steps are free and show what the choice of stocks is worth before
+anyone pays the committee. Half the days are for learning. The other half is an
+exam, to be opened once: a rule improved on the days it is then tested on only
+looks better.
 """
 from __future__ import annotations
 
 import asyncio
 import json
 import random
+from copy import copy
 from datetime import date, datetime, time, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import structlog
@@ -33,10 +40,16 @@ logger = structlog.get_logger()
 TRAINED_TO = {"claude-sonnet-4-6": date(2026, 1, 31)}
 DAYS = {"learn": [date(2026, m, 17) for m in (2, 4, 6, 8, 10)],
         "exam": [date(2026, m, 17) for m in (3, 5, 7, 9, 11)]}
-AHEAD = (30, 60)
 MAX_RUN = 100
-AT_ONCE = 3
+AT_ONCE = 4
 REDIS_STATUS = "investment_ai:replay:status"
+REDIS_REPORT = "investment_ai:replay:report:v2"
+#: Bump when the way a past day is rebuilt changes.
+METHOD = "s1"
+#: The analysts whose targets count: published in the last months, enough firms.
+TARGET_DAYS, MIN_FIRMS = 122, 3
+#: The free look does not fetch headlines, and does not call them missing.
+LATER = [{"title": "read when the stock is analysed", "published_at": "", "sentiment": 0.0}]
 
 
 def days(part: str) -> List[date]:
@@ -45,7 +58,54 @@ def days(part: str) -> List[date]:
     return [d for d in DAYS[part] if known and d > known]
 
 
+def version() -> str:
+    """Of the instructions and rules that judge, and of the way days are rebuilt."""
+    from app.services.experiment import version as judges
+    return f"{METHOD}-{judges()}"
+
+
+@lru_cache(maxsize=1)
+def lists() -> Tuple[List[str], Dict[str, Tuple[str, int, str]]]:
+    """The days, and per stock its sector, SEC number and one digit a day."""
+    d = json.loads((Path(__file__).parent.parent / "data" / "index_lists_2026.json").read_text())
+    return d["days"], {s: (v[0], v[1], v[2]) for s, v in d["stocks"].items()}
+
+
+def members(day: date) -> List[str]:
+    when, stocks = lists()
+    i = when.index(day.isoformat())
+    return [s for s, v in stocks.items() if v[2][i] == "1"]
+
+
+def last_listed(symbol: str) -> Optional[str]:
+    """For a stock that has left the lists, the last day it was on them."""
+    when, stocks = lists()
+    mask = stocks[symbol][2]
+    return None if mask[-1] == "1" else when[mask.rindex("1")]
+
+
 # ── what was known on the day ────────────────────────────────────────────────
+
+def upto(s: Optional[Series], day: date) -> int:
+    return int(np.searchsorted(s.dates, day.isoformat(), side="right")) if s is not None else 0
+
+
+def ranked(day: date, bars: Dict[str, Series]) -> List[str]:
+    """The live ranking, on that day's members and closes."""
+    import pandas as pd
+    from app.workers import pre_screener as live
+    rows = []
+    for symbol in members(day):
+        s = bars.get(symbol)
+        n = upto(s, day)
+        if n < 20 or (day - date.fromisoformat(str(s.dates[n - 1]))).days > 7:
+            continue
+        m = live._compute_metrics(symbol, pd.DataFrame({"Close": s.c[:n], "Volume": s.v[:n]}))
+        m.passes_filter = live._passes(m)
+        rows.append(m)
+    live._score_all(rows)
+    return [m.symbol for m in sorted((m for m in rows if m.passes_filter), key=lambda m: (-m.score, -m.year_rise))[:live.TOP_N]]
+
 
 def filed_by(facts: dict, day: date) -> dict:
     """The figures as they stood: nothing filed or restated later."""
@@ -59,6 +119,25 @@ def filed_by(facts: dict, day: date) -> dict:
     return {**facts, "us-gaap": tags}
 
 
+_BUY = ("buy", "outperform", "overweight", "positive", "accumulate", "add", "top pick")
+_SELL = ("sell", "underperform", "underweight", "reduce", "negative")
+
+
+def analysts_on(history: List[Dict[str, Any]], day: date) -> Dict[str, Any]:
+    """Each firm's last target of the months before the day, averaged, and what
+    most of them said."""
+    first, last = (day - timedelta(days=TARGET_DAYS)).isoformat(), day.isoformat()
+    latest = {x["firm"]: x for x in history if first < x["day"] <= last}
+    if len(latest) < MIN_FIRMS:
+        return {"target": None, "view": None, "firms": len(latest)}
+    grades = [str(x.get("grade") or "").lower() for x in latest.values()]
+    # "Underperform" holds "perform", and "strong sell" is no "buy": sells first.
+    sells = sum(any(w in g for w in _SELL) for g in grades)
+    buys = sum(any(w in g for w in _BUY) and not any(w in g for w in _SELL) for g in grades)
+    view = "sell" if sells * 2 > len(grades) else "buy" if buys * 2 > len(grades) else "hold"
+    return {"target": round(float(np.mean([x["target"] for x in latest.values()])), 2), "view": view, "firms": len(latest)}
+
+
 def _beta(own: np.ndarray, market: np.ndarray) -> Optional[float]:
     n = min(len(own), len(market), 253)
     if n < 120:
@@ -68,26 +147,28 @@ def _beta(own: np.ndarray, market: np.ndarray) -> Optional[float]:
 
 
 def state_on(symbol: str, exchange: str, sector: Optional[str], day: date, bars: Dict[str, Series],
-             etf: Optional[str], facts: dict, news: List[dict], usual: Optional[dict] = None) -> Dict[str, Any]:
+             etf: Optional[str], facts: dict, news: List[dict], usual: Optional[dict] = None,
+             analysts: Optional[dict] = None) -> Dict[str, Any]:
     """The analysts' input as it would have been after the close of `day`."""
     from app.agents.data_fetcher.agent import DataFetcherAgent
     from app.agents.evidence import apply_rules, completeness, price_stats, relative_strength
     from app.services.market_data import company_facts as cf
 
-    def upto(s: Optional[Series]) -> int:
-        return int(np.searchsorted(s.dates, day.isoformat(), side="right")) if s is not None else 0
-
     own, spy, peers = bars[symbol], bars["SPY"], bars.get(etf or "")
-    n, m, k = upto(own), upto(spy), upto(peers)
+    n, m, k = upto(own, day), upto(spy, day), upto(peers, day)
     closes = own.c[:n]
     known = filed_by(facts, day)
     f = cf.summarise(known, day) if known.get("us-gaap") else None
+    # A calendar of that day would have shown the coming results.
+    coming = next((x for x in facts.get("results_on") or [] if day.isoformat() < x <= (day + timedelta(days=100)).isoformat()), None)
+    analysts = analysts or {}
     p: Dict[str, Any] = {"price": round(float(closes[-1]), 2), "previous_close": round(float(closes[-2]), 2),
                          "volume": float(own.v[n - 1]), "avg_volume_30d": float(own.v[max(0, n - 30):n].mean()),
                          "fifty_two_week_high": round(float(closes[-252:].max()), 2),
                          "fifty_two_week_low": round(float(closes[-252:].min()), 2),
                          "beta": _beta(closes, spy.c[:m]), "sector": sector, "currency": "USD", "country": "US",
-                         "earnings_data": {}}
+                         "analyst_target_price": analysts.get("target"), "analyst_recommendation": analysts.get("view"),
+                         "earnings_data": {"earnings_date": coming} if coming else {}}
     if f:
         shares = cf.share_counts(known)
         equity = cf._first(known, ("StockholdersEquity",), date.fromisoformat(f["as_of"]))
@@ -109,80 +190,159 @@ def state_on(symbol: str, exchange: str, sector: Optional[str], day: date, bars:
     return out
 
 
-def followed(s: Series, day: date, ahead: int, today: date) -> Optional[float]:
-    """Percent from the next session's open to the close `ahead` days later."""
-    i = int(np.searchsorted(s.dates, day.isoformat(), side="right"))
-    if i >= len(s.dates) or not s.o[i]:
+# ── the free steps ───────────────────────────────────────────────────────────
+
+async def _company(client, symbol: str) -> Tuple[dict, List[dict]]:
+    """What the company filed, and every target set for it."""
+    from app.services.market_data import company_facts as cf, yahoo_access
+    listed = lists()[1][symbol][1]
+    # The ticker of a company that is gone may belong to another by now.
+    cik = (listed if last_listed(symbol) else 0) or await cf._cik(client, symbol) or listed
+    facts, targets = await asyncio.gather(cf.download(client, cik) if cik else asyncio.sleep(0, {}),
+                                          asyncio.to_thread(yahoo_access.target_history, symbol))
+    return facts, targets
+
+
+def as_then(raw: Optional[Series], adjusted: Series, day: date) -> Optional[Series]:
+    """Prices to the day on the scale of that day, or None if the stock was
+    split in the year before it, when its share counts and targets are partly
+    on another scale. A split afterwards must not drop the stock: companies
+    split when they have risen, so that would throw out the winners."""
+    n = upto(adjusted, day)
+    if raw is None or n == 0 or len(raw.c) != len(adjusted.c):
         return None
-    due = date.fromisoformat(str(s.dates[i])) + timedelta(days=ahead)
-    if due >= today:
+    scale = raw.c[:n] / adjusted.c[:n]
+    if bool((np.abs(scale / scale[-1] - 1) > 0.01).any()):
         return None
-    j = int(np.searchsorted(s.dates, due.isoformat(), side="right")) - 1
-    return round(float(s.c[j] / s.o[i] - 1) * 100, 2)
+    out = copy(adjusted)
+    for name in ("o", "h", "l", "c"):
+        setattr(out, name, getattr(adjusted, name)[:n] * float(scale[-1]))
+    out.v, out.dates = adjusted.v[:n] / float(scale[-1]), adjusted.dates[:n]
+    return out
 
 
-# ── running it ───────────────────────────────────────────────────────────────
+def judged_free(symbol: str, day: date, bars: Dict[str, Series], raw: Dict[str, Series], facts: dict,
+                targets: List[dict], usual: Optional[dict]) -> Dict[str, Any]:
+    """{"skipped": why}, {"excluded": reasons} or {"open": True}."""
+    from app.agents.evidence import MIN_COMPLETENESS, settled
+    from app.agents.fundamental.agent import FundamentalAnalystAgent
+    from app.agents.technical.shadow_indicators import SECTOR_ETF
+    if symbol not in bars or upto(bars[symbol], day) < 253:
+        return {"skipped": "no price history"}
+    own = as_then(raw.get(symbol), bars[symbol], day)
+    if own is None:
+        return {"skipped": "split"}
+    if not facts.get("us-gaap"):
+        return {"skipped": "no filings"}
+    sector = lists()[1][symbol][0]
+    seen = analysts_on(targets, day)
+    data = state_on(symbol, "US", sector, day, {**bars, symbol: own}, SECTOR_ETF.get(sector), facts, LATER, usual, seen)
+    out = {"price": data["price"], "target": seen["target"], "firms": seen["firms"]}
+    if data["completeness"]["pct"] < MIN_COMPLETENESS:
+        return {**out, "skipped": "missing: " + ", ".join(data["completeness"]["missing"])}
+    reasons = settled(data, FundamentalAnalystAgent._compute_financial_models(data))
+    return {**out, "excluded": reasons} if reasons else {**out, "open": True}
 
-async def one(symbol: str, exchange: str, sector: Optional[str], day: date, version: str) -> Dict[str, Any]:
-    """{"down": reason} when a provider failed, else the row to keep."""
-    from app.agents.evidence import MIN_COMPLETENESS
+
+async def look(part: str, tell) -> int:
+    """Rank, and rule out what the figures rule out, for every day of a part."""
+    from sqlalchemy import delete
+    from app.agents.technical.shadow_indicators import SECTOR_ETF
+    from app.core.database import AsyncSessionLocal
+    from app.db.models.experiment import ReplayPick
+    from app.services import peers
+    from app.services.duel import load_prices
+    from app.services.market_data import company_facts as cf
+
+    today, when = datetime.now(timezone.utc).date(), days(part)
+    span = (today - min(when)).days + 420
+    names = sorted({s for d in when for s in members(d)})
+    gone = {s: x for s in names if (x := last_listed(s))}
+    loop = asyncio.get_running_loop()
+    prices = await load_prices(names, span, asof=gone)
+    pools = {d: await loop.run_in_executor(None, ranked, d, prices) for d in when}
+    chosen = sorted({s for p in pools.values() for s in p})
+    del prices
+    funds = sorted(set(SECTOR_ETF.values()))
+    bars = await load_prices(chosen + funds, span, "split", gone)
+    raw = await load_prices(chosen, span, "raw", gone)
+
+    now, rows, done = version(), [], 0
+    lock = asyncio.Semaphore(AT_ONCE)
+
+    async def one(client, symbol: str) -> None:
+        nonlocal done
+        async with lock:
+            try:
+                facts, targets = await _company(client, symbol)
+            except Exception as exc:
+                logger.warning("[replay] no company data", symbol=symbol, error=str(exc)[:120])
+                facts, targets = {}, []
+            for d in when:
+                if symbol not in pools[d]:
+                    continue
+                usual = await peers.on(d, peers.group_of(lists()[1][symbol][0], facts.get("sic")))
+                try:
+                    detail = await loop.run_in_executor(None, judged_free, symbol, d, bars, raw, facts, targets, usual)
+                except Exception as exc:
+                    logger.warning("[replay] look failed", symbol=symbol, day=str(d), error=str(exc)[:120])
+                    detail = {"skipped": "error"}
+                rows.append({"version": now, "as_of": d, "symbol": symbol, "analysed": False, "score": None, "positive": False,
+                             "detail": {"rank": pools[d].index(symbol) + 1, **detail}})
+            done += 1
+            await tell(done=done, total=len(chosen))
+
+    async with cf.client() as client:
+        await asyncio.gather(*(one(client, s) for s in chosen))
+    async with AsyncSessionLocal() as db:
+        # Repeated after a failure or a change of the lists: what was paid for stays.
+        kept = {(r.as_of, r.symbol) for r in (await db.execute(_of(ReplayPick, now, when).where(ReplayPick.analysed == True))).scalars()}  # noqa: E712
+        await db.execute(delete(ReplayPick).where(ReplayPick.version == now, ReplayPick.as_of.in_(when), ReplayPick.analysed == False))  # noqa: E712
+        db.add_all([ReplayPick(**r) for r in rows if (r["as_of"], r["symbol"]) not in kept])
+        await db.commit()
+    return len(rows)
+
+
+def _of(model, v: str, when: List[date]):
+    from sqlalchemy import select
+    return select(model).where(model.version == v, model.as_of.in_(when)).order_by(model.id)
+
+
+# ── the committee ────────────────────────────────────────────────────────────
+
+async def judge(symbol: str, day: date) -> Dict[str, Any]:
+    """{"down": reason} when a provider failed, else what to store."""
     from app.agents.fundamental.agent import get_fundamental_agent
     from app.agents.news.agent import get_news_agent
     from app.agents.senior.agent import get_senior_agent
     from app.agents.technical.shadow_indicators import SECTOR_ETF
     from app.agents.time_context import REPLAY_NOW
+    from app.services import peers
+    from app.services.duel import load_prices
     from app.services.market_data import company_facts as cf
-    from app.services.market_data.alpaca_service import get_alpaca_service
     from app.services.market_data.finnhub_service import get_finnhub_service
     from app.services.market_data.news_service import NewsService, names_company
     from app.workers.cost_guard import is_engine_down_result, record_analysis_cost
 
-    today = datetime.now(timezone.utc).date()
-    row: Dict[str, Any] = {"version": version, "as_of": day, "symbol": symbol, "analysed": False, "score": None,
-                           "positive": False, "detail": {}}
-
-    def skip(why: str) -> Dict[str, Any]:
-        row["detail"] = {"skipped": why}
-        return row
-
-    etf = SECTOR_ETF.get(sector or "")
-    span = (today - day).days + 420
-    names = list(dict.fromkeys([symbol, "SPY"] + ([etf] if etf else [])))
-    alpaca = get_alpaca_service()
-    got, raw = await asyncio.gather(alpaca.get_bars_multi(names, days=span),
-                                    alpaca.get_bars_multi([symbol], days=span, adjustment="raw"))
-    if not got.get("SPY"):
+    sector = lists()[1][symbol][0]
+    etf = SECTOR_ETF.get(sector)
+    gone = {symbol: x} if (x := last_listed(symbol)) else {}
+    span = (datetime.now(timezone.utc).date() - day).days + 420
+    bars = await load_prices([symbol] + ([etf] if etf else []), span, "split", gone)
+    raw = await load_prices([symbol], span, "raw", gone)
+    own = as_then(raw.get(symbol), bars[symbol], day) if symbol in bars else None
+    if own is None:
         return {"down": "prices"}
-    bars = {s: Series(b) for s, b in got.items() if b}
-    if symbol not in bars or int(np.searchsorted(bars[symbol].dates, day.isoformat(), side="right")) < 253:
-        return skip("no price history")
-    # A split changes prices and share counts at different times.
-    if len(raw.get(symbol) or []) != len(got[symbol]) or any(
-            abs(a["close"] / b["close"] - 1) > 0.01 for a, b in zip(raw[symbol], got[symbol])):
-        return skip("split")
-
-    async with cf.client() as c:
-        cik = await cf._cik(c, symbol)
-        facts = await cf.download(c, cik) if cik else {}
+    bars[symbol] = own
+    async with cf.client() as client:
+        facts, targets = await _company(client, symbol)
     now = datetime.combine(day, time(23, 0), tzinfo=timezone.utc)
     name = await NewsService._company_name(symbol)
-    news = await get_finnhub_service().get_news(symbol, 7, until=now)
-    news = [n for n in news if (n.get("published_at") or "")[:10] <= day.isoformat()]
+    news = [n for n in await get_finnhub_service().get_news(symbol, 7, until=now) if (n.get("published_at") or "")[:10] <= day.isoformat()]
     news.sort(key=lambda n: (names_company(n["title"], symbol, name), n["published_at"]), reverse=True)
-    from app.services import peers
     usual = await peers.on(day, peers.group_of(sector, facts.get("sic")))
     data = await asyncio.get_running_loop().run_in_executor(
-        None, state_on, symbol, exchange, sector, day, bars, etf, facts, news, usual)
-    if data["completeness"]["pct"] < MIN_COMPLETENESS:
-        return skip("missing: " + ", ".join(data["completeness"]["missing"]))
-
-    row["detail"] = {"price": data["price"], "price_stats": data["price_stats"],
-                     "after": {str(a): followed(bars[symbol], day, a, today) for a in AHEAD},
-                     "market": {str(a): followed(bars["SPY"], day, a, today) for a in AHEAD}}
-    broken = [f"{x['rule']} ({x['detail']})" for x in data["rules"] if x["status"] == "VIOLATED"]
-    if broken:  # a fixed rule decided: free, and kept to see whether the rules help
-        row["detail"].update(excluded=broken, skipped="rule")
-        return row
+        None, state_on, symbol, "US", sector, day, bars, etf, facts, news, usual, analysts_on(targets, day))
 
     token = REPLAY_NOW.set(now)
     try:
@@ -194,171 +354,167 @@ async def one(symbol: str, exchange: str, sector: Optional[str], day: date, vers
     if is_engine_down_result({"fundamental_analysis": analyst, "senior_decision": chair}):
         return {"down": "ai"}
     await record_analysis_cost()
-
-    buys = ("BUY", "STRONG_BUY")
-    why = chair.get("own_reasoning") or chair.get("rejection_reasoning") or ""
-    row.update(analysed=True, score=float(chair.get("decision_confidence") or 0),
-               positive=analyst.get("recommendation_type") in buys and chair.get("own_view") in buys)
-    row["detail"] |= {
-        "analyst": analyst.get("recommendation_type"), "chair": chair.get("own_view"), "profile": analyst.get("entry_profile"),
-        "parts": chair.get("confidence_breakdown"), "excluded": analyst.get("hard_exclusions_triggered"),
-        "supported": analyst.get("supported_value"), "headlines": len(news),
-        "completeness": data["completeness"], "why": why, "thesis": analyst.get("thesis"),
-        "against": chair.get("strongest_argument_against")}
-    return row
+    return {"analysed": True, "score": float(chair.get("decision_confidence") or 0), "positive": bool(chair.get("approved")),
+            "detail": {"analyst": analyst.get("recommendation_type"), "chair": chair.get("own_view"),
+                       "profile": analyst.get("entry_profile"), "parts": chair.get("confidence_breakdown"),
+                       "supported": analyst.get("supported_value"), "headlines": len(news),
+                       "why": chair.get("approval_reasoning") or chair.get("rejection_reasoning") or chair.get("own_reasoning") or "",
+                       "thesis": analyst.get("thesis"), "against": chair.get("strongest_argument_against")}}
 
 
-def deal(symbols: List[str], part: str) -> Dict[date, List[str]]:
-    """Which stocks each day gets, in a fixed random order: a new version of
-    the committee is tried on the same stocks and days as the one before."""
-    order = sorted(symbols)
-    random.Random("replay-1").shuffle(order)
-    slots = DAYS["learn"] + DAYS["exam"]
-    return {d: order[slots.index(d)::len(slots)] for d in days(part)}
-
-
-async def run(count: int, part: str = "learn") -> None:
-    """Analyse `count` more stocks, spread over the days. In the background."""
-    import redis.asyncio as aioredis
-    from sqlalchemy import select
-    from app.core.config import settings
+async def committee(count: int, part: str, tell) -> int:
+    """Pay for `count` more of the stocks still open, spread over the days."""
     from app.core.database import AsyncSessionLocal
-    from app.db.models.asset import Asset
     from app.db.models.experiment import ReplayPick
-    from app.services.experiment import version as current
-
-    r = aioredis.from_url(settings.REDIS_URL)
-
-    async def status(**f: Any) -> None:
-        await r.set(REDIS_STATUS, json.dumps({**f, "at": datetime.now(timezone.utc).isoformat()}), ex=7 * 86400)
-
+    now, when = version(), days(part)
+    async with AsyncSessionLocal() as db:
+        rows = list((await db.execute(_of(ReplayPick, now, when))).scalars())
+    # In a fixed random order: the same stocks first whenever it is repeated.
+    order = random.Random("replay-2")
+    waiting = {d: sorted((r.id, r.symbol) for r in rows if r.as_of == d and not r.analysed and (r.detail or {}).get("open")) for d in when}
+    for d in when:
+        waiting[d].sort(key=lambda x: x[1])
+        order.shuffle(waiting[d])
+    have = {d: sum(r.analysed for r in rows if r.as_of == d) for d in when}
     done = failures = 0
+    started = {d: 0 for d in when}
+    reasons: List[str] = []
+    lock = asyncio.Lock()
+
+    async def worker() -> None:
+        nonlocal done, failures
+        while True:
+            async with lock:
+                left = [d for d in when if waiting[d]]
+                if sum(started.values()) + done >= count or failures >= 3 or not left:
+                    return
+                d = min(left, key=lambda x: (have[x] + started[x], x))
+                pick, symbol = waiting[d].pop(0)
+                started[d] += 1
+            try:
+                out = await judge(symbol, d)
+            except Exception as exc:
+                logger.warning("[replay] failed", symbol=symbol, error=str(exc))
+                out = {"down": str(exc)[:120]}
+            async with lock:
+                started[d] -= 1
+                if "down" in out:
+                    failures += 1
+                    reasons.append(out["down"])
+                    continue
+                async with AsyncSessionLocal() as db:
+                    row = await db.get(ReplayPick, pick)
+                    row.analysed, row.score, row.positive = True, out["score"], out["positive"]
+                    row.detail = {**(row.detail or {}), **out["detail"]}
+                    await db.commit()
+                failures, done, have[d] = 0, done + 1, have[d] + 1
+                await tell(done=done, total=count)
+
+    await asyncio.gather(*(worker() for _ in range(3)))
+    if failures >= 3:
+        raise RuntimeError("; ".join(dict.fromkeys(reasons))[:200])
+    return done
+
+
+async def run(job: str, count: int = 0, part: str = "learn") -> None:
+    """`job`: "look" (free) or "committee" (paid). In the background."""
+    import redis.asyncio as aioredis
+    from app.core.config import settings
+    r = aioredis.from_url(settings.REDIS_URL)
+    last: Dict[str, Any] = {"done": 0, "total": count}
+
+    async def tell(state: str = "running", **f: Any) -> None:
+        last.update(f)
+        await r.set(REDIS_STATUS, json.dumps({"job": job, "part": part, "state": state, **last, "at": datetime.now(timezone.utc).isoformat()}), ex=7 * 86400)
+
     try:
-        await status(state="running", done=0, total=count)
-        version = current()
-        async with AsyncSessionLocal() as db:
-            stocks = {s: (x.value, sec) for s, x, sec in (await db.execute(
-                select(Asset.symbol, Asset.exchange, Asset.sector).where(Asset.in_universe == True))).all()  # noqa: E712
-                if not s.endswith(".TA")}
-            seen = (await db.execute(select(ReplayPick.as_of, ReplayPick.symbol, ReplayPick.analysed)
-                                     .where(ReplayPick.version == version))).all()
-        # Order fixed by the stock list: a stock added later moves few others.
-        waiting = {d: [s for s in names if (d, s) not in {(a, b) for a, b, _ in seen}]
-                   for d, names in deal(list(stocks), part).items()}
-        have = {d: sum(1 for a, _, ok in seen if a == d and ok) for d in waiting}
-        lock = asyncio.Lock()
-
-        async def worker() -> None:
-            nonlocal done, failures
-            while True:
-                async with lock:
-                    open_days = [d for d in waiting if waiting[d]]
-                    if sum(started.values()) + done >= count or failures >= 3 or not open_days:
-                        return
-                    d = min(open_days, key=lambda x: (have[x] + started[x], x))
-                    symbol = waiting[d].pop(0)
-                    started[d] += 1
-                try:
-                    row = await one(symbol, *stocks[symbol], d, version)
-                except Exception as exc:
-                    logger.warning("[replay] failed", symbol=symbol, error=str(exc))
-                    row = {"down": str(exc)[:120]}
-                async with lock:
-                    started[d] -= 1
-                    if "down" in row:
-                        failures += 1
-                        reasons.append(row["down"])
-                        continue
-                    async with AsyncSessionLocal() as db:
-                        db.add(ReplayPick(**row))
-                        await db.commit()
-                    if row["analysed"]:
-                        failures = 0
-                        done += 1
-                        have[d] += 1
-                    await status(state="running", done=done, total=count)
-
-        started = {d: 0 for d in waiting}
-        reasons: List[str] = []
-        await asyncio.gather(*(worker() for _ in range(AT_ONCE)))
-        if failures >= 3:
-            await status(state="failed", done=done, total=count, error="; ".join(dict.fromkeys(reasons))[:200])
-        else:
-            await status(state="done", done=done, total=count)
+        await tell()
+        await (look(part, tell) if job == "look" else committee(count, part, tell))
+        await tell("done")
     except Exception as exc:
-        logger.error("[replay] stopped", error=str(exc))
-        await status(state="failed", done=done, total=count, error=str(exc)[:200])
+        logger.error("[replay] stopped", job=job, error=str(exc))
+        await tell("failed", error=str(exc)[:200])
     finally:
         await r.aclose()
 
 
 # ── reading it ───────────────────────────────────────────────────────────────
 
-def measure(rows: List[Dict[str, Any]], ahead: int) -> Dict[str, Any]:
-    """`rows`: as_of, score, positive, x (against the market). High scores
-    against low within each day, with a range from redrawing the stocks."""
-    rows = [r for r in rows if r["x"] is not None]
-    out: Dict[str, Any] = {"n": len(rows), "all": None, "positive": None, "rest": None, "positives": 0,
-                           "gap": None, "low": None, "high": None}
-    if not rows:
-        return out
-    mean = lambda v: round(float(np.mean(v)), 2) if len(v) else None  # noqa: E731
-    pos, rest = [r["x"] for r in rows if r["positive"]], [r["x"] for r in rows if not r["positive"]]
-    out.update(all=mean([r["x"] for r in rows]), positive=mean(pos), rest=mean(rest), positives=len(pos))
-    groups = []
-    for d in sorted({r["as_of"] for r in rows}):
-        g = [r for r in rows if r["as_of"] == d]
-        if len(g) >= 6 and len({r["score"] for r in g}) > 1:
-            groups.append((np.array([r["score"] for r in g]), np.array([r["x"] for r in g])))
-    if len(groups) >= 3:
-        rng = np.random.default_rng(5)
+def level(trades: List[Dict[str, Any]], line: List[str], today: date) -> Dict[str, Any]:
+    """One step's stocks against the index: to today, and after thirty days."""
+    from app.services.duel import after
+    now = [(float(t["ours"][-1]), float(t["index"][-1])) for t in trades]
+    month = [(x["ours"], x["index"]) for t in trades if (x := after(t, line, 30, today))]
+    mean = lambda rows, i: round(float(np.mean([r[i] for r in rows])), 1) if rows else None  # noqa: E731
+    return {"calls": len(now), "ours": mean(now, 0), "index": mean(now, 1), "won": sum(a > b for a, b in now),
+            "month": {"calls": len(month), "ours": mean(month, 0), "index": mean(month, 1), "won": sum(a > b for a, b in month)}}
 
-        def gap(pairs) -> float:
-            found = []
-            for s, x in pairs:
-                o = np.argsort(s, kind="stable")
-                k = len(s) // 3
-                found.append(x[o[-k:]].mean() - x[o[:k]].mean())
-            return float(np.mean(found))
-        draws = [gap([(s[i], x[i]) for s, x in groups for i in [rng.integers(0, len(s), len(s))]]) for _ in range(2000)]
-        lo, hi = np.percentile(draws, [5, 95])
-        out.update(gap=round(gap(groups), 2), low=round(float(lo), 2), high=round(float(hi), 2))
-    return out
+
+def read(rows: List[Dict[str, Any]], bars: Dict[str, Series], today: date) -> Dict[str, Any]:
+    """`rows`: id, as_of, symbol, analysed, score, positive, detail."""
+    from app.services.duel import play, tally
+    spy = bars["SPY"]
+    line = [str(d) for d in spy.dates if d > min(r["as_of"] for r in rows).isoformat()]
+    held = {r["id"]: play({"symbol": r["symbol"], "at": datetime.combine(r["as_of"], time(23, 0), tzinfo=timezone.utc)}, bars[r["symbol"]], spy)
+            for r in rows if r["symbol"] in bars}
+    held = {k: v for k, v in held.items() if v}
+    passed = [r for r in rows if r["analysed"] or r["detail"].get("open")]
+    judged = [r for r in rows if r["analysed"]]
+    trades = lambda g: [held[r["id"]] for r in g if r["id"] in held]  # noqa: E731
+    bought = trades([r for r in judged if r["positive"]])
+    price = lambda r: held.get(r["id"])  # noqa: E731
+    return {
+        "levels": {"ranking": level(trades(rows), line, today), "rules": level(trades(passed), line, today),
+                   "approved": level(bought, line, today), "refused": level(trades([r for r in judged if not r["positive"]]), line, today)},
+        "result": tally(bought, line),
+        "open": len(passed) - len(judged), "judged": len(judged),
+        "skipped": sum("skipped" in r["detail"] for r in rows),
+        "targets": sum(r["detail"].get("target") is not None for r in rows),
+        "calls": [{"id": r["id"], "symbol": r["symbol"], "day": r["as_of"].isoformat(), "score": r["score"], "approved": r["positive"],
+                   "ours": round(float(price(r)["ours"][-1]), 1) if price(r) else None,
+                   "index": round(float(price(r)["index"][-1]), 1) if price(r) else None}
+                  for r in sorted(judged, key=lambda r: (not r["positive"], r["as_of"], r["symbol"]))]}
 
 
 async def report(db) -> Dict[str, Any]:
+    """The current rules' run, or the last one there is."""
+    import redis.asyncio as aioredis
     from sqlalchemy import select
     from app.core.config import settings
     from app.db.models.experiment import ReplayPick
-    from app.services.experiment import version as current
-    each, now = settings.EST_COST_PER_FULL_ANALYSIS_USD, current()
-    rows = (await db.execute(select(ReplayPick).order_by(ReplayPick.id))).scalars().all()
-    versions = list(dict.fromkeys(r.version for r in rows))
-    learn = set(DAYS["learn"])
+    from app.services.duel import load_prices
 
-    def flat(r) -> Dict[str, Any]:
-        d = r.detail or {}
-        after, market = d.get("after") or {}, d.get("market") or {}
-        return {"id": r.id, "as_of": r.as_of, "symbol": r.symbol, "score": r.score, "positive": r.positive,
-                "analyst": d.get("analyst"), "chair": d.get("chair"), "excluded": d.get("excluded") or [],
-                "after": after.get("30"), "market": market.get("30"),
-                "x30": after["30"] - market["30"] if None not in (after.get("30"), market.get("30")) else None,
-                "x60": after["60"] - market["60"] if None not in (after.get("60"), market.get("60")) else None}
-
-    out: Dict[str, Any] = {"cost_each_usd": each, "ready": bool(days("learn")), "model": settings.CLAUDE_MODEL,
-                           "current": now, "versions": [], "rows": [], "skipped": 0}
-    for v in versions:
-        mine = [r for r in rows if r.version == v]
-        done = [(r, flat(r)) for r in mine if r.analysed]
-        entry: Dict[str, Any] = {"version": v, "current": v == now}
+    now = version()
+    out: Dict[str, Any] = {"cost_each_usd": settings.EST_COST_PER_FULL_ANALYSIS_USD, "ready": bool(days("learn")),
+                           "days": [d.isoformat() for d in days("learn")], "current": True, "learn": None, "exam": None}
+    versions = [v for v in (await db.execute(select(ReplayPick.version).where(ReplayPick.version.like(f"{METHOD}-%"))
+                                             .group_by(ReplayPick.version).order_by(ReplayPick.version))).scalars()]
+    if not versions:
+        return out
+    if now not in versions:
+        latest = (await db.execute(select(ReplayPick.version).where(ReplayPick.version.in_(versions))
+                                   .order_by(ReplayPick.id.desc()).limit(1))).scalar_one()
+        out["current"] = False
+    mine = now if out["current"] else latest
+    today = datetime.now(timezone.utc).date()
+    r = aioredis.from_url(settings.REDIS_URL)
+    try:
         for part in ("learn", "exam"):
-            g = [f for r, f in done if (r.as_of in learn) == (part == "learn") and not f["excluded"]]
-            entry[part] = {str(a): measure([{**f, "x": f[f"x{a}"]} for f in g], a) for a in AHEAD} | {"analysed": len(g)}
-        ruled = [f for r, f in ((r, flat(r)) for r in mine) if f["excluded"] and r.as_of in learn]
-        entry["excluded"] = {str(a): measure([{**f, "x": f[f"x{a}"]} for f in ruled], a) for a in AHEAD} | {"analysed": len(ruled)}
-        out["versions"].append(entry)
-        if v == (now if now in versions else versions[-1]):
-            out["rows"] = [f | {"as_of": f["as_of"].isoformat()} for f in map(flat, mine)
-                           if f["as_of"] in learn and (f["score"] is not None or f["excluded"])]
-            out["skipped"] = sum(not r.analysed and not (r.detail or {}).get("excluded") for r in mine)
+            rows = [{"id": x.id, "as_of": x.as_of, "symbol": x.symbol, "analysed": x.analysed, "score": x.score, "positive": x.positive,
+                     "detail": x.detail or {}} for x in (await db.execute(_of(ReplayPick, mine, DAYS[part]))).scalars()]
+            if not rows:
+                continue
+            key = f"{REDIS_REPORT}:{today}:{mine}:{part}:{max(x['id'] for x in rows)}:{sum(x['analysed'] for x in rows)}"
+            raw = await r.get(key)
+            if raw is None:
+                names = sorted({x["symbol"] for x in rows})
+                span = (today - min(x["as_of"] for x in rows)).days + 7
+                bars = await load_prices(names, span, asof={s: x for s in names if (x := last_listed(s))})
+                raw = json.dumps(await asyncio.get_running_loop().run_in_executor(None, read, rows, bars, today))
+                await r.set(key, raw, ex=6 * 3600)
+            out[part] = json.loads(raw)
+            if part == "exam":  # its stocks are not for reading one by one
+                out[part].pop("calls")
+    finally:
+        await r.aclose()
     return out

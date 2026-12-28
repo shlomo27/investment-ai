@@ -1055,7 +1055,8 @@ export const watchlistApi = {
 
 export type EvidenceReport = {
   required_pct: number;
-  stocks: { symbol: string; pct: number; missing: string[]; sector?: string | null; errors: string[]; text: string }[];
+  stocks: { symbol: string; pct: number; missing: string[]; sector?: string | null; errors: string[]; text: string;
+    target?: number | null; target_pct?: number | null; view?: string | null; results_on?: string | null; ruled_out?: string[] }[];
 };
 
 export type QualityRow = {
@@ -1086,15 +1087,17 @@ export type EvidenceTest = {
     figures: Figure[]; together?: Figure[];
     rules: Array<Measured & { rule: string; stocks: number }> };
 };
-type ReplayResult = { n: number; all: number | null; positive: number | null; rest: number | null; positives: number;
-  gap: number | null; low: number | null; high: number | null };
-type ReplayPart = { analysed: number; "30": ReplayResult; "60": ReplayResult };
+type ReplayWorth = { calls: number; ours: number | null; index: number | null; won: number };
+type ReplayLevel = ReplayWorth & { month: ReplayWorth };
+export type ReplayPart = {
+  levels: Record<"ranking" | "rules" | "approved" | "refused", ReplayLevel>;
+  open: number; judged: number; skipped: number; targets: number;
+  calls?: Array<{ id: number; symbol: string; day: string; score: number | null; approved: boolean; ours: number | null; index: number | null }>;
+};
+/** The new system on past days. `current`: judged by today's rules. */
 export type ReplayReport = {
-  status: null | { state: "running" | "done" | "failed"; done: number; total: number; error?: string; at: string };
-  cost_each_usd: number; ready: boolean; current: string; skipped: number;
-  versions: Array<{ version: string; current: boolean; learn: ReplayPart; exam: ReplayPart; excluded: ReplayPart }>;
-  rows: Array<{ id: number; as_of: string; symbol: string; score: number | null; positive: boolean; analyst: string | null;
-    chair: string | null; excluded: string[]; after: number | null; market: number | null; x30: number | null; x60: number | null }>;
+  status: null | { job: "look" | "committee"; state: "running" | "done" | "failed"; done: number; total: number; error?: string; at: string };
+  cost_each_usd: number; ready: boolean; days: string[]; current: boolean; learn: ReplayPart | null; exam: ReplayPart | null;
 };
 type ExperimentResult = {
   weeks: number; stocks: number; positive: number; link: number | null; positive_vs_rest: number | null;
@@ -1181,10 +1184,12 @@ export const performanceApi = {
 
   runEvidenceTest: async (): Promise<any> => (await api.post("/performance/evidence-test/run")).data,
 
-  replay: async (): Promise<ReplayReport> => (await api.get("/performance/replay", { timeout: 60000 })).data,
+  replay: async (): Promise<ReplayReport> => (await api.get("/performance/replay", { timeout: 120000 })).data,
 
-  runReplay: async (count: number, part: "learn" | "exam"): Promise<any> =>
-    (await api.post("/performance/replay/run", null, { params: { count, part } })).data,
+  lookReplay: async (): Promise<any> => (await api.post("/performance/replay/look")).data,
+
+  runReplay: async (count: number): Promise<any> =>
+    (await api.post("/performance/replay/run", null, { params: { count } })).data,
 
   replayReason: async (id: number): Promise<{ why?: string; against?: string; thesis?: string }> =>
     (await api.get(`/performance/replay/${id}`, { timeout: 60000 })).data,

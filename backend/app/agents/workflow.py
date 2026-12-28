@@ -143,8 +143,10 @@ async def node_enrich_data(state: AgentWorkflowState) -> AgentWorkflowState:
         )
 
     market_data = state["data_fetcher_output"]
-    # Already excluded by a computed rule: nothing below is worth paying for.
-    if any(r["status"] == "VIOLATED" for r in market_data.get("rules") or []):
+    # Already ruled out by the figures: nothing below is worth paying for.
+    from app.agents.evidence import settled
+    from app.agents.fundamental.agent import FundamentalAnalystAgent
+    if settled(market_data, FundamentalAnalystAgent._compute_financial_models(market_data)):
         return {**state, "news_analysis": None, "macro_analysis": None, "enrichment_error": None, "workflow_status": "enriched"}
     try:
         news_result, macro_result = await asyncio.gather(

@@ -1723,7 +1723,8 @@ async def evidence_check(symbols: str, current_user: User = Depends(get_current_
     if not current_user.is_admin:
         raise HTTPException(status_code=403, detail="Admin access required")
     from app.agents.data_fetcher.agent import get_data_fetcher_agent
-    from app.agents.evidence import MIN_COMPLETENESS, evidence_block
+    from app.agents.evidence import MIN_COMPLETENESS, evidence_block, settled
+    from app.agents.fundamental.agent import FundamentalAnalystAgent
 
     fetcher = get_data_fetcher_agent()
 
@@ -1735,8 +1736,14 @@ async def evidence_check(symbols: str, current_user: User = Depends(get_current_
             data.update(await fetcher._gather_evidence(sym, False, data, news, errors))
         except Exception as exc:
             return {"symbol": sym, "pct": 0, "missing": [], "errors": [f"{type(exc).__name__}: {exc}"[:200]], "text": ""}
+        price, target = data.get("price"), data.get("analyst_target_price")
         return {"symbol": sym, "pct": data["completeness"]["pct"], "missing": data["completeness"]["missing"],
                 "sector": data.get("sector"), "errors": [e[:200] for e in errors],
+                # Without the analysts' target no rising stock can be approved.
+                "target": target, "target_pct": round((target / price - 1) * 100, 1) if target and price else None,
+                "view": data.get("analyst_recommendation"),
+                "results_on": (data.get("earnings_data") or {}).get("earnings_date"),
+                "ruled_out": settled(data, FundamentalAnalystAgent._compute_financial_models({**data, "symbol": sym})),
                 "text": evidence_block(data)}
 
     wanted = [s.strip().upper() for s in symbols.split(",") if s.strip()][:8]

@@ -9,6 +9,7 @@ import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContai
 import { Duel, performanceApi } from "../../api/client";
 import { useLanguage, useLocale } from "../../i18n/t";
 import { monthLabel } from "../../i18n/labels";
+import NewSystem from "./NewSystem";
 import RankingDuel from "./RankingDuel";
 
 const pct = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
@@ -40,6 +41,7 @@ const DuelPanel: React.FC = () => {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [listed, setListed] = useState(false);
+  const [tab, setTab] = useState<"published" | "new">("published");
   const latest = useRef(0);
   const asked = useRef<[string?, string?]>([]);
 
@@ -86,11 +88,18 @@ const DuelPanel: React.FC = () => {
     <div dir={he ? "rtl" : "ltr"} className="bg-gray-900 rounded-2xl p-5 border border-gray-800 space-y-4 text-xs">
       <div>
         <h3 className="font-bold text-base">{L("המערכת מול השוק", "The system against the market")}</h3>
-        <p className="text-gray-500 mt-1 leading-relaxed">
-          {L("כל מניה שהמערכת בחרה והמליצה לקנות, מיום ההמלצה ועד היום, מול S&P 500 באותם ימים.",
-             "Every stock the system chose and recommended buying, from the day of the call to today, against the S&P 500 over the same days.")}
-        </p>
+        <div className="flex gap-2 flex-wrap mt-3">
+          {([["published", L("ההמלצות שפורסמו", "The published calls")], ["new", L("המערכת החדשה (בדיקה על העבר)", "The new system (tested on the past)")]] as const).map(([k, name]) => (
+            <button key={k} onClick={() => setTab(k)} aria-pressed={tab === k} className={chip(tab === k)}>{name}</button>
+          ))}
+        </div>
       </div>
+      {tab === "new" && <NewSystem />}
+      {tab === "published" && (<>
+      <p className="text-gray-500 leading-relaxed">
+        {L("כל מניה שהמערכת בחרה והמליצה לקנות, מיום ההמלצה ועד היום, מול S&P 500 באותם ימים.",
+           "Every stock the system chose and recommended buying, from the day of the call to today, against the S&P 500 over the same days.")}
+      </p>
 
       <div className="flex gap-2 flex-wrap items-center">
         <span className="text-gray-400">{L("המלצות מהתקופה:", "Calls from:")}</span>
@@ -233,6 +242,7 @@ const DuelPanel: React.FC = () => {
           </details>
         </div>
       </details>
+      </>)}
     </div>
   );
 };

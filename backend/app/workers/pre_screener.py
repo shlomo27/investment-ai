@@ -116,6 +116,12 @@ def _compute_metrics(symbol: str, df: pd.DataFrame) -> StockMetrics:
     return m
 
 
+def _passes(m: StockMetrics, min_volume: float = MIN_AVG_VOLUME) -> bool:
+    return (m.price is not None and m.price >= MIN_PRICE and
+            m.avg_volume is not None and m.avg_volume >= min_volume and
+            m.year_rise is not None)
+
+
 def _pct(values, val):
     if val is None:
         return 0.0
@@ -368,11 +374,7 @@ async def run_pre_screener(db) -> dict:
         if sym in all_data:
             m = _compute_metrics(sym, all_data[sym])
             min_vol = MIN_AVG_VOLUME_TASE if sym.endswith(".TA") else MIN_AVG_VOLUME
-            m.passes_filter = (
-                m.price is not None and m.price >= MIN_PRICE and
-                m.avg_volume is not None and m.avg_volume >= min_vol and
-                m.year_rise is not None
-            )
+            m.passes_filter = _passes(m, min_vol)
         else:
             m = StockMetrics(symbol=sym)
         metrics.append(m)
