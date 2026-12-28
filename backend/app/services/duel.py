@@ -118,34 +118,39 @@ async def wrong_prices(calls: List[Dict[str, Any]], span: int) -> List[Dict[str,
     return out
 
 
+def _mean(trades: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    if not trades:
+        return None
+    return {"ours_pct": round(float(np.mean([t["path"][-1] for t in trades])) / STAKE * 100, 1),
+            "index_pct": round(float(np.mean([t["index"][-1] for t in trades])) / STAKE * 100, 1), "calls": len(trades)}
+
+
 async def run(db, start: Optional[date] = None, end: Optional[date] = None) -> Dict[str, Any]:
     """Calls made from `start` to `end`, both included; all of them by default."""
     from sqlalchemy import select
     from app.db.models.recommendation import Recommendation as R, RecommendationType as T
     from app.services.market_data.alpaca_service import get_alpaca_service
-    from app.services.performance_service import count_once
+    from app.services.performance_service import NOT_CHOSEN, fund_symbols, settle
 
     rows = (await db.execute(select(
         R.id, R.symbol, R.recommendation_type, R.approved_at, R.current_price_at_recommendation.label("price"),
-        R.stop_loss, R.target_price).where(R.recommendation_type.in_((T.BUY, T.STRONG_BUY)), R.approved_at.isnot(None))
+        R.stop_loss, R.target_price, R.trigger_type).where(
+        R.recommendation_type.in_((T.BUY, T.STRONG_BUY)), R.approved_at.isnot(None))
         .order_by(R.approved_at, R.id))).all()
-    # A stock recommended again within 30 days is still the same call.
-    once = {r.id for r in count_once(rows)}
+    # Settled over all of them before the period is cut: a repeat must not
+    # become a new call because the period starts between the two.
+    state = settle(rows, await fund_symbols(db))
     calls = [{"symbol": r.symbol, "at": _utc(r.approved_at), "price": r.price, "stop": r.stop_loss, "target": r.target_price,
-              "repeat": r.id not in once} for r in rows]
-    first_ever = calls[0]["at"].date().isoformat() if calls else None
-    # After repeats were dropped: a repeat must not become a new call because
-    # the period starts between the two.
+              "state": "tel_aviv" if r.symbol.endswith(".TA") else state[r.id]} for r in rows]
+    own = [c["at"] for c in calls if c["state"] == "counted"]
     calls = [c for c in calls if (start is None or c["at"].date() >= start) and (end is None or c["at"].date() <= end)]
-    published = len(calls)
-    every = [c for c in calls if not c["symbol"].endswith(".TA")]
-    calls = [c for c in every if not c["repeat"]]
-    out: Dict[str, Any] = {"calls": len(calls), "stake": STAKE, "exits": {}, "unpriced": 0, "first_call": first_ever,
-                           "published": published, "repeats": len(every) - len(calls), "other_market": published - len(every)}
+    out: Dict[str, Any] = {"stake": STAKE, "exits": {}, "first_call": own[0].date().isoformat() if own else None,
+                           "published": len(calls), "states": {}, "list": [], "wrong_prices": []}
     if not calls:
         return out
+
     span = (datetime.now(timezone.utc) - calls[0]["at"]).days + 15
-    names = sorted({c["symbol"] for c in calls} | {"SPY"})
+    names = sorted({c["symbol"] for c in calls if c["state"] != "tel_aviv"} | {"SPY"})
     bars: Dict[str, Series] = {}
     for i in range(0, len(names), 60):
         got = await get_alpaca_service().get_bars_multi(names[i:i + 60], days=span, adjustment="all")
@@ -153,18 +158,34 @@ async def run(db, start: Optional[date] = None, end: Optional[date] = None) -> D
     if "SPY" not in bars:
         raise RuntimeError("no S&P 500 prices")
     spy = bars["SPY"]
+
+    def worth(c: Dict[str, Any], how: str) -> Optional[Dict[str, Any]]:
+        return play(c, bars[c["symbol"]], spy, how) if c["symbol"] in bars else None
+
+    # Every published call is in the list, counted or not, with what became of
+    # it: the reader can add them up and check any of them against a chart.
+    for c in calls:
+        c["now"] = None if c["state"] == "tel_aviv" else worth(c, "now")
+        if c["now"] is None and c["state"] == "counted":
+            c["state"] = "unpriced"
+        out["states"][c["state"]] = out["states"].get(c["state"], 0) + 1
+        out["list"].append({"symbol": c["symbol"], "day": c["at"].date().isoformat(), "state": c["state"],
+                            **({k: v for k, v in _mean([c["now"]]).items() if k != "calls"} if c["now"] else
+                               {"ours_pct": None, "index_pct": None})})
+    counted = [c for c in calls if c["state"] == "counted"]
     for how in EXITS:
-        trades = [t for c in calls if c["symbol"] in bars and (t := play(c, bars[c["symbol"]], spy, how))]
+        trades = [c["now"] if how == "now" else worth(c, how) for c in counted]
+        trades = [t for t in trades if t]
         first = min((t["from"] for t in trades), default=None)
         out["exits"][how] = tally(trades, [str(d) for d in spy.dates if first and d >= first], 30 if how == "30" else LONGEST)
-        out["unpriced"] = len(calls) - len(trades)
-        if how == "now":
-            # Every one of them, so the list can be checked against any chart.
-            out["list"] = sorted(({"symbol": t["symbol"], "from": t["from"], "ours_pct": round(float(t["path"][-1]) / STAKE * 100, 1),
-                                   "index_pct": round(float(t["index"][-1]) / STAKE * 100, 1)} for t in trades),
-                                 key=lambda t: (t["from"], t["symbol"]))
-            full = [t for c in every if c["symbol"] in bars and (t := play(c, bars[c["symbol"]], spy, how))]
-            out["with_repeats"] = {k: round(float(np.mean([t[p][-1] for t in full])) / STAKE * 100, 1)
-                                   for k, p in (("ours_pct", "path"), ("index_pct", "index"))} | {"calls": len(full)} if full else None
-    out["wrong_prices"] = await wrong_prices(every, span)
+    # What the result would be had the choice of calls been made otherwise.
+    out["with_repeats"] = _mean([c["now"] for c in calls if c["now"] and c["state"] in ("counted", "repeat")])
+    seen: set = set()
+    everyone = []
+    for c in calls:
+        if c["now"] and (c["state"] == "counted" or c["state"] in NOT_CHOSEN and c["symbol"] not in seen):
+            everyone.append(c["now"])
+            seen.add(c["symbol"])
+    out["with_not_chosen"] = _mean(everyone)
+    out["wrong_prices"] = await wrong_prices([c for c in calls if c["state"] != "tel_aviv"], span)
     return out

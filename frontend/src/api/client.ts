@@ -1069,11 +1069,16 @@ export type DuelSide = { trades: number; invested: number; ours: number; index: 
   gap: { avg: number | null; low: number | null; high: number | null; clear: boolean };
   line: Array<{ day: string; ours: number; index: number }>;
   months: Array<{ month: string; trades: number; ours: number; index: number }>; best: DuelTrade[]; worst: DuelTrade[] };
-export type Duel = { calls: number; stake: number; unpriced: number; first_call: string | null;
-  published: number; repeats: number; other_market: number;
-  with_repeats?: null | { ours_pct: number; index_pct: number; calls: number };
-  list?: Array<{ symbol: string; from: string; ours_pct: number; index_pct: number }>;
-  wrong_prices?: Array<{ symbol: string; day: string; stored: number; low: number; high: number }>; exits: Partial<Record<"now" | "30" | "90" | "levels", DuelSide>> };
+/** What became of a published call in the comparison: one of these, each. */
+export type DuelState = "counted" | "repeat" | "starting_list" | "fund" | "manual" | "unpriced" | "tel_aviv";
+type DuelResult = null | { ours_pct: number; index_pct: number; calls: number };
+export type Duel = {
+  stake: number; first_call: string | null; published: number; states: Partial<Record<DuelState, number>>;
+  list: Array<{ symbol: string; day: string; state: DuelState; ours_pct: number | null; index_pct: number | null }>;
+  with_repeats?: DuelResult; with_not_chosen?: DuelResult;
+  wrong_prices: Array<{ symbol: string; day: string; stored: number; low: number; high: number }>;
+  exits: Partial<Record<"now" | "30" | "90" | "levels", DuelSide>>;
+};
 type Measured = { avg: number | null; low: number | null; high: number | null; months: number };
 type Figure = Measured & { key: string; he: string; en: string; early: number | null; late: number | null; holds: boolean };
 export type EvidenceTest = {

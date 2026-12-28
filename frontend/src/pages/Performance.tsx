@@ -128,6 +128,9 @@ const Performance: React.FC = () => {
             {t("Positive and negative analyses only, each measured at the closing price 30 days later, in its own direction. A repeat on the same stock within those 30 days is not counted again. The win rate counts the {d} where the price moved; the {n} where it stayed within ±5% are neither a win nor a loss. New analyses appear here after 30 days.",
                "ניתוחים חיוביים ושליליים בלבד, כל אחד נמדד לפי מחיר הסגירה אחרי 30 יום, בכיוון שלו. ניתוח חוזר של אותה מניה בתוך 30 הימים לא נספר שוב. אחוז ההצלחה נספר מתוך {d} הניתוחים שבהם המחיר זז; {n} שבהם המחיר נשאר בטווח ±5% אינם הצלחה ואינם כישלון. ניתוחים חדשים מופיעים כאן אחרי 30 יום.",
                { d: summary.win_count + summary.loss_count, n: summary.neutral_count })}
+            {summary.not_chosen > 0 && <>{" "}{t("Left out: {n} analyses of stocks the system did not choose itself (index funds, manual tests and the list it started from).",
+               "לא נספרו: {n} ניתוחים של מניות שהמערכת לא בחרה בעצמה (קרנות סל, בדיקות ידניות ורשימת ההתחלה).",
+               { n: summary.not_chosen })}</>}
           </p>
         </div>
       ) : (

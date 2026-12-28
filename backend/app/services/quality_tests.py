@@ -211,12 +211,13 @@ async def test_calls(db) -> Dict[str, Any]:
     from sqlalchemy import select
     from app.db.models.asset import Asset
     from app.db.models.recommendation import Recommendation as R, RecommendationStatus as S, RecommendationType as T
-    from app.services.performance_service import count_once, priced_day, scored_calls
+    from app.services.performance_service import count_once, fund_symbols, not_chosen, priced_day, scored_calls
 
     fa, raw = R.fundamental_analysis, R.data_fetcher_raw
     published = {c.id for c in await scored_calls(db)}
+    funds = await fund_symbols(db)
     rows = (await db.execute(select(
-        R.id, R.symbol, R.status, R.recommendation_type, R.confidence_score, R.created_at, R.approved_at,
+        R.id, R.symbol, R.status, R.recommendation_type, R.confidence_score, R.created_at, R.approved_at, R.trigger_type,
         R.current_price_at_recommendation.label("price"), raw["price"].as_string().label("raw_price"),
         raw["abort_reason"].as_string().label("aborted"),
         raw["below_bar"].as_string().label("below_bar"), R.senior_review_notes.label("notes"), fa["confidence_score"].as_string().label("analyst"),
@@ -234,6 +235,8 @@ async def test_calls(db) -> Dict[str, Any]:
 
     calls, judged = [], []
     for r in rows:
+        if not_chosen(r.symbol, r.approved_at or r.created_at, r.trigger_type, funds):
+            continue
         base = {"id": r.id, "symbol": r.symbol, "at": _utc(r.approved_at or r.created_at),
                 "entry": num(r.price) or num(r.raw_price), "sell": r.recommendation_type in (T.SELL, T.STRONG_SELL),
                 "conf": r.confidence_score or 0, "valuation": r.valuation, "complete": num(r.complete),

@@ -2019,7 +2019,7 @@ const FundDashboard: React.FC = () => {
               title: t("AI Engines Check", "בדיקת 3 מנועי ה-AI"),
               desc: t("Real full analysis of {symbol} — verifies Claude, GPT (news) and Gemini (macro) all fire. Takes 1-3 min, costs ~$0.10-0.25",
                       "ניתוח אמיתי מלא של {symbol} — מוודא ש-Claude, GPT (חדשות) ו-Gemini (מאקרו) כולם פועלים. לוקח 1-3 דקות ועולה ~10-25 סנט",
-                      { symbol: simSymbol }),
+                      { symbol: simSymbol }) + (isHe ? ". בדיקה בלבד: לא מתפרסם ללקוחות." : ". A test only: nothing is published."),
               action: async () => marketApi.simulateAiEnginesCheck(simSymbol),
             },
             {

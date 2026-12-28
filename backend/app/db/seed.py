@@ -145,6 +145,13 @@ _TASE_STOCKS = [
 ]
 
 
+#: Typed in by hand, before the system chose stocks by itself. And the funds
+#: among them: a fund has no revenue or debts to analyse, and one of them is
+#: the very index the results are compared with.
+STARTING_LIST = frozenset(row[0] for row in (*_US_STOCKS, *_INTERNATIONAL_US_LISTED, *_ETFS, *_TASE_STOCKS))
+FUNDS = frozenset(row[0] for row in _ETFS)
+
+
 async def seed_asset_pool(db: AsyncSession) -> dict:
     """Seed initial assets. Returns {inserted: N, skipped: N}"""
 

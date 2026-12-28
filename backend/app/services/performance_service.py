@@ -228,9 +228,62 @@ def count_once(recs) -> list:
     return out
 
 
+#: Until this moment only the hand-made starting list was being scanned: every
+#: call before it is on that list, and the first call on any other stock came
+#: later the same day. From then on stocks were drawn from the S&P 500 and 400.
+SELECTION_SINCE = datetime(2026, 6, 22, 13, 30, tzinfo=timezone.utc)
+
+#: Why a call is not the system's own recommendation.
+NOT_CHOSEN = ("fund", "manual", "starting_list")
+
+
+async def fund_symbols(db: AsyncSession) -> frozenset:
+    from app.db.models.asset import Asset, AssetType
+    from app.db.seed import FUNDS
+    return FUNDS | set((await db.execute(select(Asset.symbol).where(Asset.asset_type == AssetType.ETF))).scalars())
+
+
+def not_chosen(symbol: str, at: datetime, trigger: Optional[str], funds) -> Optional[str]:
+    """Why the system did not choose this stock itself, or None if it did. By
+    where the stock came from, never by how it did afterwards."""
+    from app.db.seed import STARTING_LIST
+    if symbol in funds:
+        return "fund"
+    if trigger == "MANUAL":
+        return "manual"          # an admin typed the ticker to test the engines
+    if symbol in STARTING_LIST and _utc(at) < SELECTION_SINCE:
+        return "starting_list"
+    return None
+
+
+def settle(recs, funds) -> Dict[int, str]:
+    """id -> "counted", "repeat" or one of NOT_CHOSEN, for calls sorted by
+    approval, oldest first. Every call gets exactly one.
+
+    A stock of the starting list was approved again and again in the days
+    after: those are the same call, not a new choice of the system, for as
+    long as any repeat is (30 days)."""
+    out: Dict[int, str] = {}
+    last: Dict[tuple, tuple] = {}
+    for r in recs:
+        at = _utc(r.approved_at)
+        why = not_chosen(r.symbol, at, getattr(r, "trigger_type", None), funds)
+        if why in ("fund", "manual"):
+            out[r.id] = why
+            continue
+        key = (r.symbol, _is_sell(r))
+        if key in last and at < last[key][0] + timedelta(days=OUTCOME_CHECK_DAYS):
+            out[r.id] = "repeat" if last[key][1] == "counted" else last[key][1]
+            continue
+        out[r.id] = why or "counted"
+        last[key] = (at, out[r.id])
+    return out
+
+
 async def scored_calls(db: AsyncSession, stats: Optional[dict] = None) -> List[ScoredCall]:
-    """The one set every published number is computed over: buy and sell calls,
-    each stock counted once per 30 days, each measured at day 30."""
+    """The one set every published number is computed over: buy and sell calls
+    on stocks the system chose, each counted once per 30 days, each measured
+    at day 30."""
     rows = (await db.execute(
         select(Recommendation).where(
             Recommendation.recommendation_type.in_(_traded_types()),
@@ -241,12 +294,14 @@ async def scored_calls(db: AsyncSession, stats: Optional[dict] = None) -> List[S
         .options(load_only(
             Recommendation.id, Recommendation.symbol, Recommendation.recommendation_type,
             Recommendation.confidence_score, Recommendation.created_at, Recommendation.approved_at,
+            Recommendation.trigger_type,
             Recommendation.current_price_at_recommendation, Recommendation.day30_price,
             Recommendation.day30_return_pct, Recommendation.day30_market_pct))
     )).scalars().all()
     # Repeats go first: a first call that could not be measured must not be
     # replaced by a later one that could.
-    once = count_once(rows)
+    state = settle(rows, await fund_symbols(db))
+    once = [r for r in rows if state[r.id] == "counted"]
     out = []
     for r in once:
         if r.day30_return_pct is None:
@@ -261,7 +316,8 @@ async def scored_calls(db: AsyncSession, stats: Optional[dict] = None) -> List[S
             outcome_date=_utc(r.approved_at) + timedelta(days=OUTCOME_CHECK_DAYS),
             outcome_result=_result(-ret if sell else ret)))
     if stats is not None:
-        stats.update(repeats=len(rows) - len(once), unmeasured=len(once) - len(out))
+        stats.update(repeats=sum(s == "repeat" for s in state.values()), unmeasured=len(once) - len(out),
+                     not_chosen=len(count_once([r for r in rows if state[r.id] in NOT_CHOSEN])))
     return out
 
 
@@ -493,6 +549,7 @@ class PerformanceService:
             # calls whose day-30 price could not be found.
             "repeats_excluded": stats.get("repeats", 0),
             "unmeasured": stats.get("unmeasured", 0),
+            "not_chosen": stats.get("not_chosen", 0),
             # Among calls that actually moved. A NEUTRAL is a stock that went
             # nowhere in thirty days, not a failed call, and counting it as one
             # put 18.1% on screen directly above "13W / 3L" — a subtitle from

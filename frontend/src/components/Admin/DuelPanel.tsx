@@ -6,6 +6,7 @@ import React, { useRef, useState } from "react";
 import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Duel, performanceApi } from "../../api/client";
 import { useLanguage } from "../../i18n/t";
+import DuelCalls from "./DuelCalls";
 import RankingDuel from "./RankingDuel";
 
 const money = (v: number) => `${v < 0 ? "-" : "+"}$${Math.abs(Math.round(v)).toLocaleString("en")}`;
@@ -41,7 +42,7 @@ const DuelPanel: React.FC = () => {
     setState("loading");
     try {
       const got = await performanceApi.duel(start, p === "own" ? to || undefined : undefined);
-      if (!got?.exits) throw new Error("unexpected answer");
+      if (!got?.exits || !Array.isArray(got.list)) throw new Error("unexpected answer");
       if (mine !== latest.current) return; // another period was chosen meanwhile
       setData(got);
       setState("idle");
@@ -66,8 +67,8 @@ const DuelPanel: React.FC = () => {
         <div>
           <h3 className="font-bold text-base">{L("ההמלצות מול S&P 500", "The recommendations against the S&P 500")}</h3>
           {source === "calls" && <p className="text-gray-500 mt-1 leading-relaxed">
-            {L("1,000 דולר בכל המלצת קנייה, ובאותו יום בדיוק 1,000 דולר ב־S&P 500. כמה כל אחד שווה היום? בחר תקופה. כולל דיבידנדים ועלות קנייה של 0.1%. חינם.",
-               "$1,000 in every buy call, and on the same day $1,000 in the S&P 500. What is each worth today? Choose a period. Dividends included, and a purchase cost of 0.1%. Free.")}
+            {L("1,000 דולר בכל המלצת קנייה של המערכת, ובאותו יום בדיוק 1,000 דולר ב־S&P 500. כמה כל אחד שווה היום? בחר תקופה. כולל דיבידנדים ועלות קנייה של 0.1%. חינם.",
+               "$1,000 in every buy call of the system, and on the same day $1,000 in the S&P 500. What is each worth today? Choose a period. Dividends included, and a purchase cost of 0.1%. Free.")}
           </p>}
         </div>
         {source === "calls" && <button onClick={() => run()} disabled={state === "loading"} className="rounded-lg px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 disabled:opacity-50 shrink-0">
@@ -99,9 +100,14 @@ const DuelPanel: React.FC = () => {
           <button onClick={() => run("own")} disabled={!from && !to} className="rounded-lg px-3 py-1.5 bg-blue-600 disabled:opacity-50">{L("הצג", "Show")}</button>
         </div>
       )}
-      {data?.first_call && <p className="text-gray-500">{L(`ההמלצה הראשונה פורסמה ב־${new Date(data.first_call).toLocaleDateString("he-IL")}, ולכן אין המלצות מוקדמות יותר.`, `The first call was published on ${new Date(data.first_call).toLocaleDateString()}, so there are none before it.`)}</p>}
+      {data?.first_call && <p className="text-gray-500">{L(`המערכת בחרה מניה בעצמה לראשונה ב־${new Date(data.first_call).toLocaleDateString("he-IL")}, ולכן ההשוואה לא מתחילה לפני כן.`, `The system first chose a stock itself on ${new Date(data.first_call).toLocaleDateString()}, so the comparison cannot start earlier.`)}</p>}
       {state === "failed" && <p className="text-red-400">{L("הפעולה נכשלה. נסה שוב.", "That failed. Try again.")}</p>}
-      {data && (!d || d.trades === 0) && <p className="text-gray-400">{L("לא פורסמו המלצות קנייה בתקופה הזו. בחר תקופה ארוכה יותר.", "No buy calls were published in this period. Choose a longer one.")}</p>}
+      {data && (!d || d.trades === 0) && <p className="text-gray-400">
+        {data.published > 0
+          ? L("בתקופה הזו אין המלצות שהמערכת בחרה בעצמה. בחר תקופה ארוכה יותר.", "In this period there are no calls the system chose itself. Choose a longer one.")
+          : L("לא פורסמו המלצות קנייה בתקופה הזו. בחר תקופה ארוכה יותר.", "No buy calls were published in this period. Choose a longer one.")}
+      </p>}
+      {data && (!d || d.trades === 0) && data.published > 0 && <DuelCalls data={data} />}
       {d && d.trades > 0 && (<>
         <p className="font-semibold text-sm">
           {L("התקופה בבדיקה:", "Period compared:")} {day(d.line[0].day)} – {day(d.line[d.line.length - 1].day)}
@@ -166,37 +172,7 @@ const DuelPanel: React.FC = () => {
             </div>
           ))}
         </div>
-        <div className="bg-gray-800/50 rounded-xl p-3 space-y-1 text-gray-300 leading-relaxed">
-          <p className="font-semibold">{L("אילו המלצות נכנסו?", "Which calls are included?")}</p>
-          <p>
-            {L(`כל ${data!.published} המלצות הקנייה שפורסמו בתקופה, טובות ורעות, גם אלה שבוטלו אחר כך.`, `All ${data!.published} buy calls published in the period, good and bad, including those withdrawn later.`)}{" "}
-            {data!.repeats > 0 && L(`${data!.repeats} מהן הן אותה מניה שוב בתוך 30 יום, ולכן נספרו פעם אחת.`, `${data!.repeats} of them repeat a stock within 30 days, so it counts once.`)}{" "}
-            {data!.unpriced > 0 && L(`ל־${data!.unpriced} אין מחירים.`, `${data!.unpriced} have no prices.`)}{" "}
-            {data!.other_market > 0 && L(`${data!.other_market} מתל אביב לא נכללו.`, `${data!.other_market} from Tel Aviv are left out.`)}{" "}
-            {L(`נבדקו ${d.trades}.`, `${d.trades} were compared.`)}
-          </p>
-          {data!.with_repeats && data!.repeats > 0 && (
-            <p className="text-gray-400">{L("גם אם סופרים כל חזרה:", "Counting every repeat too:")} {L("ההמלצות", "calls")} <bdi dir="ltr">{pct(data!.with_repeats.ours_pct)}</bdi> · S&P <bdi dir="ltr">{pct(data!.with_repeats.index_pct)}</bdi></p>
-          )}
-          {data!.wrong_prices && (data!.wrong_prices.length === 0
-            ? <p className="text-green-400">{L("בדיקת מחירים: המחיר שנשמר בכל המלצה תואם למסחר באותו יום.", "Price check: the price stored with every call fits that day's trading.")}</p>
-            : <details><summary className="cursor-pointer text-amber-300">{L(`בדיקת מחירים: ב־${data!.wrong_prices.length} המלצות המחיר שנשמר לא תואם למסחר`, `Price check: in ${data!.wrong_prices.length} calls the stored price does not fit the trading`)}</summary>
-                {data!.wrong_prices.map((x) => <p key={x.symbol + x.day} dir="ltr" className="text-start"><b>{x.symbol}</b> {x.day}: ${x.stored} ({x.low}–{x.high})</p>)}
-              </details>)}
-          {data!.list && (
-            <details>
-              <summary className="cursor-pointer text-blue-400">{L("הצג את כל ההמלצות", "Show every call")}</summary>
-              <div className="mt-2 max-h-80 overflow-y-auto">
-                {data!.list.map((x) => (
-                  <p key={x.symbol + x.from} className="flex justify-between gap-2 border-b border-gray-800/60 py-1">
-                    <span><b className="font-mono">{x.symbol}</b> <span className="text-gray-500">{day(x.from)}</span></span>
-                    <span><bdi dir="ltr" className={tone(x.ours_pct)}>{pct(x.ours_pct)}</bdi> · S&P <bdi dir="ltr">{pct(x.index_pct)}</bdi></span>
-                  </p>
-                ))}
-              </div>
-            </details>
-          )}
-        </div>
+        <DuelCalls data={data!} />
         <details className="text-gray-400">
           <summary className="cursor-pointer">{L("אפשרויות נוספות: מה אם היינו מוכרים?", "More: what if they had been sold?")}</summary>
           <div className="flex gap-2 flex-wrap mt-2">

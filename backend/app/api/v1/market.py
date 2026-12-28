@@ -758,14 +758,13 @@ async def _ai_check_state_set(state: dict) -> None:
 
 
 async def _run_ai_engines_check(sym: str) -> None:
-    """Background task: run one full analysis and store the per-engine report."""
-    from app.agents.workflow import run_investment_workflow
+    """Background task: run one full analysis and store the per-engine report.
+
+    Nothing is published. A stock typed in to test the engines used to land in
+    the feed, and in the track record, as if the system had chosen it."""
+    from app.services.experiment import analyse
     try:
-        exchange = "TASE" if sym.endswith(".TA") else "NASDAQ"
-        state = await run_investment_workflow(
-            symbol=sym, exchange=exchange, trigger_type="MANUAL",
-            trigger_details="ai-engines-check simulation",
-        )
+        state = await analyse(sym, "TASE" if sym.endswith(".TA") else "NASDAQ")
         result = await _build_ai_check_report(sym, state)
         result["running"] = False
         await _ai_check_state_set(result)
@@ -818,7 +817,7 @@ def _claude_detail(claude_ok: bool, senior: dict) -> str:
         why = senior.get("rejection_reasoning")
         # Which build answered: a check run during a deploy meets the old one.
         commit = (os.getenv("RAILWAY_GIT_COMMIT_SHA") or "?")[:7]
-        return f"fundamental+senior OK — {rec} ({conf}%) | version {commit}" + (f" | {str(why)[:260]}" if why else "")
+        return f"fundamental+senior OK — {rec} ({conf}%) | version {commit}" + (f" | {str(why)[:1500]}" if why else "")
     reason = senior.get("rejection_reasoning")
     if reason:
         return f"OK — {rec} (early-rejected: {str(reason)[:80]})"
