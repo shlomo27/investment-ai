@@ -154,6 +154,33 @@ def _should_check_x(sym: str, movement: dict, last_checked_iso) -> tuple[bool, s
         return True, "בדיקה יומית"
     return False, ""
 
+#: At most this many news alerts a person gets in a day.
+PER_USER_DAY = 3
+#: After its news was read a stock rests, and the headlines of the time are
+#: read together: some stocks have a new one in every pass.
+_REST_SECONDS = 3 * 3600 - 300
+#: A stock not looked at for this long is new to the watcher.
+_SEEN_SECONDS = 2 * 86400
+
+
+def _worth_telling(action: str, confidence: str) -> bool:
+    """Good news has to be clear. Bad news may be less certain: it is what a
+    holder would want to have heard."""
+    return confidence == "HIGH" or (action == "SELL" and confidence == "MEDIUM")
+
+
+async def _within_the_day(r, user_ids: list) -> list:
+    """Those who have not had their share of news alerts today. Counts one."""
+    day, out = datetime.now(timezone.utc).strftime("%Y-%m-%d"), []
+    for uid in user_ids:
+        key = f"investment_ai:news_alerts_sent:{day}:{uid}"
+        n = await r.incr(key)
+        await r.expire(key, 2 * 86400)
+        if n <= PER_USER_DAY:
+            out.append(uid)
+    return out
+
+
 #: What the news says. The technical reading is shown beside it, and neither
 #: is turned into an instruction.
 _NEWS_LABEL = {"BUY": ("📰", "חדשות חיוביות"), "SELL": ("⚠️", "חדשות שליליות")}
@@ -309,8 +336,18 @@ async def _run_news_watch() -> dict:
 
     for symbol in symbols:
         try:
+            # The first look at a stock only learns where it stands. After a
+            # pause every followed stock was new at once, and each sent an
+            # alert about news that was days old.
+            seen_key = f"investment_ai:news_watched:{symbol}"
+            first_look = not await redis_client.exists(seen_key)
+            await redis_client.set(seen_key, "1", ex=_SEEN_SECONDS)
+            rest_key = f"investment_ai:news_rests:{symbol}"
+            if await redis_client.exists(rest_key):
+                continue
+
             new_articles = await get_new_articles(symbol, redis_client, bearer)
-            if not new_articles:
+            if not new_articles or first_look:
                 continue
 
             recipient_ids = await _get_recipient_ids(symbol)
@@ -318,6 +355,7 @@ async def _run_news_watch() -> dict:
                 continue
 
             analysis    = await _analyze_news_with_llm(symbol, new_articles)
+            await redis_client.set(rest_key, "1", ex=_REST_SECONDS)
             if analysis.get("_llm_failed"):
                 # News engine is down — don't send a news alert that only looks
                 # analyzed. The technical alert (local math) still fires on its
@@ -376,7 +414,7 @@ async def _run_news_watch() -> dict:
                     logger.debug(f"[news_watcher] insider context failed for {symbol}: {ins_exc}")
 
             # The news has to say something. A technical change is not news.
-            if news_action not in _NEWS_LABEL:
+            if news_action not in _NEWS_LABEL or not _worth_telling(news_action, confidence):
                 continue
             emoji, decision = _NEWS_LABEL[news_action]
 
@@ -456,6 +494,9 @@ async def _run_news_watch() -> dict:
             from app.services.market_regime import context_line
             title += await context_line()
 
+            recipient_ids = await _within_the_day(redis_client, recipient_ids)
+            if not recipient_ids:
+                continue
             async with AsyncSessionLocal() as db:
                 for uid in recipient_ids:
                     per_user = dict(detail)
