@@ -111,14 +111,14 @@ const DuelPanel: React.FC = () => {
           {([[L("ההמלצות", "Recommendations"), d.ours], ["S&P 500", d.index]] as const).map(([name, v]) => (
             <div key={name} className="bg-gray-800/50 rounded-xl p-3">
               <p className="text-gray-400">{name}</p>
-              <p className={`text-xl font-bold ${tone(v)}`}><bdi dir="ltr">{money(v)}</bdi></p>
-              <p className="text-gray-500"><bdi dir="ltr">{pct(share(v))}</bdi> {L(`על $${d.invested.toLocaleString("en")}`, `on $${d.invested.toLocaleString("en")}`)}</p>
+              <p className={`text-2xl font-bold ${tone(v)}`}><bdi dir="ltr">{pct(share(v))}</bdi></p>
+              <p className="text-gray-500"><bdi dir="ltr">{money(v)}</bdi> {L(`על $${d.invested.toLocaleString("en")}`, `on $${d.invested.toLocaleString("en")}`)}</p>
             </div>
           ))}
         </div>
         <p className="text-gray-300 leading-relaxed">
-          {d.ours > d.index ? L("ההמלצות הרוויחו יותר מהמדד ב־", "The recommendations made more than the index by ") : L("המדד הרוויח יותר מההמלצות ב־", "The index made more than the recommendations by ")}
-          <b><bdi dir="ltr">${Math.abs(d.ours - d.index).toLocaleString("en")}</bdi></b>.{" "}
+          {d.ours > d.index ? L("ההמלצות היו טובות מהמדד ב־", "The recommendations did better than the index by ") : L("המדד היה טוב מההמלצות ב־", "The index did better than the recommendations by ")}
+          <b><bdi dir="ltr">{(Math.abs(d.ours - d.index) / d.invested * 100).toFixed(1)}%</bdi></b>.{" "}
           {L(`${d.won} מתוך ${d.trades} המלצות ניצחו את המדד, ו־${d.made_money} הרוויחו כסף.`, `${d.won} of ${d.trades} calls beat the index, and ${d.made_money} made money.`)}
           {how !== "now" && d.open > 0 && ` ${L(`${d.open} עדיין פתוחות, לפי המחיר האחרון.`, `${d.open} are still open, at the last price.`)}`}
         </p>
@@ -130,14 +130,14 @@ const DuelPanel: React.FC = () => {
         </p>
         <div dir="ltr">
           <ResponsiveContainer width="100%" height={240}>
-            <LineChart data={d.line} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+            <LineChart data={d.line.map((x) => ({ day: x.day, ours: (x.ours / d.invested) * 100, index: (x.index / d.invested) * 100 }))} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid stroke="#1f2937" vertical={false} />
               <XAxis dataKey="day" tick={{ fill: "#6b7280", fontSize: 11 }} tickLine={false} axisLine={{ stroke: "#1f2937" }} minTickGap={40}
                      tickFormatter={(x: string) => new Date(x).toLocaleDateString(he ? "he-IL" : undefined, { day: "numeric", month: "numeric" })} />
-              <YAxis tick={{ fill: "#6b7280", fontSize: 11 }} tickLine={false} axisLine={false} width={54} tickFormatter={(v: number) => `${v < 0 ? "-" : ""}$${Math.abs(v).toLocaleString("en")}`} />
+              <YAxis tick={{ fill: "#6b7280", fontSize: 11 }} tickLine={false} axisLine={false} width={54} tickFormatter={(v: number) => `${Math.round(v * 10) / 10}%`} />
               <ReferenceLine y={0} stroke="#4b5563" />
               <Tooltip contentStyle={{ background: "#111827", border: "1px solid #374151", borderRadius: 12, fontSize: 12 }}
-                       formatter={(v: number) => money(v)} />
+                       formatter={(v: number) => pct(v)} />
               <Legend wrapperStyle={{ fontSize: 12 }} />
               <Line type="monotone" dataKey="ours" name={L("ההמלצות", "Recommendations")} stroke={BLUE} strokeWidth={2} dot={false} isAnimationActive={false} />
               <Line type="monotone" dataKey="index" name="S&P 500" stroke={GRAY} strokeWidth={2} strokeDasharray="5 4" dot={false} isAnimationActive={false} />
@@ -149,7 +149,7 @@ const DuelPanel: React.FC = () => {
           {d.months.map((m) => (
             <div key={m.month} className="flex justify-between gap-2 border-b border-gray-800/60 pb-1">
               <span>{m.month} · {m.trades} {L("המלצות", "calls")}</span>
-              <span>{L("המלצות", "Calls")} <bdi dir="ltr" className={tone(m.ours)}>{money(m.ours)}</bdi> · S&P <bdi dir="ltr" className={tone(m.index)}>{money(m.index)}</bdi></span>
+              <span>{L("המלצות", "Calls")} <bdi dir="ltr" className={tone(m.ours)}>{pct(m.ours / (m.trades * data!.stake) * 100)}</bdi> · S&P <bdi dir="ltr" className={tone(m.index)}>{pct(m.index / (m.trades * data!.stake) * 100)}</bdi></span>
             </div>
           ))}
         </div>
@@ -160,11 +160,42 @@ const DuelPanel: React.FC = () => {
               {list.map((x) => (
                 <p key={x.symbol + x.from} className="flex justify-between gap-2">
                   <span><b className="font-mono">{x.symbol}</b> <span className="text-gray-500">{x.from.slice(5)}{how !== "now" && WHY[x.why] && ` · ${WHY[x.why]}`}</span></span>
-                  <span><bdi dir="ltr" className={tone(x.ours)}>{money(x.ours)}</bdi> · S&P <bdi dir="ltr">{money(x.index)}</bdi></span>
+                  <span><bdi dir="ltr" className={tone(x.ours)}>{pct(x.ours / data!.stake * 100)}</bdi> · S&P <bdi dir="ltr">{pct(x.index / data!.stake * 100)}</bdi></span>
                 </p>
               ))}
             </div>
           ))}
+        </div>
+        <div className="bg-gray-800/50 rounded-xl p-3 space-y-1 text-gray-300 leading-relaxed">
+          <p className="font-semibold">{L("אילו המלצות נכנסו?", "Which calls are included?")}</p>
+          <p>
+            {L(`כל ${data!.published} המלצות הקנייה שפורסמו בתקופה, טובות ורעות, גם אלה שבוטלו אחר כך.`, `All ${data!.published} buy calls published in the period, good and bad, including those withdrawn later.`)}{" "}
+            {data!.repeats > 0 && L(`${data!.repeats} מהן הן אותה מניה שוב בתוך 30 יום, ולכן נספרו פעם אחת.`, `${data!.repeats} of them repeat a stock within 30 days, so it counts once.`)}{" "}
+            {data!.unpriced > 0 && L(`ל־${data!.unpriced} אין מחירים.`, `${data!.unpriced} have no prices.`)}{" "}
+            {data!.other_market > 0 && L(`${data!.other_market} מתל אביב לא נכללו.`, `${data!.other_market} from Tel Aviv are left out.`)}{" "}
+            {L(`נבדקו ${d.trades}.`, `${d.trades} were compared.`)}
+          </p>
+          {data!.with_repeats && data!.repeats > 0 && (
+            <p className="text-gray-400">{L("גם אם סופרים כל חזרה:", "Counting every repeat too:")} {L("ההמלצות", "calls")} <bdi dir="ltr">{pct(data!.with_repeats.ours_pct)}</bdi> · S&P <bdi dir="ltr">{pct(data!.with_repeats.index_pct)}</bdi></p>
+          )}
+          {data!.wrong_prices && (data!.wrong_prices.length === 0
+            ? <p className="text-green-400">{L("בדיקת מחירים: המחיר שנשמר בכל המלצה תואם למסחר באותו יום.", "Price check: the price stored with every call fits that day's trading.")}</p>
+            : <details><summary className="cursor-pointer text-amber-300">{L(`בדיקת מחירים: ב־${data!.wrong_prices.length} המלצות המחיר שנשמר לא תואם למסחר`, `Price check: in ${data!.wrong_prices.length} calls the stored price does not fit the trading`)}</summary>
+                {data!.wrong_prices.map((x) => <p key={x.symbol + x.day} dir="ltr" className="text-start"><b>{x.symbol}</b> {x.day}: ${x.stored} ({x.low}–{x.high})</p>)}
+              </details>)}
+          {data!.list && (
+            <details>
+              <summary className="cursor-pointer text-blue-400">{L("הצג את כל ההמלצות", "Show every call")}</summary>
+              <div className="mt-2 max-h-80 overflow-y-auto">
+                {data!.list.map((x) => (
+                  <p key={x.symbol + x.from} className="flex justify-between gap-2 border-b border-gray-800/60 py-1">
+                    <span><b className="font-mono">{x.symbol}</b> <span className="text-gray-500">{day(x.from)}</span></span>
+                    <span><bdi dir="ltr" className={tone(x.ours_pct)}>{pct(x.ours_pct)}</bdi> · S&P <bdi dir="ltr">{pct(x.index_pct)}</bdi></span>
+                  </p>
+                ))}
+              </div>
+            </details>
+          )}
         </div>
         <details className="text-gray-400">
           <summary className="cursor-pointer">{L("אפשרויות נוספות: מה אם היינו מוכרים?", "More: what if they had been sold?")}</summary>
@@ -178,7 +209,6 @@ const DuelPanel: React.FC = () => {
         <p className="text-gray-500 leading-relaxed">
           {L("אלה ההמלצות שפורסמו בפועל, ורובן מלפני התיקונים בוועדה. הן מראות מה היה, ולא בהכרח מה תעשה הוועדה החדשה.",
              "These are the calls that were published, most of them from before the committee was fixed. They show what happened, not necessarily what the new committee will do.")}
-          {data!.unpriced > 0 && ` ${L(`${data!.unpriced} המלצות לא נכללו, כי אין להן מחירים.`, `${data!.unpriced} calls are left out for lack of prices.`)}`}
         </p>
       </>)}
       </>)}

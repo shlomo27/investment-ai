@@ -2104,17 +2104,27 @@ async def restore_paused_expiries() -> int:
 async def measure_day30_outcomes() -> dict:
     """Nightly and at startup: the day-30 result of every call that has none."""
     from app.core.database import AsyncSessionLocal
+    import redis.asyncio as aioredis
+    from app.core.config import settings
     from app.services.performance_service import measure_day30
 
+    # Once: the index of calls already measured started a session late.
+    flag = "investment_ai:maintenance:day30_index_base:v1"
+    r = aioredis.from_url(settings.REDIS_URL)
     try:
+        again = not await r.get(flag)
         async with AsyncSessionLocal() as db:
-            result = await measure_day30(db)
+            result = await measure_day30(db, again=again)
             await db.commit()
+        if again and "reason" not in result:
+            await r.set(flag, "1")
         logger.info(f"[day30] {result}")
         return result
     except Exception as exc:
         logger.error(f"[day30] failed: {exc}")
         return {"error": str(exc)}
+    finally:
+        await r.aclose()
 
 
 async def fill_missing_names() -> dict:

@@ -136,7 +136,8 @@ def forward(s: Series, spy: Series, start: datetime, entry: Optional[float], day
     if due > datetime.now(timezone.utc) - timedelta(days=1):
         return None
     a, b = start.strftime("%Y-%m-%d"), due.strftime("%Y-%m-%d")
-    first, last, m0, m1 = s.at(a), s.at(b), spy.at(a), spy.at(b)
+    from app.services.performance_service import priced_day
+    first, last, m0, m1 = s.at(a), s.at(b), spy.at(priced_day(start).strftime("%Y-%m-%d")), spy.at(b)
     if not (first and last and m0 and m1):
         return None
     # Bars are split-adjusted and the stored entry is not.
@@ -210,7 +211,7 @@ async def test_calls(db) -> Dict[str, Any]:
     from sqlalchemy import select
     from app.db.models.asset import Asset
     from app.db.models.recommendation import Recommendation as R, RecommendationStatus as S, RecommendationType as T
-    from app.services.performance_service import count_once, scored_calls
+    from app.services.performance_service import count_once, priced_day, scored_calls
 
     fa, raw = R.fundamental_analysis, R.data_fetcher_raw
     published = {c.id for c in await scored_calls(db)}
@@ -281,7 +282,7 @@ async def test_calls(db) -> Dict[str, Any]:
                 c[f"raw{h}"] = x
                 if x is not None and c["sell"]:
                     # In the call's direction, against holding the index.
-                    a, b = c["at"].strftime("%Y-%m-%d"), (c["at"] + timedelta(days=h)).strftime("%Y-%m-%d")
+                    a, b = priced_day(c["at"]).strftime("%Y-%m-%d"), (c["at"] + timedelta(days=h)).strftime("%Y-%m-%d")
                     x = -x - 2 * (spy.at(b) / spy.at(a) - 1) * 100
                 c[f"x{h}"] = x
         for j in judged:

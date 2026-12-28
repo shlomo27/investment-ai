@@ -155,6 +155,20 @@ def close_on_or_before(closes: Dict[str, float], when: datetime) -> Optional[flo
     return closes[max(earlier)]
 
 
+def priced_day(when: datetime) -> datetime:
+    """The session whose close was the market's last price at a moment.
+
+    A call is priced when it is made, and most are made in the morning, before
+    New York opens. The index was taken at the close of that same day, so the
+    stock was measured from yesterday's close and the index from tonight's:
+    one day of the market was missing on one side."""
+    from zoneinfo import ZoneInfo
+    ny = _utc(when).astimezone(ZoneInfo("America/New_York"))
+    # During the session, whichever close is nearer.
+    day = ny if (ny.hour, ny.minute) >= (13, 0) else ny - timedelta(days=1)
+    return datetime(day.year, day.month, day.day, tzinfo=timezone.utc)
+
+
 def vs_market(return_pct: float, market_pct: float, is_sell: bool) -> float:
     """Excess return in the recommendation's direction. A short beat the
     market when the stock did worse than the index; it was reported as
@@ -251,9 +265,9 @@ async def scored_calls(db: AsyncSession, stats: Optional[dict] = None) -> List[S
     return out
 
 
-async def measure_day30(db: AsyncSession) -> Dict[str, Any]:
-    """Fill day30_* for calls that passed day 30 without it. Never touches
-    outcome_*. Free: one batched price request."""
+async def measure_day30(db: AsyncSession, again: bool = False) -> Dict[str, Any]:
+    """Fill day30_* for calls that passed day 30 without it, or for all of
+    them `again`. Never touches outcome_*. Free: one batched price request."""
     from app.services.market_data.alpaca_service import get_alpaca_service
 
     # A day's grace, so day 30's own close exists.
@@ -263,7 +277,7 @@ async def measure_day30(db: AsyncSession) -> Dict[str, Any]:
             Recommendation.approved_at.isnot(None),
             Recommendation.approved_at <= datetime.now(timezone.utc) - timedelta(days=OUTCOME_CHECK_DAYS + 1),
             Recommendation.current_price_at_recommendation.isnot(None),
-            Recommendation.day30_return_pct.is_(None),
+            *([] if again else [Recommendation.day30_return_pct.is_(None)]),
         ).order_by(Recommendation.approved_at)
     )).scalars().all()
     if not recs:
@@ -287,7 +301,7 @@ async def measure_day30(db: AsyncSession) -> Dict[str, Any]:
         # Bars are split-adjusted and the stored entry is not.
         if at_start and not 0.7 < at_start / entry < 1.4:
             entry = at_start
-        a, b = close_on_or_before(spy, start), close_on_or_before(spy, due)
+        a, b = close_on_or_before(spy, priced_day(start)), close_on_or_before(spy, due)
         market = (b - a) / a * 100 if a and b else None
         if price:
             ret = (price - entry) / entry * 100
@@ -376,7 +390,7 @@ class PerformanceService:
 
                 # What the S&P 500 actually did over the same days; the old
                 # prorated 10% a year only when SPY's closes are unavailable.
-                spy_then = close_on_or_before(closes, approved)
+                spy_then = close_on_or_before(closes, priced_day(approved))
                 if spy_then and spy_end:
                     market_return_pct = (spy_end - spy_then) / spy_then * 100
                 else:
@@ -998,10 +1012,10 @@ async def audit_outcomes(db: AsyncSession) -> Dict[str, Any]:
         rows.append({
             "month": start.strftime("%Y-%m"), "symbol": r.symbol, "sell": sell, "held": held,
             "ret": directional_return(r), "market": market_return(r),
-            "real": pct(close_on_or_before(spy, start), close_on_or_before(spy, end)),
+            "real": pct(close_on_or_before(spy, priced_day(start)), close_on_or_before(spy, end)),
             "assumed": SPY_ANNUAL_RETURN / 365 * held * 100,
             "ret30": None if raw30 is None else (-raw30 if sell else raw30),
-            "market30": pct(close_on_or_before(spy, start), close_on_or_before(spy, due)),
+            "market30": pct(close_on_or_before(spy, priced_day(start)), close_on_or_before(spy, due)),
             "result": r.outcome_result,
         })
 

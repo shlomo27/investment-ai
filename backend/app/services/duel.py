@@ -95,6 +95,29 @@ def tally(trades: List[Dict[str, Any]], days: List[str], held: int = 30) -> Dict
             "best": rows[:5], "worst": rows[-5:][::-1] if len(rows) > 5 else []}
 
 
+async def wrong_prices(calls: List[Dict[str, Any]], span: int) -> List[Dict[str, Any]]:
+    """Calls whose stored price the stock did not trade near. The price must
+    lie within the range of that day and the session before it, give or take
+    3%. This comparison does not use the stored price; the published 30-day
+    results do."""
+    from app.services.market_data.alpaca_service import get_alpaca_service
+    names, bars = sorted({c["symbol"] for c in calls}), {}
+    for i in range(0, len(names), 60):
+        got = await get_alpaca_service().get_bars_multi(names[i:i + 60], days=span, adjustment="raw")
+        bars.update({s: Series(b) for s, b in got.items() if b})
+    out = []
+    for c in calls:
+        s = bars.get(c["symbol"])
+        if s is None or not c.get("price"):
+            continue
+        k = int(np.searchsorted(s.dates, c["at"].date().isoformat(), side="right"))
+        low, high = s.l[max(0, k - 2):k], s.h[max(0, k - 2):k]
+        if len(low) and not low.min() * 0.97 <= c["price"] <= high.max() * 1.03:
+            out.append({"symbol": c["symbol"], "day": c["at"].date().isoformat(), "stored": round(float(c["price"]), 2),
+                        "low": round(float(low.min()), 2), "high": round(float(high.max()), 2)})
+    return out
+
+
 async def run(db, start: Optional[date] = None, end: Optional[date] = None) -> Dict[str, Any]:
     """Calls made from `start` to `end`, both included; all of them by default."""
     from sqlalchemy import select
@@ -107,13 +130,18 @@ async def run(db, start: Optional[date] = None, end: Optional[date] = None) -> D
         R.stop_loss, R.target_price).where(R.recommendation_type.in_((T.BUY, T.STRONG_BUY)), R.approved_at.isnot(None))
         .order_by(R.approved_at, R.id))).all()
     # A stock recommended again within 30 days is still the same call.
-    calls = [{"symbol": r.symbol, "at": _utc(r.approved_at), "price": r.price, "stop": r.stop_loss, "target": r.target_price}
-             for r in count_once(rows) if not r.symbol.endswith(".TA")]
+    once = {r.id for r in count_once(rows)}
+    calls = [{"symbol": r.symbol, "at": _utc(r.approved_at), "price": r.price, "stop": r.stop_loss, "target": r.target_price,
+              "repeat": r.id not in once} for r in rows]
     first_ever = calls[0]["at"].date().isoformat() if calls else None
     # After repeats were dropped: a repeat must not become a new call because
     # the period starts between the two.
     calls = [c for c in calls if (start is None or c["at"].date() >= start) and (end is None or c["at"].date() <= end)]
-    out: Dict[str, Any] = {"calls": len(calls), "stake": STAKE, "exits": {}, "unpriced": 0, "first_call": first_ever}
+    published = len(calls)
+    every = [c for c in calls if not c["symbol"].endswith(".TA")]
+    calls = [c for c in every if not c["repeat"]]
+    out: Dict[str, Any] = {"calls": len(calls), "stake": STAKE, "exits": {}, "unpriced": 0, "first_call": first_ever,
+                           "published": published, "repeats": len(every) - len(calls), "other_market": published - len(every)}
     if not calls:
         return out
     span = (datetime.now(timezone.utc) - calls[0]["at"]).days + 15
@@ -130,4 +158,13 @@ async def run(db, start: Optional[date] = None, end: Optional[date] = None) -> D
         first = min((t["from"] for t in trades), default=None)
         out["exits"][how] = tally(trades, [str(d) for d in spy.dates if first and d >= first], 30 if how == "30" else LONGEST)
         out["unpriced"] = len(calls) - len(trades)
+        if how == "now":
+            # Every one of them, so the list can be checked against any chart.
+            out["list"] = sorted(({"symbol": t["symbol"], "from": t["from"], "ours_pct": round(float(t["path"][-1]) / STAKE * 100, 1),
+                                   "index_pct": round(float(t["index"][-1]) / STAKE * 100, 1)} for t in trades),
+                                 key=lambda t: (t["from"], t["symbol"]))
+            full = [t for c in every if c["symbol"] in bars and (t := play(c, bars[c["symbol"]], spy, how))]
+            out["with_repeats"] = {k: round(float(np.mean([t[p][-1] for t in full])) / STAKE * 100, 1)
+                                   for k, p in (("ours_pct", "path"), ("index_pct", "index"))} | {"calls": len(full)} if full else None
+    out["wrong_prices"] = await wrong_prices(every, span)
     return out
