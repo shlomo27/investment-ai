@@ -1064,6 +1064,12 @@ export type QualityRow = {
   /** Against the stocks refused in the same weeks, and after 90 days. */
   same_week?: QualityRow; day90?: QualityRow; before?: QualityRow; after?: QualityRow;
 };
+type DuelTrade = { symbol: string; from: string; to: string; why: "time" | "open" | "stop" | "target"; ours: number; index: number };
+export type DuelSide = { trades: number; invested: number; ours: number; index: number; won: number; made_money: number; open: number;
+  gap: { avg: number | null; low: number | null; high: number | null; clear: boolean };
+  line: Array<{ day: string; ours: number; index: number }>;
+  months: Array<{ month: string; trades: number; ours: number; index: number }>; best: DuelTrade[]; worst: DuelTrade[] };
+export type Duel = { calls: number; stake: number; unpriced: number; exits: Partial<Record<"30" | "90" | "levels", DuelSide>> };
 type Measured = { avg: number | null; low: number | null; high: number | null; months: number };
 type Figure = Measured & { key: string; he: string; en: string; early: number | null; late: number | null; holds: boolean };
 export type EvidenceTest = {
@@ -1160,6 +1166,8 @@ export const performanceApi = {
     });
     return response.data;
   },
+
+  duel: async (): Promise<Duel> => (await api.get("/performance/duel", { timeout: 120000 })).data,
 
   evidenceTest: async (): Promise<EvidenceTest> => (await api.get("/performance/evidence-test")).data,
 

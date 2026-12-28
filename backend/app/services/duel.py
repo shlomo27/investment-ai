@@ -1,0 +1,126 @@
+"""The recommendations against the S&P 500, dollar for dollar.
+
+The same sum goes into every buy call on the next morning, and into the index
+on that same morning. Both are sold on the same day. So neither side gains
+from being invested longer, or from the days it happened to buy on.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional
+
+import numpy as np
+
+from app.services.quality_tests import Series, _utc, summary
+
+STAKE = 1000.0
+COST_PCT = 0.1                 # of the sum, on each purchase and each sale, both sides
+LONGEST = 90
+EXITS = ("30", "90", "levels")  # days held, or by the call's own stop and target
+
+
+def play(call: Dict[str, Any], s: Series, spy: Series, how: str) -> Optional[Dict[str, Any]]:
+    """One call. `s` and `spy` cover the same sessions of the market."""
+    # Before 09:30 New York the same day's open is still ahead.
+    at = call["at"]
+    first = at.date() if (at.hour, at.minute) < (13, 30) else at.date() + timedelta(days=1)
+    i = int(np.searchsorted(s.dates, first.isoformat()))
+    if i >= len(s.dates) or (date.fromisoformat(str(s.dates[i])) - first).days > 7 or not s.o[i]:
+        return None
+    due = (date.fromisoformat(str(s.dates[i])) + timedelta(days=30 if how == "30" else LONGEST)).isoformat()
+    last = int(np.searchsorted(s.dates, due, side="right")) - 1
+    # Bought out or delisted before its day came: sold at the last price.
+    left = (date.fromisoformat(str(spy.dates[-1])) - date.fromisoformat(str(s.dates[-1]))).days > 7
+    why, j, out = ("time" if s.dates[-1] >= due or left else "open"), last, s.c[last]
+    if how == "levels" and call.get("price"):
+        # As a share of the price at the call: these prices are adjusted.
+        base = s.c[i - 1] if i else s.o[i]
+        low, high = ((call.get(k) or 0) / call["price"] * base for k in ("stop", "target"))
+        for k in range(i, last + 1):
+            hit = "stop" if low and s.c[k] <= low < base else "target" if high > base and s.c[k] >= high else None
+            if hit:
+                # Known after the close, sold the next morning.
+                why, j, out = hit, k, s.c[k]
+                if k + 1 < len(s.dates):
+                    j, out = k + 1, s.o[k + 1]
+                break
+    a, b = str(s.dates[i]), str(s.dates[j])
+    m, n = int(np.searchsorted(spy.dates, a)), int(np.searchsorted(spy.dates, b))
+    if m >= len(spy.dates) or n >= len(spy.dates) or spy.dates[m] != a or spy.dates[n] != b:
+        return None
+    at_open = out == s.o[j] and why in ("stop", "target")
+    paid = 1 - COST_PCT / 100
+    end = paid if why != "open" else 1.0
+    # On the index's days: a stock whose trading was halted keeps its price.
+    seen = np.searchsorted(s.dates, spy.dates[m:n + 1], side="right") - 1
+    path = STAKE * paid * s.c[seen] / s.o[i]
+    index = STAKE * paid * spy.c[m:n + 1] / spy.o[m]
+    path[-1], index[-1] = (STAKE * paid * out / s.o[i] * end,
+                           STAKE * paid * (spy.o[n] if at_open else spy.c[n]) / spy.o[m] * end)
+    return {"symbol": call["symbol"], "from": a, "to": b, "why": why,
+            "path": path - STAKE, "index": index - STAKE}
+
+
+def tally(trades: List[Dict[str, Any]], days: List[str], held: int = 30) -> Dict[str, Any]:
+    """Profit so far on every day, both sides, closed trades included."""
+    place = {d: k for k, d in enumerate(days)}
+    ours, index = np.zeros(len(days)), np.zeros(len(days))
+    for t in trades:
+        k = place[t["from"]]
+        for total, path in ((ours, t["path"]), (index, t["index"])):
+            total[k:k + len(path)] += path
+            total[k + len(path):] += path[-1]
+    gap = [float(t["path"][-1] - t["index"][-1]) / STAKE * 100 for t in trades]
+    # Calls made weeks apart and held for three months share their prices, so
+    # they are counted as one period, not as many.
+    size = max(1, held // 7) if held > 30 else 1
+    weeks = [str(date.fromisoformat(t["from"]).toordinal() // 7 // size) for t in trades]
+    rows = sorted(({"symbol": t["symbol"], "from": t["from"], "to": t["to"], "why": t["why"],
+                    "ours": round(float(t["path"][-1]), 0), "index": round(float(t["index"][-1]), 0)} for t in trades),
+                  key=lambda r: r["index"] - r["ours"])
+    months: Dict[str, List[Dict[str, Any]]] = {}
+    for r in rows:
+        months.setdefault(r["from"][:7], []).append(r)
+    step = max(1, len(days) // 120)
+    keep = sorted(set(range(0, len(days), step)) | {len(days) - 1}) if days else []
+    return {"trades": len(trades), "invested": round(STAKE * len(trades)),
+            "ours": round(float(ours[-1])) if days else 0, "index": round(float(index[-1])) if days else 0,
+            "won": sum(g > 0 for g in gap), "made_money": sum(t["path"][-1] > 0 for t in trades),
+            "gap": summary(gap, weeks), "open": sum(t["why"] == "open" for t in trades),
+            "line": [{"day": days[k], "ours": round(float(ours[k])), "index": round(float(index[k]))} for k in keep],
+            "months": [{"month": m, "trades": len(g), "ours": round(sum(r["ours"] for r in g)),
+                        "index": round(sum(r["index"] for r in g))} for m, g in sorted(months.items())],
+            "best": rows[:5], "worst": rows[-5:][::-1] if len(rows) > 5 else []}
+
+
+async def run(db) -> Dict[str, Any]:
+    from sqlalchemy import select
+    from app.db.models.recommendation import Recommendation as R, RecommendationType as T
+    from app.services.market_data.alpaca_service import get_alpaca_service
+    from app.services.performance_service import count_once
+
+    rows = (await db.execute(select(
+        R.id, R.symbol, R.recommendation_type, R.approved_at, R.current_price_at_recommendation.label("price"),
+        R.stop_loss, R.target_price).where(R.recommendation_type.in_((T.BUY, T.STRONG_BUY)), R.approved_at.isnot(None))
+        .order_by(R.approved_at, R.id))).all()
+    # A stock recommended again within 30 days is still the same call.
+    calls = [{"symbol": r.symbol, "at": _utc(r.approved_at), "price": r.price, "stop": r.stop_loss, "target": r.target_price}
+             for r in count_once(rows) if not r.symbol.endswith(".TA")]
+    out: Dict[str, Any] = {"calls": len(calls), "stake": STAKE, "exits": {}, "unpriced": 0}
+    if not calls:
+        return out
+    span = (datetime.now(timezone.utc) - calls[0]["at"]).days + 15
+    names = sorted({c["symbol"] for c in calls} | {"SPY"})
+    bars: Dict[str, Series] = {}
+    for i in range(0, len(names), 60):
+        got = await get_alpaca_service().get_bars_multi(names[i:i + 60], days=span, adjustment="all")
+        bars.update({s: Series(b) for s, b in got.items() if b})
+    if "SPY" not in bars:
+        raise RuntimeError("no S&P 500 prices")
+    spy = bars["SPY"]
+    for how in EXITS:
+        trades = [t for c in calls if c["symbol"] in bars and (t := play(c, bars[c["symbol"]], spy, how))]
+        first = min((t["from"] for t in trades), default=None)
+        out["exits"][how] = tally(trades, [str(d) for d in spy.dates if first and d >= first], 30 if how == "30" else LONGEST)
+        out["unpriced"] = len(calls) - len(trades)
+    return out

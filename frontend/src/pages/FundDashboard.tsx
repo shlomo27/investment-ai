@@ -3,6 +3,7 @@ import UserStatsPanel from "../components/Admin/UserStatsPanel";
 import SignalBacktestPanel from "../components/Admin/SignalBacktestPanel";
 import EvidencePanel from "../components/Admin/EvidencePanel";
 import ExperimentPanel from "../components/Admin/ExperimentPanel";
+import DuelPanel from "../components/Admin/DuelPanel";
 import EvidenceTestPanel from "../components/Admin/EvidenceTestPanel";
 import ReplayPanel from "../components/Admin/ReplayPanel";
 import QualityTestsPanel from "../components/Admin/QualityTestsPanel";
@@ -589,6 +590,7 @@ const FundDashboard: React.FC = () => {
 
       {/* Demand first: who signed up and who keeps coming back. */}
       <UserStatsPanel />
+      <DuelPanel />
 
       {/* Time machine: how the technical signals did over past years. */}
       <EvidencePanel />

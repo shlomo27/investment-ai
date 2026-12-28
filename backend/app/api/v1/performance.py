@@ -451,3 +451,26 @@ async def run_evidence_test(current_user: User = Depends(get_current_active_user
         await r.aclose()
     detach(et.run())
     return {"started": True}
+
+
+@router.get("/duel")
+async def get_duel(current_user: User = Depends(get_current_active_user),
+                   db: AsyncSession = Depends(get_db)) -> Dict[str, Any]:
+    """Admin: the same sum in every buy call and in the S&P 500. Free."""
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin only")
+    import json as _json
+    import redis.asyncio as aioredis
+    from app.core.config import settings
+    from app.services import duel
+    key = f"investment_ai:duel:v1:{datetime.now(timezone.utc):%Y-%m-%d}"
+    r = aioredis.from_url(settings.REDIS_URL)
+    try:
+        raw = await r.get(key)
+        if raw:
+            return _json.loads(raw)
+        out = await duel.run(db)
+        await r.set(key, _json.dumps(out), ex=6 * 3600)
+        return out
+    finally:
+        await r.aclose()

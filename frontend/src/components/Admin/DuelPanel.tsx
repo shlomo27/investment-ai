@@ -1,0 +1,133 @@
+/**
+ * The recommendations against the S&P 500: the same sum on the same days.
+ * Admin only, free. See backend app/services/duel.py.
+ */
+import React, { useState } from "react";
+import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Duel, performanceApi } from "../../api/client";
+import { useLanguage } from "../../i18n/t";
+
+const money = (v: number) => `${v < 0 ? "-" : "+"}$${Math.abs(Math.round(v)).toLocaleString("en")}`;
+const pct = (v: number | null) => (v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(1)}%`);
+const tone = (v: number) => (v > 0 ? "text-green-400" : v < 0 ? "text-red-400" : "text-gray-300");
+const BLUE = "#60a5fa", GRAY = "#9ca3af";
+type How = "30" | "90" | "levels";
+
+const DuelPanel: React.FC = () => {
+  const he = useLanguage() === "he";
+  const L = (h: string, e: string) => (he ? h : e);
+  const [data, setData] = useState<Duel | null>(null);
+  const [state, setState] = useState<"idle" | "loading" | "failed">("idle");
+  const [how, setHow] = useState<How>("90");
+  const run = async () => {
+    setState("loading");
+    try {
+      const got = await performanceApi.duel();
+      if (!got?.exits) throw new Error("unexpected answer");
+      setData(got);
+      setState("idle");
+    } catch { setState("failed"); }
+  };
+  const d = data?.exits[how];
+  const HOW: Record<How, string> = {
+    "30": L("30 יום", "30 days"), "90": L("90 יום", "90 days"), levels: L("לפי היעד והסטופ", "By target and stop"),
+  };
+  const WHY = { time: "", open: L("עדיין פתוח", "still open"), stop: L("סטופ", "stop"), target: L("יעד", "target") };
+  const share = (v: number) => (d && d.invested ? (v / d.invested) * 100 : null);
+
+  return (
+    <div dir={he ? "rtl" : "ltr"} className="bg-gray-900 rounded-2xl p-5 border border-gray-800 space-y-4 text-xs">
+      <div className="flex justify-between items-start gap-3">
+        <div>
+          <h3 className="font-bold text-base">{L("ההמלצות מול S&P 500", "The recommendations against the S&P 500")}</h3>
+          <p className="text-gray-500 mt-1 leading-relaxed">
+            {L("1,000 דולר בכל המלצת קנייה, ובאותו יום בדיוק 1,000 דולר ב־S&P 500. שניהם נמכרים באותו יום. כולל דיבידנדים ועלות של 0.1% לכל קנייה ומכירה. חינם.",
+               "$1,000 in every buy call, and on the same day $1,000 in the S&P 500. Both are sold on the same day. Dividends included, and a cost of 0.1% on each purchase and sale. Free.")}
+          </p>
+        </div>
+        <button onClick={run} disabled={state === "loading"} className="rounded-lg px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 disabled:opacity-50 shrink-0">
+          {state === "loading" ? "..." : L("השווה", "Compare")}
+        </button>
+      </div>
+      {state === "failed" && <p className="text-red-400">{L("הפעולה נכשלה. נסה שוב.", "That failed. Try again.")}</p>}
+      {data && (
+        <div className="flex gap-2 flex-wrap items-center">
+          <span className="text-gray-400">{L("מתי מוכרים:", "Sold after:")}</span>
+          {(["30", "90", "levels"] as const).map((k) => (
+            <button key={k} onClick={() => setHow(k)} aria-pressed={how === k}
+                    className={`rounded-lg px-3 py-1.5 ${how === k ? "bg-blue-600 text-white" : "bg-gray-800 text-gray-300"}`}>{HOW[k]}</button>
+          ))}
+        </div>
+      )}
+      {d && d.trades === 0 && <p className="text-gray-400">{L("אין המלצות קנייה להשוואה.", "No buy calls to compare.")}</p>}
+      {d && d.trades > 0 && (<>
+        <div className="grid grid-cols-2 gap-3">
+          {([[L("ההמלצות", "Recommendations"), d.ours], ["S&P 500", d.index]] as const).map(([name, v]) => (
+            <div key={name} className="bg-gray-800/50 rounded-xl p-3">
+              <p className="text-gray-400">{name}</p>
+              <p className={`text-xl font-bold ${tone(v)}`}><bdi dir="ltr">{money(v)}</bdi></p>
+              <p className="text-gray-500"><bdi dir="ltr">{pct(share(v))}</bdi> {L(`על $${d.invested.toLocaleString("en")}`, `on $${d.invested.toLocaleString("en")}`)}</p>
+            </div>
+          ))}
+        </div>
+        <p className="text-gray-300 leading-relaxed">
+          {d.ours > d.index ? L("ההמלצות הרוויחו יותר מהמדד ב־", "The recommendations made more than the index by ") : L("המדד הרוויח יותר מההמלצות ב־", "The index made more than the recommendations by ")}
+          <b><bdi dir="ltr">${Math.abs(d.ours - d.index).toLocaleString("en")}</bdi></b>.{" "}
+          {L(`${d.won} מתוך ${d.trades} המלצות ניצחו את המדד, ו־${d.made_money} הרוויחו כסף.`, `${d.won} of ${d.trades} calls beat the index, and ${d.made_money} made money.`)}
+          {d.open > 0 && ` ${L(`${d.open} עדיין פתוחות, לפי המחיר האחרון.`, `${d.open} are still open, at the last price.`)}`}
+        </p>
+        <p className="text-gray-500 leading-relaxed">
+          {L("הפער הממוצע להמלצה:", "Average gap per call:")} <bdi dir="ltr">{pct(d.gap.avg)}</bdi>
+          {d.gap.low != null && <> (<bdi dir="ltr">{pct(d.gap.low)} … {pct(d.gap.high)}</bdi>)</>}.{" "}
+          {d.gap.low == null ? L("יש מעט מדי תקופות נפרדות כדי לדעת אם זה מזל.", "There are too few separate periods to tell whether this is luck.")
+            : d.gap.clear ? L("הטווח כולו בצד אחד של האפס.", "The whole range is on one side of zero.") : L("הטווח כולל אפס, ולכן הפער יכול להיות מזל.", "The range includes zero, so the gap may be luck.")}
+        </p>
+        <div dir="ltr">
+          <ResponsiveContainer width="100%" height={240}>
+            <LineChart data={d.line} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+              <CartesianGrid stroke="#1f2937" vertical={false} />
+              <XAxis dataKey="day" tick={{ fill: "#6b7280", fontSize: 11 }} tickLine={false} axisLine={{ stroke: "#1f2937" }} minTickGap={40}
+                     tickFormatter={(x: string) => new Date(x).toLocaleDateString(he ? "he-IL" : undefined, { day: "numeric", month: "numeric" })} />
+              <YAxis tick={{ fill: "#6b7280", fontSize: 11 }} tickLine={false} axisLine={false} width={54} tickFormatter={(v: number) => `${v < 0 ? "-" : ""}$${Math.abs(v).toLocaleString("en")}`} />
+              <ReferenceLine y={0} stroke="#4b5563" />
+              <Tooltip contentStyle={{ background: "#111827", border: "1px solid #374151", borderRadius: 12, fontSize: 12 }}
+                       formatter={(v: number) => money(v)} />
+              <Legend wrapperStyle={{ fontSize: 12 }} />
+              <Line type="monotone" dataKey="ours" name={L("ההמלצות", "Recommendations")} stroke={BLUE} strokeWidth={2} dot={false} isAnimationActive={false} />
+              <Line type="monotone" dataKey="index" name="S&P 500" stroke={GRAY} strokeWidth={2} strokeDasharray="5 4" dot={false} isAnimationActive={false} />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+        <div className="space-y-1">
+          <p className="font-semibold text-sm">{L("לפי חודש ההמלצה", "By month of the call")}</p>
+          {d.months.map((m) => (
+            <div key={m.month} className="flex justify-between gap-2 border-b border-gray-800/60 pb-1">
+              <span>{m.month} · {m.trades} {L("המלצות", "calls")}</span>
+              <span>{L("המלצות", "Calls")} <bdi dir="ltr" className={tone(m.ours)}>{money(m.ours)}</bdi> · S&P <bdi dir="ltr" className={tone(m.index)}>{money(m.index)}</bdi></span>
+            </div>
+          ))}
+        </div>
+        <div className="grid sm:grid-cols-2 gap-4">
+          {([[L("הכי טובות מול המדד", "Best against the index"), d.best], [L("הכי חלשות מול המדד", "Weakest against the index"), d.worst]] as const).map(([name, list]) => list.length > 0 && (
+            <div key={name} className="space-y-1">
+              <p className="font-semibold">{name}</p>
+              {list.map((x) => (
+                <p key={x.symbol + x.from} className="flex justify-between gap-2">
+                  <span><b className="font-mono">{x.symbol}</b> <span className="text-gray-500">{x.from.slice(5)}{WHY[x.why] && ` · ${WHY[x.why]}`}</span></span>
+                  <span><bdi dir="ltr" className={tone(x.ours)}>{money(x.ours)}</bdi> · S&P <bdi dir="ltr">{money(x.index)}</bdi></span>
+                </p>
+              ))}
+            </div>
+          ))}
+        </div>
+        <p className="text-gray-500 leading-relaxed">
+          {L("אלה ההמלצות שפורסמו בפועל, ורובן מלפני התיקונים בוועדה. הן מראות מה היה, ולא בהכרח מה תעשה הוועדה החדשה.",
+             "These are the calls that were published, most of them from before the committee was fixed. They show what happened, not necessarily what the new committee will do.")}
+          {data!.unpriced > 0 && ` ${L(`${data!.unpriced} המלצות לא נכללו, כי אין להן מחירים.`, `${data!.unpriced} calls are left out for lack of prices.`)}`}
+        </p>
+      </>)}
+    </div>
+  );
+};
+
+export default DuelPanel;
