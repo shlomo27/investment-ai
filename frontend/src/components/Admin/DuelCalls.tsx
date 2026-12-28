@@ -22,13 +22,13 @@ const DuelCalls: React.FC<{ data: Duel }> = ({ data }) => {
   const n = (s: DuelState) => data.states[s] ?? 0;
   const handEntered = NOT_CHOSEN.reduce((sum, s) => sum + n(s), 0);
   const WHY: Record<DuelState, string> = {
-    counted: L("נספרה", "counted"),
-    repeat: L("חזרה על אותה מניה", "same stock again"),
-    starting_list: L("לא בחירת המערכת: רשימת ההתחלה", "not the system's choice: starting list"),
-    fund: L("לא בחירת המערכת: קרן סל", "not the system's choice: index fund"),
-    manual: L("לא בחירת המערכת: בדיקה ידנית", "not the system's choice: manual test"),
-    unpriced: L("אין מחירים", "no prices"),
-    tel_aviv: L("תל אביב", "Tel Aviv"),
+    counted: L("נספרת בתוצאה", "Counted in the result"),
+    repeat: L("לא נספרת שוב: אותה מניה בתוך 30 יום", "Not counted again: same stock within 30 days"),
+    starting_list: L("לא נספרת בתוצאה: הוזנה ביד ברשימת ההתחלה", "Not counted in the result: entered by hand in the starting list"),
+    fund: L("לא נספרת בתוצאה: קרן סל", "Not counted in the result: index fund"),
+    manual: L("לא נספרת בתוצאה: בדיקה ידנית", "Not counted in the result: manual test"),
+    unpriced: L("לא נספרת בתוצאה: אין מחירים", "Not counted in the result: no prices"),
+    tel_aviv: L("לא נספרת בתוצאה: מניה מתל אביב", "Not counted in the result: Tel Aviv stock"),
   };
   const parts = [
     handEntered > 0 && [L("המערכת לא בחרה את המניה", "The system did not choose the stock"), handEntered,
@@ -42,7 +42,7 @@ const DuelCalls: React.FC<{ data: Duel }> = ({ data }) => {
 
   const FILTERS: Array<[Filter, string, number]> = [
     ["all", L("הכול", "All"), data.list.length], ["counted", L("נספרו", "Counted"), n("counted")],
-    ["repeat", L("חזרות", "Repeats"), n("repeat")], ["not_chosen", L("לא בחירת המערכת", "Not the system's choice"), handEntered],
+    ["repeat", L("חזרות", "Repeats"), n("repeat")], ["not_chosen", L("הוזנו ביד או קרנות", "Entered by hand or funds"), handEntered],
   ];
   const shown = data.list.map((x, i) => ({ ...x, no: i + 1 })).filter((x) =>
     (filter === "all" || (filter === "not_chosen" ? NOT_CHOSEN.includes(x.state) : x.state === filter))
@@ -64,6 +64,7 @@ const DuelCalls: React.FC<{ data: Duel }> = ({ data }) => {
         <p className="flex justify-between gap-3 border-t border-gray-700 pt-1"><span className="font-semibold">{L("נבדקו מול המדד", "Compared with the index")}</span><b>{n("counted")}</b></p>
       </div>
       <p className="text-gray-500">
+        {L("רק אלה נספרות באחוזים, בגרף ובעמוד הביצועים. ", "Only these count in the percentages, the chart and the performance page. ")}
         {L("טובות ורעות, גם אלה שבוטלו אחר כך. מה שהוצא נקבע לפי המקור של המניה, ולא לפי התוצאה שלה.",
            "Good and bad, those withdrawn later included. What is left out depends on where the stock came from, never on how it did.")}
       </p>
@@ -100,7 +101,7 @@ const DuelCalls: React.FC<{ data: Duel }> = ({ data }) => {
                 <span className="min-w-0">
                   <span className="text-gray-500 inline-block w-8">{x.no}</span><b className="font-mono">{x.symbol}</b>{" "}
                   <span className="text-gray-500">{new Date(x.day).toLocaleDateString(he ? "he-IL" : undefined)}</span>
-                  {x.state !== "counted" && <span className="block ps-8 text-amber-300/80">{WHY[x.state]}</span>}
+                  <span className={`block ps-8 ${x.state === "counted" ? "text-green-400" : "text-gray-500"}`}>{WHY[x.state]}</span>
                 </span>
                 <span className={`whitespace-nowrap ${x.state === "counted" ? "" : "opacity-60"}`}>
                   <bdi dir="ltr" className={tone(x.ours_pct)}>{pct(x.ours_pct)}</bdi> · S&P <bdi dir="ltr">{pct(x.index_pct)}</bdi>
