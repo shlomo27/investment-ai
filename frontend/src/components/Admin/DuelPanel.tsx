@@ -12,8 +12,8 @@ const money = (v: number) => `${v < 0 ? "-" : "+"}$${Math.abs(Math.round(v)).toL
 const pct = (v: number | null) => (v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(1)}%`);
 const tone = (v: number) => (v > 0 ? "text-green-400" : v < 0 ? "text-red-400" : "text-gray-300");
 const BLUE = "#60a5fa", GRAY = "#9ca3af";
-type How = "30" | "90" | "levels";
-type Period = "all" | "ytd" | "6m" | "3m" | "1m" | "own";
+type How = "now" | "30" | "90" | "levels";
+type Period = "all" | "ytd" | "12m" | "6m" | "3m" | "1m" | "own";
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const back = (months: number) => {
   const d = new Date();
@@ -29,14 +29,14 @@ const DuelPanel: React.FC = () => {
   const L = (h: string, e: string) => (he ? h : e);
   const [data, setData] = useState<Duel | null>(null);
   const [state, setState] = useState<"idle" | "loading" | "failed">("idle");
-  const [how, setHow] = useState<How>("90");
+  const [how, setHow] = useState<How>("now");
   const [source, setSource] = useState<"calls" | "ranking">("calls");
   const [period, setPeriod] = useState<Period>("all");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const latest = useRef(0);
   const run = async (p: Period = period) => {
-    const start = { all: undefined, ytd: `${new Date().getFullYear()}-01-01`, "6m": back(6), "3m": back(3), "1m": back(1), own: from || undefined }[p];
+    const start = { all: undefined, ytd: `${new Date().getFullYear()}-01-01`, "12m": back(12), "6m": back(6), "3m": back(3), "1m": back(1), own: from || undefined }[p];
     const mine = ++latest.current;
     setState("loading");
     try {
@@ -48,12 +48,13 @@ const DuelPanel: React.FC = () => {
     } catch { if (mine === latest.current) setState("failed"); }
   };
   const PERIOD: Record<Period, string> = {
-    all: L("מההמלצה הראשונה", "Since the first call"), ytd: L("מתחילת השנה", "This year"), "6m": L("חצי שנה", "6 months"), "3m": L("3 חודשים", "3 months"),
+    all: L("מההמלצה הראשונה", "Since the first call"), ytd: L("מתחילת השנה", "This year"), "12m": L("שנה", "1 year"), "6m": L("חצי שנה", "6 months"), "3m": L("3 חודשים", "3 months"),
     "1m": L("חודש", "1 month"), own: L("בחירה", "Custom"),
   };
   const d = data?.exits[how];
   const HOW: Record<How, string> = {
-    "30": L("30 יום", "30 days"), "90": L("90 יום", "90 days"), levels: L("לפי היעד והסטופ", "By target and stop"),
+    now: L("לא מוכרים, השווי היום", "Not sold, worth today"),
+    "30": L("נמכר אחרי 30 יום", "Sold after 30 days"), "90": L("נמכר אחרי 90 יום", "Sold after 90 days"), levels: L("נמכר ביעד או בסטופ", "Sold at target or stop"),
   };
   const WHY = { time: "", open: L("עדיין פתוח", "still open"), stop: L("סטופ", "stop"), target: L("יעד", "target") };
   const day = (x: string) => new Date(x).toLocaleDateString(he ? "he-IL" : undefined);
@@ -65,8 +66,8 @@ const DuelPanel: React.FC = () => {
         <div>
           <h3 className="font-bold text-base">{L("ההמלצות מול S&P 500", "The recommendations against the S&P 500")}</h3>
           {source === "calls" && <p className="text-gray-500 mt-1 leading-relaxed">
-            {L("1,000 דולר בכל המלצת קנייה, ובאותו יום בדיוק 1,000 דולר ב־S&P 500. שניהם נמכרים באותו יום. כולל דיבידנדים ועלות של 0.1% לכל קנייה ומכירה. חינם.",
-               "$1,000 in every buy call, and on the same day $1,000 in the S&P 500. Both are sold on the same day. Dividends included, and a cost of 0.1% on each purchase and sale. Free.")}
+            {L("1,000 דולר בכל המלצת קנייה, ובאותו יום בדיוק 1,000 דולר ב־S&P 500. כמה כל אחד שווה היום? בחר תקופה. כולל דיבידנדים ועלות קנייה של 0.1%. חינם.",
+               "$1,000 in every buy call, and on the same day $1,000 in the S&P 500. What is each worth today? Choose a period. Dividends included, and a purchase cost of 0.1%. Free.")}
           </p>}
         </div>
         {source === "calls" && <button onClick={() => run()} disabled={state === "loading"} className="rounded-lg px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 disabled:opacity-50 shrink-0">
@@ -83,7 +84,7 @@ const DuelPanel: React.FC = () => {
       {source === "calls" && (<>
       <div className="flex gap-2 flex-wrap items-center">
         <span className="text-gray-400">{L("המלצות מתקופה:", "Calls made in:")}</span>
-        {(["all", "ytd", "6m", "3m", "1m", "own"] as const).map((k) => (
+        {(["1m", "3m", "6m", "12m", "ytd", "all", "own"] as const).map((k) => (
           <button key={k} onClick={() => { setPeriod(k); if (k !== "own") run(k); }} aria-pressed={period === k}
                   className={`rounded-lg px-3 py-1.5 ${period === k ? "bg-blue-600 text-white" : "bg-gray-800 text-gray-300"}`}>{PERIOD[k]}</button>
         ))}
@@ -100,19 +101,11 @@ const DuelPanel: React.FC = () => {
       )}
       {data?.first_call && <p className="text-gray-500">{L(`ההמלצה הראשונה פורסמה ב־${new Date(data.first_call).toLocaleDateString("he-IL")}, ולכן אין המלצות מוקדמות יותר.`, `The first call was published on ${new Date(data.first_call).toLocaleDateString()}, so there are none before it.`)}</p>}
       {state === "failed" && <p className="text-red-400">{L("הפעולה נכשלה. נסה שוב.", "That failed. Try again.")}</p>}
-      {data && (
-        <div className="flex gap-2 flex-wrap items-center">
-          <span className="text-gray-400">{L("מתי מוכרים:", "Sold after:")}</span>
-          {(["30", "90", "levels"] as const).map((k) => (
-            <button key={k} onClick={() => setHow(k)} aria-pressed={how === k}
-                    className={`rounded-lg px-3 py-1.5 ${how === k ? "bg-blue-600 text-white" : "bg-gray-800 text-gray-300"}`}>{HOW[k]}</button>
-          ))}
-        </div>
-      )}
-      {d && d.trades === 0 && <p className="text-gray-400">{L("אין המלצות קנייה להשוואה.", "No buy calls to compare.")}</p>}
+      {data && (!d || d.trades === 0) && <p className="text-gray-400">{L("לא פורסמו המלצות קנייה בתקופה הזו. בחר תקופה ארוכה יותר.", "No buy calls were published in this period. Choose a longer one.")}</p>}
       {d && d.trades > 0 && (<>
         <p className="font-semibold text-sm">
           {L("התקופה בבדיקה:", "Period compared:")} {day(d.line[0].day)} – {day(d.line[d.line.length - 1].day)}
+          {how !== "now" && <span className="text-amber-300"> · {HOW[how]}</span>}
         </p>
         <div className="grid grid-cols-2 gap-3">
           {([[L("ההמלצות", "Recommendations"), d.ours], ["S&P 500", d.index]] as const).map(([name, v]) => (
@@ -127,7 +120,7 @@ const DuelPanel: React.FC = () => {
           {d.ours > d.index ? L("ההמלצות הרוויחו יותר מהמדד ב־", "The recommendations made more than the index by ") : L("המדד הרוויח יותר מההמלצות ב־", "The index made more than the recommendations by ")}
           <b><bdi dir="ltr">${Math.abs(d.ours - d.index).toLocaleString("en")}</bdi></b>.{" "}
           {L(`${d.won} מתוך ${d.trades} המלצות ניצחו את המדד, ו־${d.made_money} הרוויחו כסף.`, `${d.won} of ${d.trades} calls beat the index, and ${d.made_money} made money.`)}
-          {d.open > 0 && ` ${L(`${d.open} עדיין פתוחות, לפי המחיר האחרון.`, `${d.open} are still open, at the last price.`)}`}
+          {how !== "now" && d.open > 0 && ` ${L(`${d.open} עדיין פתוחות, לפי המחיר האחרון.`, `${d.open} are still open, at the last price.`)}`}
         </p>
         <p className="text-gray-500 leading-relaxed">
           {L("הפער הממוצע להמלצה:", "Average gap per call:")} <bdi dir="ltr">{pct(d.gap.avg)}</bdi>
@@ -166,13 +159,22 @@ const DuelPanel: React.FC = () => {
               <p className="font-semibold">{name}</p>
               {list.map((x) => (
                 <p key={x.symbol + x.from} className="flex justify-between gap-2">
-                  <span><b className="font-mono">{x.symbol}</b> <span className="text-gray-500">{x.from.slice(5)}{WHY[x.why] && ` · ${WHY[x.why]}`}</span></span>
+                  <span><b className="font-mono">{x.symbol}</b> <span className="text-gray-500">{x.from.slice(5)}{how !== "now" && WHY[x.why] && ` · ${WHY[x.why]}`}</span></span>
                   <span><bdi dir="ltr" className={tone(x.ours)}>{money(x.ours)}</bdi> · S&P <bdi dir="ltr">{money(x.index)}</bdi></span>
                 </p>
               ))}
             </div>
           ))}
         </div>
+        <details className="text-gray-400">
+          <summary className="cursor-pointer">{L("אפשרויות נוספות: מה אם היינו מוכרים?", "More: what if they had been sold?")}</summary>
+          <div className="flex gap-2 flex-wrap mt-2">
+            {(["now", "30", "90", "levels"] as const).map((k) => (
+              <button key={k} onClick={() => setHow(k)} aria-pressed={how === k}
+                      className={`rounded-lg px-3 py-1.5 ${how === k ? "bg-blue-600 text-white" : "bg-gray-800 text-gray-300"}`}>{HOW[k]}</button>
+            ))}
+          </div>
+        </details>
         <p className="text-gray-500 leading-relaxed">
           {L("אלה ההמלצות שפורסמו בפועל, ורובן מלפני התיקונים בוועדה. הן מראות מה היה, ולא בהכרח מה תעשה הוועדה החדשה.",
              "These are the calls that were published, most of them from before the committee was fixed. They show what happened, not necessarily what the new committee will do.")}

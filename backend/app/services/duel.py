@@ -1,8 +1,9 @@
 """The recommendations against the S&P 500, dollar for dollar.
 
 The same sum goes into every buy call on the next morning, and into the index
-on that same morning. Both are sold on the same day. So neither side gains
-from being invested longer, or from the days it happened to buy on.
+on that same morning, and both are valued on the same day: today, with nothing
+sold, or on the day of a sale. So neither side gains from being invested
+longer, or from the days it happened to buy on.
 """
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ from app.services.quality_tests import Series, _utc, summary
 STAKE = 1000.0
 COST_PCT = 0.1                 # of the sum, on each purchase and each sale, both sides
 LONGEST = 90
-EXITS = ("30", "90", "levels")  # days held, or by the call's own stop and target
+EXITS = ("now", "30", "90", "levels")  # still held today, days held, or by the call's own stop and target
 
 
 def play(call: Dict[str, Any], s: Series, spy: Series, how: str) -> Optional[Dict[str, Any]]:
@@ -27,7 +28,8 @@ def play(call: Dict[str, Any], s: Series, spy: Series, how: str) -> Optional[Dic
     i = int(np.searchsorted(s.dates, first.isoformat()))
     if i >= len(s.dates) or (date.fromisoformat(str(s.dates[i])) - first).days > 7 or not s.o[i]:
         return None
-    due = (date.fromisoformat(str(s.dates[i])) + timedelta(days=30 if how == "30" else LONGEST)).isoformat()
+    due = "9999" if how == "now" else \
+        (date.fromisoformat(str(s.dates[i])) + timedelta(days=30 if how == "30" else LONGEST)).isoformat()
     last = int(np.searchsorted(s.dates, due, side="right")) - 1
     # Bought out or delisted before its day came: sold at the last price.
     left = (date.fromisoformat(str(spy.dates[-1])) - date.fromisoformat(str(s.dates[-1]))).days > 7

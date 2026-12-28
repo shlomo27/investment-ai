@@ -464,7 +464,7 @@ async def get_duel(start: Optional[date] = None, end: Optional[date] = None,
     import redis.asyncio as aioredis
     from app.core.config import settings
     from app.services import duel
-    key = f"investment_ai:duel:v2:{datetime.now(timezone.utc):%Y-%m-%d}:{start}:{end}"
+    key = f"investment_ai:duel:v3:{datetime.now(timezone.utc):%Y-%m-%d}:{start}:{end}"
     r = aioredis.from_url(settings.REDIS_URL)
     try:
         raw = await r.get(key)
