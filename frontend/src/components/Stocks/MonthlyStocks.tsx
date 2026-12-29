@@ -68,7 +68,11 @@ const Card: React.FC<{ x: MonthlyStock; s?: Situation | null }> = ({ x, s }) => 
             <b className="text-lg shrink-0">{x.symbol}</b><span dir="ltr" className="text-sm text-gray-400 truncate">{x.name}</span>
             {x.new && <span className="shrink-0 text-[11px] rounded-full px-2 py-0.5 bg-blue-600/25 text-blue-300">{t("New", "חדשה")}</span>}
           </p>
-          <p className="text-xs text-gray-400 mt-0.5">{sectorLabel(t, x.sector)}</p>
+          <p className="text-xs text-gray-400 mt-0.5">
+            {sectorLabel(t, x.sector)}
+            {x.grade != null && <> · {t("The company", "החברה")}: <b className={x.grade >= 70 ? "text-green-400" : x.grade >= 40 ? "text-gray-200" : "text-amber-300"}>
+              {t("{n} of 100", "{n} מתוך 100", { n: x.grade })}</b></>}
+          </p>
         </div>
         <div className="text-end shrink-0">
           <p className="font-bold text-green-400 num"><bdi dir="ltr">+{Math.round(x.rise)}%</bdi></p>
@@ -151,8 +155,10 @@ const MonthlyStocks: React.FC = () => {
         </button>
         {how && (
           <ul className="mt-2 space-y-2 text-sm text-gray-300 leading-relaxed list-disc ps-5">
-            <li>{t("Of about 900 large US companies, these rose the most in a year, not counting the last month. Up to 4 of a sector.", "מתוך כ־900 חברות גדולות בארה\"ב, אלה שעלו הכי הרבה בשנה, בלי החודש האחרון. עד 4 מאותו ענף.")}</li>
-            <li>{t("The list is renewed at the start of every month. A stock stays on it while it is among the 40 strongest.", "הרשימה מתחדשת בתחילת כל חודש. מניה נשארת בה כל עוד היא בין 40 החזקות.")}</li>
+            <li>{t("About 900 large US companies get a score. Half of it: how much the stock rose in a year, not counting the last month.", "כ־900 חברות גדולות בארה\"ב מקבלות ציון. חצי ממנו: כמה המניה עלתה בשנה, בלי החודש האחרון.")}</li>
+            <li>{t("The other half: how sound the company is by its reports. Profit, growth, cash and debt, and the price next to them.", "החצי השני: כמה החברה חזקה לפי הדוחות שלה. רווח, צמיחה, מזומן וחוב, והמחיר ביחס אליהם.")}</li>
+            <li>{t("The 20 highest scores are on the list, up to 4 of a sector.", "20 הציונים הגבוהים נכנסים לרשימה, עד 4 מאותו ענף.")}</li>
+            <li>{t("The list is renewed at the start of every month. A stock stays on it while its score is among the 40 highest.", "הרשימה מתחדשת בתחילת כל חודש. מניה נשארת בה כל עוד הציון שלה בין 40 הגבוהים.")}</li>
             <li>{t("Such stocks move more than the market, up and down. The whole list can fall 30% or more.", "מניות כאלה זזות יותר מהשוק, למעלה ולמטה. הרשימה כולה יכולה לרדת 30% ויותר.")}</li>
             <li>{t("⚠️ does not mean that a stock will fall. It means that its swings are larger, so there is more to lose.", "⚠️ לא אומר שהמניה תרד. הוא אומר שהתנודות בה חזקות יותר, ולכן אפשר להפסיד בה יותר.")}</li>
           </ul>
@@ -172,7 +178,7 @@ const MonthlyStocks: React.FC = () => {
       {list.left.length > 0 && (
         <div className="rounded-2xl border border-gray-800 bg-gray-900 p-4 text-sm text-gray-300 leading-relaxed">
           <b>{t("Left the list this month:", "יצאו מהרשימה החודש:")}</b> <bdi dir="ltr">{list.left.map((x) => x.symbol).join(", ")}</bdi>.{" "}
-          <span className="text-gray-400">{t("They are no longer among the 40 strongest. This does not mean to sell them.", "הן כבר לא בין 40 החזקות. זה לא אומר למכור אותן.")}</span>
+          <span className="text-gray-400">{t("Their score is no longer among the 40 highest. This does not mean to sell them.", "הציון שלהן כבר לא בין 40 הגבוהים. זה לא אומר למכור אותן.")}</span>
         </div>
       )}
       <p className="text-[11px] text-gray-500 leading-relaxed">

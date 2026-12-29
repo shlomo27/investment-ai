@@ -43,20 +43,20 @@ const MonthlyListPanel: React.FC = () => {
     if (!month) return;
     setResFailed(false);
     monthlyApi.results().then((x) => setRes(Array.isArray(x?.months) ? x : null)).catch(() => setResFailed(true));
-  }, [month]);
+  }, [month, data?.old_rule]);
   // While a list is being chosen or explained, and while the server restarts.
   const busy = waiting || !!data?.choosing || (!!month && (data?.explained ?? 0) < (data?.size ?? 0));
   useEffect(() => {
     if (!busy && failed !== "load") return;
     const id = setInterval(async () => {
       const got = await load();
-      if (got?.month && waiting) { setWaiting(false); reload(); }
+      if (got?.month && !got.old_rule && waiting) { setWaiting(false); reload(); }
     }, waiting ? 5000 : 20000);
     return () => clearInterval(id);
   }, [busy, failed, waiting, load, reload]);
   useEffect(() => {
     if (!waiting) return;
-    const id = window.setTimeout(() => setWaiting(false), 5 * 60000);
+    const id = window.setTimeout(() => setWaiting(false), 25 * 60000);
     return () => window.clearTimeout(id);
   }, [waiting]);
 
@@ -70,10 +70,13 @@ const MonthlyListPanel: React.FC = () => {
     } catch { setFailed("act"); }
   };
 
+  const busyText = L(`בוחר את המניות${data?.read ? `: נקראו הדוחות של ${data.read.replace("/", " מתוך ")} חברות` : ""}. זה לוקח כ־10 דקות, ואפשר לעזוב את הדף.`,
+    `Choosing the stocks${data?.read ? `: read the filings of ${data.read.replace("/", " of ")} companies` : ""}. It takes about 10 minutes, and you can leave the page.`);
   const day = (x: string) => new Date(`${x}T12:00:00`).toLocaleDateString(locale, { day: "numeric", month: "numeric", year: "2-digit" });
   const btn = "rounded-lg px-4 py-2 text-sm";
   const ASK = {
-    make: L("לבחור עכשיו את 20 המניות? הבחירה חינם. ההסברים עליהן יעלו כ־$1, ונכתבים לבד.", "Choose the 20 stocks now? Choosing is free. Explaining them costs about $1 and happens by itself."),
+    make: L("לבחור עכשיו את 20 המניות? זה לוקח כ־10 דקות, כי המערכת קוראת את הדוחות של כל 900 החברות. הבחירה חינם. ההסברים עליהן יעלו עד $1, ונכתבים לבד.",
+            "Choose the 20 stocks now? It takes about 10 minutes: the filings of all 900 companies are read. Choosing is free. Explaining them costs up to $1 and happens by itself."),
     open: L("לפתוח ללקוחות? הם יראו את הרשימה ואת הניתוח הטכני החדש, ויקבלו התראה אחת. בטלפון זה מופיע רק בגרסה חדשה של האפליקציה, לכן כדאי לפתוח אחרי שהיא יוצאת.",
             "Open it to customers? They will see the list and the new chart reading, and get one alert. On phones it takes a new version of the app, so it is better to open after that is out."),
     close: L("להסתיר מהלקוחות? הם יחזרו לראות את המסך הישן.", "Hide it from customers? They go back to the old screen."),
@@ -90,8 +93,14 @@ const MonthlyListPanel: React.FC = () => {
       {failed === "act" && <p className="text-red-400">{L("הפעולה נכשלה. נסה שוב.", "That failed. Try again.")}</p>}
 
       {data && !month && (
-        <p className="text-gray-300 leading-relaxed">{waiting || data.choosing ? L("בוחר את המניות. זה לוקח דקה או שתיים.", "Choosing the stocks. It takes a minute or two.")
+        <p className="text-gray-300 leading-relaxed">{waiting || data.choosing ? busyText
           : L("הרשימה הראשונה עוד לא נבחרה. היא תיבחר לבד בבוקר, או עכשיו בלחיצה.", "The first list is not chosen yet. It is chosen by itself in the morning, or now with a click.")}</p>
+      )}
+      {data && month && data.old_rule && (
+        <p className="rounded-xl bg-blue-950/40 border border-blue-800/60 px-3 py-2 text-blue-200 leading-relaxed">
+          {waiting || data.choosing ? busyText : L("הרשימה הזאת נבחרה לפי הכלל הקודם, רק לפי עלייה. היא תוחלף לבד מחר בבוקר לפי הכלל החדש: חצי עלייה, חצי ניתוח כלכלי. אפשר גם עכשיו.",
+            "This list was chosen by the rule before, by the rise alone. It is replaced by itself tomorrow morning by the new one: half rise, half economic analysis. Or now.")}
+        </p>
       )}
       {data && month && (
         <p className="text-gray-300 leading-relaxed">
@@ -110,9 +119,9 @@ const MonthlyListPanel: React.FC = () => {
         </div>
       ) : data && !waiting && !data.choosing && (
         <div className="flex flex-wrap gap-2">
-          {!month && <button onClick={() => setAsk("make")} className={`${btn} bg-blue-600 hover:bg-blue-700`}>{L("בחר עכשיו", "Choose now")}</button>}
+          {(!month || data.old_rule) && <button onClick={() => setAsk("make")} className={`${btn} bg-blue-600 hover:bg-blue-700`}>{L("בחר עכשיו", "Choose now")}</button>}
           {month && <Link to="/recommendations" className={`${btn} bg-blue-600 hover:bg-blue-700`}>{L("לרשימה", "See the list")}</Link>}
-          {month && (data.open ? <button onClick={() => setAsk("close")} className={`${btn} bg-gray-800 hover:bg-gray-700`}>{L("הסתר מהלקוחות", "Hide from customers")}</button>
+          {month && !data.old_rule && (data.open ? <button onClick={() => setAsk("close")} className={`${btn} bg-gray-800 hover:bg-gray-700`}>{L("הסתר מהלקוחות", "Hide from customers")}</button>
             : <button onClick={() => setAsk("open")} className={`${btn} bg-gray-800 hover:bg-gray-700`}>{L("פתח ללקוחות", "Open to customers")}</button>)}
         </div>
       )}

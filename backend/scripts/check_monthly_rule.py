@@ -6,8 +6,9 @@
 It was settled on 29.12.2026 after a test over eight years, in which some two
 hundred other ideas looked good and did not last. What the list is worth is
 counted from there on, month by month, and that count means something only as
-long as the rule stays the same. Whoever changes it on purpose raises RULE in
-services/monthly_list.py, starts a new count and puts the new print below.
+long as the rule stays the same: the choice in services/monthly_list.py and
+the grade of a company in services/economy.py. Whoever changes either on
+purpose raises RULE, which starts a new count, and puts the new print below.
 """
 import hashlib
 import random
@@ -15,13 +16,22 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from app.services.monthly_list import PER_SECTOR, RULE, SIZE, STAYS, choose, rank  # noqa: E402
+from app.services.economy import grades  # noqa: E402
+from app.services.monthly_list import PER_SECTOR, RULE, SIZE, STAYS, blend, choose, rank  # noqa: E402
 
-LOCKED = {1: "e812cb009d00f414"}
+LOCKED = {1: "e812cb009d00f414", 2: "f6467ad9290bee62"}
+
+
+def filings(rng, s):
+    """Made-up figures of a company. Some have none, and some lack a few."""
+    if rng.random() < 0.04:
+        return None
+    return {k: None if rng.random() < 0.1 else rng.gauss(*v) for k, v in {
+        "margin": (0.1, 0.1), "growth": (6, 15), "income": (1e9, 1e9), "cash": (1e9, 1e9), "debt": (2, 2), "issued": (0, 4)}.items()}
 
 
 def lists():
-    """Fourteen months of lists from made-up prices of 400 companies."""
+    """Fourteen months of lists from made-up prices and filings of 400 companies."""
     rng = random.Random(7)
     days = [f"d{i:04}" for i in range(560)]
     names = [f"S{i:03}" for i in range(400)]
@@ -37,7 +47,10 @@ def lists():
         closes[s] = out
     before, out = [], []
     for i in range(280, 560, 21):
-        before = choose([s for s, _ in rank(closes, days[:i])], sector, company, before)
+        risen = rank(closes, days[:i])
+        known = {s: filings(rng, s) for s, _ in risen}
+        value = {s: rng.uniform(2e9, 2e11) if rng.random() > 0.05 else None for s in known}
+        before = choose(blend(risen, grades(known, value)), sector, company, before)
         out.append(before)
     return out, sector, company
 

@@ -1072,11 +1072,13 @@ export type Situation = {
   past: { rose: number; any: number; cases: number } | null;
 };
 export type MonthlyStock = { symbol: string; name: string; sector: string; place: number; rise: number; price: number; since: string; new: boolean;
+  /** How sound the company is by its filings, against the others: 100 is the soundest. Missing on lists of the first rule. */ grade?: number | null;
   /** null: the filings could not be read. */ warnings: string[] | null };
 /** The newest list this reader may see: backend services/monthly_list.py. */
 export type MonthlyList = { open: boolean; preview: boolean; month: string | null; chosen_on?: string; size?: number; of?: number;
   stocks: MonthlyStock[]; left: Array<{ symbol: string; name: string }>; more: number };
-export type MonthlyAdmin = { month: string | null; choosing: boolean; chosen_on?: string; open?: boolean; of?: number; size?: number; explained?: number; warned?: number };
+export type MonthlyAdmin = { month: string | null; choosing: boolean; /** Filings read for the choice, "300/900". */ read?: string | null;
+  /** Chosen by the rule before this one, and about to be replaced. */ old_rule?: boolean; chosen_on?: string; open?: boolean; of?: number; size?: number; explained?: number; warned?: number };
 export type MonthlyResults = {
   months: Array<{ month: string; from: string; to: string; closed: boolean; ours: number; index: number; changes: number; unpriced: number;
     stocks: Array<{ symbol: string; ours: number; warnings: string[] | null }> }>;

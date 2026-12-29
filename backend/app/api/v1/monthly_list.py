@@ -48,12 +48,12 @@ async def overview(admin: User = Depends(_admin), db: AsyncSession = Depends(get
     from app.services import explanations
     row = await monthly_list.latest(db)
     if row is None:
-        return {"month": None, "choosing": await monthly_list.choosing()}
+        return {"month": None, **await monthly_list.choosing()}
     names = [x["symbol"] for x in row.stocks]
     written = await explanations.newest(db, names, ok_only=True)
     return {"month": row.month, "chosen_on": row.chosen_on.isoformat(), "open": row.published_at is not None, "of": row.ranked,
             "size": len(names), "explained": len(written), "warned": sum(bool(x["warnings"]) for x in row.stocks),
-            "choosing": await monthly_list.choosing()}
+            "old_rule": row.rule != monthly_list.RULE and row.published_at is None, **await monthly_list.choosing()}
 
 
 @router.get("/results")

@@ -22,7 +22,7 @@ class MonthlyList(Base):
     #: Of the rule it was chosen by, and how many stocks could be ranked.
     rule: Mapped[int] = mapped_column(Integer, nullable=False)
     ranked: Mapped[int] = mapped_column(Integer, nullable=False)
-    #: [{symbol, name, sector, place, rise, price, since, warnings}], in order.
+    #: [{symbol, name, sector, place, rise, grade, price, since, warnings}], in order.
     stocks: Mapped[List[dict]] = mapped_column(JSON, nullable=False)
     #: Since when customers see it. None: only the admin does.
     published_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -1,21 +1,25 @@
 """The stocks of the month: worth a look, not a recommendation to buy.
 
-Of the S&P 500 and the S&P 400, the 20 that rose most over the year up to a
-month ago: at most four of a sector, one listing of a company. Chosen once a
-month by the closing prices of its first session. A stock stays on the list
-for as long as it is among the first 40.
+The S&P 500 and the S&P 400, ranked by two things in equal parts: how much a
+stock rose over the year up to a month ago, and how sound the company is by
+its filings (services/economy.py). The first 20 of them, at most four of a
+sector, one listing of a company. Chosen once a month by the closing prices of
+its first session. A stock stays for as long as it is among the first 40.
 
-The rule was settled on 29.12.2026 after a test over eight years, and is not
-to be tuned by what it would have done in them. 166 economic and technical
-measures, and models that learned from all of them, added nothing that lasted
-in years they had not seen. The economics explain each stock and warn; they do
-not choose. Whether the list is worth anything is counted from here on.
+The rule is the second. The first went by the rise alone. Over 2019 to 2026,
+after costs, the rise alone was 2.1% a year ahead of the index and both
+together 1.3%, which is no real difference; but together it was steadier
+(-10% against the index in its worst year, not -19%) and held almost no
+company that loses money. It was settled on 29.12.2026, before a single list
+was counted, and is not to be tuned by what it would have done: 166 other
+measures, and models that learned from all of them, added nothing that lasted.
+Whether the list is worth anything is counted from there on.
 
-  choose      the rule. No network.
+  rank, blend, choose    the rule. No network.
   make        the list of the month, once
   dangers     what to know about a stock before going further
   for_reader  what a customer sees
-  results     every list against the S&P 500, month by month
+  results     every list of this rule against the S&P 500, month by month
   announce    tells each customer once that a new list is out
 """
 from __future__ import annotations
@@ -30,13 +34,15 @@ import structlog
 
 logger = structlog.get_logger()
 
-RULE = 1
+RULE = 2
 SIZE, PER_SECTOR, STAYS = 20, 4, 40
 MONTH, YEAR = 21, 252           # sessions
 MIN_PRICE = 1.0
 #: Below this share of the stocks with a price, the feed failed and the list
 #: waits for the next morning: it is kept for a month.
 MIN_PRICED = 0.95
+#: And of the companies with current filings. A few file none.
+MIN_GRADED = 0.85
 FREE = 5                        # how many of them a free account sees
 COST = 0.002                    # of the sum, for each purchase and each sale
 _LOCK = "investment_ai:monthly_list:lock"
@@ -58,6 +64,15 @@ def rank(closes: Dict[str, Dict[str, float]], days: List[str]) -> List[Tuple[str
     out = [(s, (c[month_ago] / c[year_ago] - 1) * 100) for s, c in closes.items()
            if c.get(today, 0) >= MIN_PRICE and c.get(month_ago) and c.get(year_ago)]
     return sorted(out, key=lambda x: (-x[1], x[0]))
+
+
+def blend(risen: List[Tuple[str, float]], grade: Dict[str, float]) -> List[str]:
+    """Best first: the place by the rise and the grade of the company, added.
+    Without a grade, one in the middle."""
+    n = len(risen)
+    # `risen` is the highest first; ties go by name, as everywhere here.
+    by_rise = {s: (i + 0.5) / n for i, (_, s) in enumerate(sorted((x, s) for s, x in risen))}
+    return sorted(by_rise, key=lambda s: (-(by_rise[s] + grade.get(s, 0.5)), s))
 
 
 def choose(ranked: List[str], sector: Dict[str, str], company: Dict[str, str], before: Iterable[str] = ()) -> List[str]:
@@ -134,29 +149,33 @@ async def latest(db, published: bool = False):
 
 
 async def make(now: Optional[datetime] = None) -> Optional[str]:
-    """Chooses this month's stocks unless that was done. Returns the month, or
-    None when there was nothing to do. Free: prices and public filings."""
+    """Chooses this month's stocks unless that was done. A list by an earlier
+    rule that no customer has seen is replaced. Returns the month, or None when
+    there was nothing to do. Free: prices and public filings."""
     import redis.asyncio as aioredis
     from sqlalchemy import select
     from app.core.config import settings
     from app.core.database import AsyncSessionLocal
     from app.db.models.asset import Asset, AssetType
     from app.db.models.monthly_list import MonthlyList
+    from app.services import economy
     from app.services.market_data.alpaca_service import get_alpaca_service
     from app.services.situation import session_day
 
+    def stands(row: Optional[MonthlyList]) -> bool:
+        return row is not None and (row.rule == RULE or row.published_at is not None)
+
     day = session_day(now)
     async with AsyncSessionLocal() as db:
-        if await db.get(MonthlyList, day.isoformat()[:7]):
+        if stands(await db.get(MonthlyList, day.isoformat()[:7])):
             return None
         rows = (await db.execute(select(Asset.symbol, Asset.name, Asset.sector, Asset.cik, Asset.exchange).where(
             Asset.in_universe == True, Asset.asset_type == AssetType.STOCK, Asset.symbol.notlike("%.TA"))  # noqa: E712
             .order_by(Asset.symbol))).all()
-        previous = await latest(db)
     if not rows:
         raise NotYet("no stocks in the universe")
     r = aioredis.from_url(settings.REDIS_URL)
-    if not await r.set(_LOCK, "1", nx=True, ex=1800):
+    if not await r.set(_LOCK, "1", nx=True, ex=3600):
         await r.aclose()
         return None
     try:
@@ -167,8 +186,13 @@ async def make(now: Optional[datetime] = None) -> Optional[str]:
             raise NotYet("no prices for the index")
         month = days[-1][:7]
         async with AsyncSessionLocal() as db:  # a holiday: the month's first session is still ahead
-            if await db.get(MonthlyList, month):
+            if stands(await db.get(MonthlyList, month)):
                 return None
+            # Its stocks stay on the list if they are among the first 40, so
+            # it has to be one that was chosen in the same way.
+            previous = (await db.execute(select(MonthlyList).where(MonthlyList.month < month, MonthlyList.rule == RULE)
+                                         .order_by(MonthlyList.month.desc()).limit(1))).scalar_one_or_none()
+            seen = (await latest(db, published=True)) is not None
         about = {x.symbol: x for x in rows}
         bars = await feed.get_bars_multi(list(about), days=400, adjustment="split")
         closes = {s: {b["date"]: b["close"] for b in v if b["close"]} for s, v in bars.items()}
@@ -178,13 +202,23 @@ async def make(now: Optional[datetime] = None) -> Optional[str]:
 
         filed = await asyncio.to_thread(_index_sectors)
         sector = {s: filed.get(s) or SECTORS.get((x.sector or "").lower(), x.sector or "Other") for s, x in about.items()}
-        ranked = rank(closes, days)
+        risen = rank(closes, days)
+        try:
+            known = await economy.read([s for s, _ in risen])
+        except Exception as exc:
+            raise NotYet(f"the filings: {exc}")
+        raw = await feed.get_bars_multi([s for s, f in known.items() if f], days=230, adjustment="raw")
+        value = {s: economy.worth(f, closes[s][days[-1]], closes[s], {b["date"]: b["close"] for b in raw.get(s) or []}) for s, f in known.items()}
+        grade = economy.grades(known, value)
+        if len(grade) < MIN_GRADED * len(risen):
+            raise NotYet(f"filings for {len(grade)} of {len(risen)} companies")
+        ranked = blend(risen, grade)
         before = {x["symbol"]: x for x in previous.stocks} if previous else {}
-        got, wrong = await _checked([s for s, _ in ranked], sector, {s: x.cik for s, x in about.items() if x.cik}, before, closes, days)
+        got, wrong = await _checked(ranked, sector, {s: x.cik for s, x in about.items() if x.cik}, before, closes, days)
         if len(got) < SIZE:
             raise NotYet(f"only {len(got)} stocks could be chosen")
 
-        place, rise = {s: i + 1 for i, (s, _) in enumerate(ranked)}, dict(ranked)
+        place, rise = {s: i + 1 for i, s in enumerate(ranked)}, dict(risen)
         gate = asyncio.Semaphore(4)
 
         async def look(s: str) -> Optional[List[str]]:
@@ -192,11 +226,15 @@ async def make(now: Optional[datetime] = None) -> Optional[str]:
                 return await dangers(s, about[s].exchange.value, bars[s])
         warned = dict(zip(got, await asyncio.gather(*(look(s) for s in got))))
         stocks = [{"symbol": s, "name": about[s].name, "sector": sector[s], "place": place[s], "rise": round(rise[s], 1),
-                   "price": round(closes[s][days[-1]], 2), "since": before[s]["since"] if s in before else month,
+                   "grade": round(grade[s] * 100) if s in grade else None, "price": round(closes[s][days[-1]], 2), "since": before[s]["since"] if s in before else month,
                    "warnings": warned[s]} for s in sorted(got, key=place.get)]
         async with AsyncSessionLocal() as db:
+            old = await db.get(MonthlyList, month)
+            if old is not None:
+                await db.delete(old)
+                await db.flush()
             db.add(MonthlyList(month=month, chosen_on=date.fromisoformat(days[-1]), rule=RULE, ranked=len(ranked), stocks=stocks,
-                               published_at=datetime.now(timezone.utc) if previous and previous.published_at else None))
+                               published_at=datetime.now(timezone.utc) if seen else None))
             await db.commit()
         logger.info("[monthly list] chosen", month=month, by=days[-1], ranked=len(ranked), new=len(set(got) - set(before)), wrong_prices=wrong)
         return month
@@ -205,13 +243,16 @@ async def make(now: Optional[datetime] = None) -> Optional[str]:
         await r.aclose()
 
 
-async def choosing() -> bool:
-    """Whether a list is being chosen right now."""
+async def choosing() -> Dict[str, Any]:
+    """Whether a list is being chosen right now, and how many of the companies'
+    filings have been read for it ("300/900")."""
     import redis.asyncio as aioredis
     from app.core.config import settings
+    from app.services.economy import PROGRESS
     r = aioredis.from_url(settings.REDIS_URL)
     try:
-        return bool(await r.exists(_LOCK))
+        read = await r.get(PROGRESS)
+        return {"choosing": bool(await r.exists(_LOCK)), "read": read.decode() if read else None}
     finally:
         await r.aclose()
 
@@ -398,12 +439,20 @@ def month_by_month(lists: List[Dict[str, Any]], bars: Dict[str, Any]) -> Dict[st
     }
 
 
+def last_missed(created: datetime) -> date:
+    """The last day whose opening was over when a list was made. Made in the
+    middle of a session, it must not be credited with that morning's prices."""
+    from zoneinfo import ZoneInfo
+    ny = (created if created.tzinfo else created.replace(tzinfo=timezone.utc)).astimezone(ZoneInfo("America/New_York"))
+    return ny.date() if (ny.hour, ny.minute) >= (9, 30) else ny.date() - timedelta(days=1)
+
+
 async def results(db) -> Dict[str, Any]:
     from sqlalchemy import select
     from app.db.models.monthly_list import MonthlyList as M
     from app.services.duel import load_prices
-    rows = (await db.execute(select(M).order_by(M.month))).scalars().all()
-    lists = [{"month": x.month, "chosen_on": x.chosen_on.isoformat(), "stocks": x.stocks} for x in rows]
+    rows = (await db.execute(select(M).where(M.rule == RULE).order_by(M.month))).scalars().all()
+    lists = [{"month": x.month, "chosen_on": max(x.chosen_on, last_missed(x.created_at)).isoformat(), "stocks": x.stocks} for x in rows]
     if not lists:
         return month_by_month([], {"SPY": _Nothing})
     names = sorted({s["symbol"] for x in lists for s in x["stocks"]})

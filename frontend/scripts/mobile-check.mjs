@@ -76,7 +76,7 @@ const monthly = { open: false, preview: true, month: '2027-01', chosen_on: '2027
   left: ['LITE', 'DOCN', 'VICR', 'ILMN', 'HAE', 'DAR', 'ATI', 'MOG-A', 'ANF', 'EAT'].map((symbol) => ({ symbol, name: symbol })),
   stocks: [['MRNA', 'Moderna Inc.', 'Health Care', 574.3, ['burns_cash', 'loss', 'wild', 'dividend', 'pinned']], ['SNDK', 'Sandisk', 'Information Technology', 1135.5, ['fell', 'debt']],
     ['BTSG', 'BrightSpring Health Services Holdings', 'Communication Services', 70.2, []], ['HOG', 'Harley-Davidson', 'Consumer Discretionary', 63.6, null]]
-    .map(([symbol, name, sector, rise, warnings], i) => ({ symbol, name, sector, place: i + 1, rise, price: 100, since: '2027-01', new: i > 0, warnings })) };
+    .map(([symbol, name, sector, rise, warnings], i) => ({ symbol, name, sector, place: i + 1, rise, price: 100, since: '2027-01', new: i > 0, grade: [99, 55, 12, null][i], warnings })) };
 const explained = { status: 'ready', symbol: 'MRNA', name: 'Moderna Inc.', written_at: '2027-01-05T07:10:00Z', price: 234.82, business: 'החברה מפתחת תרופות וחיסונים.',
   summary: 'המניה עלתה מאוד בשנה האחרונה, אבל החברה עדיין מפסידה כסף ותלויה באישור של תרופות חדשות.', price_view: 'המחיר רחוק מעל הממוצע של 200 הימים האחרונים.',
   strengths: ['המכירות ברבעון האחרון גדלו לעומת השנה שעברה.'], risks: ['החברה מפסידה כסף כבר כמה רבעונים.'], watch: [{ text: 'הדוח הרבעוני הבא.', date: '2027-02-12' }],
