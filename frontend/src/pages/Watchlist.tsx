@@ -10,7 +10,7 @@ import { useAppDispatch } from "../store";
 import { setFollowed } from "../services/followed";
 import { gateText, stateLabel } from "../i18n/labels";
 import { useNewLook, useSituations } from "../services/monthly";
-import SituationView, { SituationLine } from "../components/Stocks/SituationView";
+import SituationView, { SituationLine, withLevels } from "../components/Stocks/SituationView";
 import ExplanationBox from "../components/Stocks/ExplanationBox";
 import CandlestickChart from "../components/Charts/CandlestickChart";
 
@@ -285,7 +285,7 @@ const Watchlist: React.FC = () => {
                         <div className="flex items-baseline gap-2 min-w-0">
                           <span className="font-bold text-lg shrink-0">{item.symbol}</span>
                           {item.asset_name && (
-                            <span className="text-gray-400 text-sm truncate">{item.asset_name}</span>
+                            <span dir="ltr" className="text-gray-400 text-sm truncate">{item.asset_name}</span>
                           )}
                         </div>
                         {item.current_price && (
@@ -424,7 +424,7 @@ const Watchlist: React.FC = () => {
                 {isExpanded && tech && (
                   <div className="border-t border-gray-800 p-5 bg-gray-800/30">
                     {newLook && situations[item.symbol] && <div className="mb-5"><SituationView s={situations[item.symbol]!} /></div>}
-                    {newLook && !!tech.price_history?.length && <div className="mb-4 -mx-2"><CandlestickChart ta={tech} symbol={item.symbol} /></div>}
+                    {newLook && !!tech.price_history?.length && <div className="mb-4 -mx-2"><CandlestickChart ta={withLevels(tech, situations[item.symbol])} symbol={item.symbol} /></div>}
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
                       {[
                         { label: "RSI (14)", value: tech.rsi_14?.toFixed(1) || "N/A", signal: tech.rsi_signal },

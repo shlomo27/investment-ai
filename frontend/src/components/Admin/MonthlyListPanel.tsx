@@ -161,7 +161,7 @@ const MonthlyListPanel: React.FC = () => {
                 <tbody>{[...res.months].reverse().map((m) => (
                   <React.Fragment key={m.month}>
                     <tr className="border-t border-gray-800">
-                      <td className="py-2"><button onClick={() => setShown(shown === m.month ? null : m.month)} aria-expanded={shown === m.month} className="text-blue-300">
+                      <td className="py-2"><button onClick={() => setShown(shown === m.month ? null : m.month)} aria-expanded={shown === m.month} className="text-blue-300 whitespace-nowrap">
                         {monthLabel(m.month, locale)} <span aria-hidden>{shown === m.month ? "▲" : "▼"}</span></button>
                         {!m.closed && <span className="text-gray-500"> {L("(עד עכשיו)", "(so far)")}</span>}</td>
                       <td className={`text-end ${tone(m.ours)}`}><bdi dir="ltr">{pct(m.ours)}</bdi></td>
@@ -183,7 +183,7 @@ const MonthlyListPanel: React.FC = () => {
                 <p className="text-gray-300">{L("החודש הגרוע ביותר:", "The worst month:")} {monthLabel(res.worst.month, locale)}, <bdi dir="ltr" className={tone(res.worst.ours)}>{pct(res.worst.ours)}</bdi> {L("מול", "against")} <bdi dir="ltr">{pct(res.worst.index)}</bdi> {L("בשוק", "in the market")}.</p>
               )}
               {res.warned && res.clear && (
-                <p className="text-gray-300 leading-relaxed">{L("מניה עם אזהרה מול השוק, בממוצע לחודש:", "A stock with a warning against the market, on average a month:")} <bdi dir="ltr" className={tone(res.warned.gap)}>{pct(res.warned.gap)}</bdi>. {L("בלי אזהרה:", "Without one:")} <bdi dir="ltr" className={tone(res.clear.gap)}>{pct(res.clear.gap)}</bdi>.</p>
+                <p className="text-gray-300 leading-relaxed">{L("מניה עם אזהרה מול השוק, בממוצע לחודש:", "A stock with a warning against the market, on average a month:")} <bdi dir="ltr" className={tone(res.warned.gap)}>{pct(res.warned.gap)}</bdi> <span className="text-gray-500">({L(`${res.warned.n} מקרים`, `${res.warned.n} cases`)})</span>. {L("בלי אזהרה:", "Without one:")} <bdi dir="ltr" className={tone(res.clear.gap)}>{pct(res.clear.gap)}</bdi> <span className="text-gray-500">({L(`${res.clear.n} מקרים`, `${res.clear.n} cases`)})</span>.</p>
               )}
             </>)}
         </div>

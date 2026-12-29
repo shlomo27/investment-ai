@@ -7,6 +7,7 @@
 import React from "react";
 import { Situation } from "../../api/client";
 import { TFunction, useDir, useLocale, useT } from "../../i18n/t";
+import { TechnicalAnalysis } from "../../types";
 
 export const zoneLabel = (t: TFunction, s: Situation) => (s.zone === "bull" ? t("Bull zone", "אזור שורי") : t("Bear zone", "אזור דובי"));
 
@@ -40,6 +41,9 @@ export const SituationLine: React.FC<{ s?: Situation | null; className?: string 
   );
 };
 
+/** Kept on one line: a bracket was left alone at the end of the line before. */
+const InBrackets: React.FC<{ v: number }> = ({ v }) => <span className="whitespace-nowrap">(<bdi dir="ltr" className="num">{money(v)}</bdi>)</span>;
+
 /** Support on the left, resistance on the right, and where the price is between them. */
 const Between: React.FC<{ s: Situation }> = ({ s }) => {
   const t = useT();
@@ -67,6 +71,10 @@ const Between: React.FC<{ s: Situation }> = ({ s }) => {
   );
 };
 
+/** The same levels on the chart as in the words beside it. */
+export const withLevels = (ta: TechnicalAnalysis, s?: Situation | null): TechnicalAnalysis =>
+  s ? { ...ta, support_levels: s.support ? [s.support.price] : [], resistance_levels: s.resistance ? [s.resistance.price] : [] } : ta;
+
 const SituationView: React.FC<{ s: Situation }> = ({ s }) => {
   const t = useT();
   const dir = useDir();
@@ -81,12 +89,12 @@ const SituationView: React.FC<{ s: Situation }> = ({ s }) => {
         {t("Price", "מחיר")} <bdi dir="ltr" className="num font-semibold">{money(s.price)}</bdi>
         {s.average && <>{", "}{s.zone === "bull" ? t("above its average of the last 200 days", "מעל הממוצע של 200 הימים האחרונים")
           : t("below its average of the last 200 days", "מתחת לממוצע של 200 הימים האחרונים")}
-          {" "}(<bdi dir="ltr" className="num">{money(s.average.price)}</bdi>)</>}.
+          {" "}<InBrackets v={s.average.price} /></>}.
       </p>
       <Between s={s} />
       {event && s.event_day && (
         <p>{t("What happened", "מה קרה")}: {t("on {day} it {event}", "ב־{day} היא {event}", { day: day(s.event_day), event })}
-          {s.event_level != null && !s.event?.startsWith("enters") && <> (<bdi dir="ltr" className="num">{money(s.event_level)}</bdi>)</>}.</p>
+          {s.event_level != null && !s.event?.startsWith("enters") && <> <InBrackets v={s.event_level} /></>}.</p>
       )}
       {s.past && (
         <p className="rounded-xl bg-gray-800/60 px-3 py-2">
@@ -97,7 +105,10 @@ const SituationView: React.FC<{ s: Situation }> = ({ s }) => {
             : t("So the situation alone says almost nothing.", "כלומר, המצב הזה לבדו כמעט לא אומר דבר.")}</span>
         </p>
       )}
-      <p className="text-xs text-gray-500">{t("At the close of {day}.", "נכון לסגירה של {day}.", { day: day(s.as_of) })}</p>
+      <p className="text-xs text-gray-500">
+        {t("Support and resistance: the lowest and highest price of the last three months.", "תמיכה והתנגדות: המחיר הנמוך והגבוה של שלושת החודשים האחרונים.")}{" "}
+        {t("At the close of {day}.", "נכון לסגירה של {day}.", { day: day(s.as_of) })}
+      </p>
     </div>
   );
 };

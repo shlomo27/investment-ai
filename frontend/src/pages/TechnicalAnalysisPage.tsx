@@ -14,7 +14,7 @@ import {
 } from "../types";
 import FollowButton from "../components/Recommendations/FollowButton";
 import CandlestickChart from "../components/Charts/CandlestickChart";
-import SituationView from "../components/Stocks/SituationView";
+import SituationView, { withLevels } from "../components/Stocks/SituationView";
 import { useNewLook, useSituations } from "../services/monthly";
 
 // ─── Signal colours ─────────────────────────────────────────────────────────
@@ -594,7 +594,7 @@ const TechnicalAnalysisPage: React.FC = () => {
       )}
 
       {/* Candlestick chart — full width above grid */}
-      {ta && <CandlestickChart ta={ta} symbol={rec.symbol} />}
+      {ta && <CandlestickChart ta={newLook ? withLevels(ta, situation) : ta} symbol={rec.symbol} />}
 
       {newLook && (
         <div dir={dir} className="font-sans text-start">

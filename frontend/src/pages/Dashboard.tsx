@@ -193,7 +193,7 @@ const Dashboard: React.FC = () => {
                   <Link key={w.id} to="/watchlist" className="flex items-center justify-between p-3 bg-gray-800 rounded-xl hover:bg-gray-700/70">
                     <div className="min-w-0">
                       <p className="font-bold">{w.symbol}</p>
-                      {w.asset_name && <p className="text-xs text-gray-400 truncate">{w.asset_name}</p>}
+                      {w.asset_name && <p className="text-xs text-gray-400 truncate"><bdi dir="ltr">{w.asset_name}</bdi></p>}
                     </div>
                     <div className="text-end shrink-0 max-w-[60%]">
                       {newLook ? <p className="text-sm"><SituationLine s={w.symbol.endsWith(".TA") ? null : situations[w.symbol]} /></p> : (
