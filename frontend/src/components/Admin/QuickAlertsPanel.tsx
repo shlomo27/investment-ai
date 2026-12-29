@@ -57,10 +57,6 @@ const QuickAlertsPanel: React.FC = () => {
   const late = ago != null && ago > (data?.every ?? 3) * 5;
   const m = last?.moves;
   const x = data?.x;
-  // Accounts that closed or changed their name since the list was written.
-  const gone = x?.known.length ? x.accounts.filter((a) => !x.known.some((k) => k.toLowerCase() === a.toLowerCase())) : [];
-  const posted = Object.entries(x?.posted ?? {}).flatMap(([account, at]) => at ? [{ account, at,
-    silent: new Date(x?.looked_up ?? Date.now()).getTime() - new Date(at).getTime() > 3 * 86400000 }] : []);
   const btn = "rounded-lg px-4 py-2 text-sm disabled:opacity-50";
 
   return (
@@ -97,19 +93,18 @@ const QuickAlertsPanel: React.FC = () => {
             : <p className="text-green-400">{x.last ? L("מחובר ועובד.", "Connected and working.") : L("מחובר. עוד לא נבדק.", "Connected. Not tried yet.")}</p>}
           {x.connected && <p className="text-gray-400">{L("החודש:", "This month:")} <bdi dir="ltr" className="text-gray-200">{usd(x.spent)}</bdi> {L("מתוך", "of")} <bdi dir="ltr">{usd(x.cap)}</bdi>. {L("נקראו היום", "Read today:")} {x.today} {L("פוסטים.", "posts.")}
             {x.left < 10 && ` ${L("הקריאה נעצרה עד מחר, כדי לא לעבור את התקציב.", "Reading stopped until tomorrow, to stay within the budget.")}`}</p>}
-          <p className="text-gray-500 leading-relaxed">{L("נקראים רק חשבונות חדשות:", "Only news accounts are read:")}{" "}
-            <bdi dir="ltr">{x.accounts.map((a) => `@${a}`).join(" ")}</bdi>
-            {gone.length > 0 && <span className="text-amber-300"> {L("לא נמצאו ב־X:", "Not found on X:")} <bdi dir="ltr">{gone.join(" ")}</bdi></span>}</p>
-          {posted.length > 0 && (
-            <div className="text-gray-500">
-              <p>{L("הפוסט האחרון של כל אחד", "Their last posts")}{x.looked_up && ` (${L("נבדק", "looked up")} ${when(x.looked_up)})`}:</p>
-              <ul className="mt-1 space-y-0.5">
-                {posted.map((p) => <li key={p.account} className={p.silent ? "text-amber-300" : ""}><bdi dir="ltr">@{p.account}</bdi> · <bdi dir="ltr">{when(p.at)}</bdi>{p.silent && ` · ${L("לא פרסם יותר משלושה ימים", "nothing for more than three days")}`}</li>)}
-              </ul>
-            </div>
-          )}
+          <div className="text-gray-500">
+            <p>{L("החשבונות שנקראים, והפוסט האחרון של כל אחד", "The accounts that are read, and the last post of each")}{x.looked_up && ` (${L("נבדק", "looked up")} ${when(x.looked_up)})`}:</p>
+            <ul className="mt-1 space-y-0.5">
+              {x.accounts.map((a) => <li key={a}><bdi dir="ltr">@{a}</bdi>{x.posted?.[a] && <> · <bdi dir="ltr">{when(x.posted[a]!)}</bdi></>}</li>)}
+              {(x.dropped ?? []).map((d) => (
+                <li key={d.name} className="text-amber-300"><bdi dir="ltr">@{d.name}</bdi> · {d.gone || !d.posted ? L("לא נמצא ב־X. החשבון הבא ברשימה נקרא במקומו.", "not found on X. The next on the list is read instead.")
+                  : L(`לא פרסם מאז ${when(d.posted)}. החשבון הבא ברשימה נקרא במקומו.`, `nothing since ${when(d.posted)}. The next on the list is read instead.`)}</li>
+              ))}
+            </ul>
+          </div>
           <div className="flex flex-wrap gap-2 pt-1">
-            {x.connected && <button onClick={checkX} disabled={checking} className={`${btn} bg-blue-600 hover:bg-blue-700`}>{checking ? L("בודק...", "Checking...") : L("בדוק חיבור (10 סנט)", "Test the connection (10 cents)")}</button>}
+            {x.connected && <button onClick={checkX} disabled={checking} className={`${btn} bg-blue-600 hover:bg-blue-700`}>{checking ? L("בודק...", "Checking...") : L("בדוק חיבור (12 סנט)", "Test the connection (12 cents)")}</button>}
             <button onClick={() => setHow(!how)} aria-expanded={how} className={`${btn} ${x.connected ? "bg-gray-800 hover:bg-gray-700" : "bg-blue-600 hover:bg-blue-700"}`}>{L("איך מחברים?", "How to connect")} <span aria-hidden>{how ? "▲" : "▼"}</span></button>
           </div>
           {how && (
