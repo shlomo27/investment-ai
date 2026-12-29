@@ -23,7 +23,7 @@ EXTERNAL_MESSAGE_EN = "You have a new investment update. Please log in to view d
 
 
 def _push_data(
-    recommendation_id: Optional[int], notification_id: Optional[int]
+    recommendation_id: Optional[int], notification_id: Optional[int], path: Optional[str] = None
 ) -> Dict[str, str]:
     """Build the FCM data payload that tells the app where to land.
 
@@ -38,6 +38,8 @@ def _push_data(
     if recommendation_id is not None:
         data["recommendation_id"] = str(recommendation_id)
         data["path"] = f"/research/{recommendation_id}"
+    elif path:
+        data["path"] = path
     if notification_id is not None:
         data["notification_id"] = str(notification_id)
     return data
@@ -257,6 +259,7 @@ class NotificationService:
                         user, db, title=p_title, body=p_body,
                         recommendation_id=recommendation_id,
                         notification_id=notification.id,
+                        path="/recommendations" if (internal_detail or {}).get("trigger") == "MONTHLY_LIST" else None,
                     )
                     await record_delivery("push", bool(success))
                     if success:
@@ -438,7 +441,7 @@ class NotificationService:
 
     async def _push_to_user(self, user: User, db: Optional[AsyncSession], title: str, body: str,
                             recommendation_id: Optional[int] = None,
-                            notification_id: Optional[int] = None) -> bool:
+                            notification_id: Optional[int] = None, path: Optional[str] = None) -> bool:
         """Send to every device the user is signed in on. Devices FCM no
         longer knows (app removed, signed out) are dropped from the list."""
         tokens = push_tokens_of(user)
@@ -447,7 +450,7 @@ class NotificationService:
         for tok in tokens:
             res = await self._send_push(push_token=tok, title=title, body=body,
                                         recommendation_id=recommendation_id,
-                                        notification_id=notification_id, dead=dead)
+                                        notification_id=notification_id, dead=dead, path=path)
             ok = ok or res
         if dead:
             alive = [t for t in tokens if t not in dead]
@@ -470,6 +473,7 @@ class NotificationService:
         recommendation_id: Optional[int] = None,
         notification_id: Optional[int] = None,
         dead: Optional[List[str]] = None,
+        path: Optional[str] = None,
     ) -> bool:
         """Send Firebase Cloud Messaging push notification.
 
@@ -504,7 +508,7 @@ class NotificationService:
                     body=body,
                 ),
                 token=push_token,
-                data=_push_data(recommendation_id, notification_id),
+                data=_push_data(recommendation_id, notification_id, path),
             )
 
             import asyncio

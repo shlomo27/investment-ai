@@ -128,15 +128,16 @@ async def get_explanation(
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
     """What the company has going for it, what could hurt it and what to look at
-    next, in the reader's language. For the stocks they follow or hold, and for
-    subscribers any stock that was explained."""
+    next, in the reader's language. For the stocks they follow or hold or see on
+    the month's list, and for subscribers any stock that was explained."""
     from app.db.models.portfolio import Portfolio
-    from app.services import explanations
+    from app.services import explanations, monthly_list
     from app.workers.cost_guard import budget_exceeded
     symbol = symbol.upper()
     mine = (await db.execute(select(Watchlist.id).where(
         Watchlist.user_id == current_user.id, Watchlist.symbol == symbol))).first() or (await db.execute(
-            select(Portfolio.id).where(Portfolio.user_id == current_user.id, Portfolio.symbol == symbol, Portfolio.quantity > 0))).first()
+            select(Portfolio.id).where(Portfolio.user_id == current_user.id, Portfolio.symbol == symbol, Portfolio.quantity > 0))).first() \
+        or symbol in await monthly_list.visible(db, current_user)
     if not mine and not entitlements_for(current_user).full_research:
         raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail={"error": "research_locked"})
     row = (await explanations.newest(db, [symbol], ok_only=True)).get(symbol)

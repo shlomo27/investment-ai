@@ -35,6 +35,7 @@ REQUIRED_JOBS = {
     "scheduled_rec_levels",
     "scheduled_alert_outcomes",
     "scheduled_market_regime",
+    "scheduled_monthly_list",
 }
 
 

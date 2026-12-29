@@ -1,6 +1,7 @@
-"""An explanation of every stock that someone follows or holds.
+"""An explanation of every stock that someone follows or holds, and of the
+stocks of the month.
 
-One explanation of a stock serves everybody who follows it. A new one is
+One explanation of a stock serves everybody who reads it. A new one is
 written when there is none, when the company has filed newer statements, when
 the price has moved far since, or after a month. The computed facts cost
 nothing, the text is one call to a model.
@@ -56,8 +57,8 @@ def due(last, now: datetime, price: Optional[float], statements_to: Optional[dat
 
 
 async def followed(db) -> Dict[str, Dict[str, Any]]:
-    """US companies that someone follows or holds: {symbol: exchange, name,
-    price, and the languages of those people}."""
+    """US companies that someone follows or holds, and those on the month's
+    list: {symbol: exchange, name, price, and the languages of their readers}."""
     from sqlalchemy import select, union
     from app.core.languages import normalize
     from app.db.models.asset import Asset, AssetType
@@ -65,13 +66,14 @@ async def followed(db) -> Dict[str, Dict[str, Any]]:
     from app.db.models.user import User
     from app.db.models.watchlist import Watchlist
     from app.db.seed import FUNDS
-    speak: Dict[str, set] = {}
+    from app.services import monthly_list
+    speak: Dict[str, set] = await monthly_list.to_explain(db)
     for symbol, language in (await db.execute(union(
             select(Watchlist.symbol, User.preferred_language).join(User, User.id == Watchlist.user_id),
             select(Portfolio.symbol, User.preferred_language).join(User, User.id == Portfolio.user_id).where(Portfolio.quantity > 0)))).all():
         speak.setdefault(symbol, set()).add(normalize(language))
     rows = (await db.execute(select(Asset.symbol, Asset.exchange, Asset.name, Asset.last_price, Asset.asset_type)
-                             .where(Asset.symbol.in_(speak)))).all()
+                             .where(Asset.symbol.in_(list(speak))))).all()
     return {r.symbol: {"exchange": r.exchange.value, "name": r.name, "price": r.last_price, "languages": sorted(speak[r.symbol])} for r in rows
             if not r.symbol.endswith(".TA") and r.asset_type != AssetType.ETF and r.symbol not in FUNDS}
 

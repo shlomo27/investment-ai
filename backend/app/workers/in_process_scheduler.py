@@ -1746,6 +1746,24 @@ def create_scheduler(sync_db_url: str) -> AsyncIOScheduler:
         replace_existing=True,
     )
 
+    # The stocks of the month: chosen on the morning after a month's first
+    # session. Tried hourly until noon in case the prices are late, and does
+    # nothing once the month has its list. Then customers are told, each in
+    # the daytime of their part of the world.
+    from app.services.monthly_list import job_announce, job_monthly_list
+    scheduler.add_job(
+        job_monthly_list,
+        CronTrigger(day_of_week="tue-sat", hour="6-11", minute=20, timezone="Asia/Jerusalem"),
+        id="scheduled_monthly_list",
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        job_announce,
+        CronTrigger(minute=6),
+        id="scheduled_monthly_announce",
+        replace_existing=True,
+    )
+
     # News & social watcher — every 30 minutes
     from app.workers.news_watcher import job_watch_news
     scheduler.add_job(

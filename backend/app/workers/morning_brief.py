@@ -1,5 +1,5 @@
 """The morning brief: what Wall Street did in its last session, how the stocks
-the user follows or holds moved, and which of them changed technical signal.
+the user follows or holds moved, and what happened on their charts.
 
 Sent once per US session, at 08:00 in the reader's part of the world, Tuesday
 to Saturday (the mornings after Monday–Friday sessions). A Monday holiday
@@ -178,6 +178,59 @@ T: Dict[str, Dict[str, str]] = {
 }
 
 
+#: What a stock did on its chart that day (services/situation.py). It takes the
+#: place of the technical signal for everyone who has the stocks of the month.
+EVENTS: Dict[str, Dict[str, str]] = {
+    "en": {"breaks_support": "fell below its support ({p})", "back_above_support": "back above its support ({p})",
+           "touches_support": "touched its support ({p})", "breaks_resistance": "rose above its resistance ({p})",
+           "back_below_resistance": "back below its resistance ({p})", "touches_resistance": "touched its resistance ({p})",
+           "enters_bull": "entered the bull zone", "enters_bear": "entered the bear zone"},
+    "he": {"breaks_support": "ירדה מתחת לתמיכה ({p})", "back_above_support": "חזרה מעל התמיכה ({p})",
+           "touches_support": "נגעה בתמיכה ({p})", "breaks_resistance": "עלתה מעל ההתנגדות ({p})",
+           "back_below_resistance": "חזרה מתחת להתנגדות ({p})", "touches_resistance": "נגעה בהתנגדות ({p})",
+           "enters_bull": "נכנסה לאזור שורי", "enters_bear": "נכנסה לאזור דובי"},
+    "de": {"breaks_support": "unter die Unterstützung gefallen ({p})", "back_above_support": "wieder über der Unterstützung ({p})",
+           "touches_support": "hat die Unterstützung berührt ({p})", "breaks_resistance": "über den Widerstand gestiegen ({p})",
+           "back_below_resistance": "wieder unter dem Widerstand ({p})", "touches_resistance": "hat den Widerstand berührt ({p})",
+           "enters_bull": "in die Bullenzone eingetreten", "enters_bear": "in die Bärenzone eingetreten"},
+    "es": {"breaks_support": "cayó por debajo del soporte ({p})", "back_above_support": "de nuevo sobre el soporte ({p})",
+           "touches_support": "tocó el soporte ({p})", "breaks_resistance": "superó la resistencia ({p})",
+           "back_below_resistance": "de nuevo bajo la resistencia ({p})", "touches_resistance": "tocó la resistencia ({p})",
+           "enters_bull": "entró en zona alcista", "enters_bear": "entró en zona bajista"},
+    "pt-BR": {"breaks_support": "caiu abaixo do suporte ({p})", "back_above_support": "de volta acima do suporte ({p})",
+              "touches_support": "tocou o suporte ({p})", "breaks_resistance": "superou a resistência ({p})",
+              "back_below_resistance": "de volta abaixo da resistência ({p})", "touches_resistance": "tocou a resistência ({p})",
+              "enters_bull": "entrou na zona de alta", "enters_bear": "entrou na zona de baixa"},
+    "fr": {"breaks_support": "passée sous son support ({p})", "back_above_support": "repassée au-dessus du support ({p})",
+           "touches_support": "a touché son support ({p})", "breaks_resistance": "passée au-dessus de sa résistance ({p})",
+           "back_below_resistance": "repassée sous la résistance ({p})", "touches_resistance": "a touché sa résistance ({p})",
+           "enters_bull": "entrée en zone haussière", "enters_bear": "entrée en zone baissière"},
+    "ar": {"breaks_support": "هبط دون الدعم ({p})", "back_above_support": "عاد فوق الدعم ({p})",
+           "touches_support": "لامس الدعم ({p})", "breaks_resistance": "تجاوز المقاومة ({p})",
+           "back_below_resistance": "عاد دون المقاومة ({p})", "touches_resistance": "لامس المقاومة ({p})",
+           "enters_bull": "دخل المنطقة الصاعدة", "enters_bear": "دخل المنطقة الهابطة"},
+    "it": {"breaks_support": "sceso sotto il supporto ({p})", "back_above_support": "tornato sopra il supporto ({p})",
+           "touches_support": "ha toccato il supporto ({p})", "breaks_resistance": "salito sopra la resistenza ({p})",
+           "back_below_resistance": "tornato sotto la resistenza ({p})", "touches_resistance": "ha toccato la resistenza ({p})",
+           "enters_bull": "entrato in zona rialzista", "enters_bear": "entrato in zona ribassista"},
+    "ko": {"breaks_support": "지지선 아래로 하락 ({p})", "back_above_support": "지지선 위로 회복 ({p})",
+           "touches_support": "지지선에 닿음 ({p})", "breaks_resistance": "저항선 위로 상승 ({p})",
+           "back_below_resistance": "저항선 아래로 복귀 ({p})", "touches_resistance": "저항선에 닿음 ({p})",
+           "enters_bull": "강세 구간 진입", "enters_bear": "약세 구간 진입"},
+    "ja": {"breaks_support": "支持線を下回る（{p}）", "back_above_support": "支持線の上に戻る（{p}）",
+           "touches_support": "支持線に接触（{p}）", "breaks_resistance": "抵抗線を上回る（{p}）",
+           "back_below_resistance": "抵抗線の下に戻る（{p}）", "touches_resistance": "抵抗線に接触（{p}）",
+           "enters_bull": "強気ゾーンに入る", "enters_bear": "弱気ゾーンに入る"},
+}
+
+
+def _event(lang: str, s: Optional[dict], session: str) -> Optional[str]:
+    """What the stock did on its chart in this session, if anything."""
+    if not s or not s.get("event") or s.get("event_day") != session:
+        return None
+    return EVENTS[lang][s["event"]].format(p=f"${s['event_level']:,.2f}")
+
+
 def _lang(code: Optional[str]) -> str:
     from app.core.languages import normalize
 
@@ -236,7 +289,8 @@ def compose(lang: str, session: str, moves: Dict[str, dict], regime: Optional[st
             stocks: List[dict]) -> str:
     """One user's brief. `stocks`: [{"symbol", "signal", "stop", "was"}], where
     `was` is the signal before a change since their last brief. Changed stocks
-    come first: this is the only place a change is reported."""
+    come first: this is the only place a change is reported. With a
+    "situation" the stock's day on the chart is told instead of a signal."""
     t = T[lang]
     head = t["head"].format(date=_date(session, lang))
     idx = " · ".join(f"{name} {_pct(moves[sym]['pct'])}" for sym, name in INDEXES if sym in moves)
@@ -249,13 +303,15 @@ def compose(lang: str, session: str, moves: Dict[str, dict], regime: Optional[st
         m = moves.get(s["symbol"])
         if not m:
             continue
-        side = _side(s.get("signal"))
+        told = _event(lang, s["situation"], session) if "situation" in s else None
+        side = _side(s.get("signal")) if "situation" not in s else None
         was = _side(s.get("was"))
-        changed = bool(side and was and was != side)
+        changed = bool(told or side and was and was != side)
         rows.append((changed, abs(m["pct"]),
-                     f"{s['symbol']} {_pct(m['pct'])} ${m['close']:,.2f}"
+                     ("📍 " if told else "🔄 " if changed else "") + f"{s['symbol']} {_pct(m['pct'])} ${m['close']:,.2f}"
+                     + (f" · {told}" if told else "")
                      + (f" · {t[side]}" if side else "")
-                     + (f" {t['was'].format(prev=t[was])}" if changed else "")))
+                     + (f" {t['was'].format(prev=t[was])}" if changed and side else "")))
         stop = s.get("stop")
         if stop and m["close"]:
             gap = (m["close"] - stop) / m["close"] * 100
@@ -269,7 +325,7 @@ def compose(lang: str, session: str, moves: Dict[str, dict], regime: Optional[st
         rows.sort(key=lambda r: (-r[0], -r[1]))
         shown = max(MAX_STOCKS, sum(r[0] for r in rows))
         lines.append(t["yours"])
-        lines += [("🔄 " if r[0] else "") + r[2] for r in rows[:shown]]
+        lines += [r[2] for r in rows[:shown]]
         if len(rows) > shown:
             lines.append(t["more"].format(n=len(rows) - shown))
         lines += warnings
@@ -362,12 +418,26 @@ async def send_morning_briefs(now: Optional[datetime] = None, only_user: Optiona
     except Exception as exc:
         logger.warning(f"[brief] signals unavailable: {exc}")
 
+    # Whoever has the stocks of the month reads the chart in the new way.
+    from app.services import monthly_list, situation
+    async with AsyncSessionLocal() as db:
+        opened = await monthly_list.latest(db, published=True) is not None
+        chosen = opened or await monthly_list.latest(db) is not None
+    new_look = {u.id for u in users if opened or chosen and u.is_admin}
+    charts: Dict[str, dict] = {}
+    if new_look:
+        try:
+            charts = await situation.of([sym for uid, sym, _ in follows if uid in new_look])
+        except Exception as exc:
+            logger.warning(f"[brief] charts unavailable: {exc}")
+
     by_user: Dict[int, List[dict]] = {}
     for uid, sym, ta in follows:
         by_user.setdefault(uid, []).append({
             "symbol": sym, "stop": stops.get(sym),
             # The confirmed signal, the one a change is counted from.
-            "signal": signals.get(sym) or ((ta or {}).get("timing_signal") if isinstance(ta, dict) else None)})
+            "signal": signals.get(sym) or ((ta or {}).get("timing_signal") if isinstance(ta, dict) else None),
+            **({"situation": charts.get(sym)} if uid in new_look else {})})
 
     svc = NotificationService()
     sent = 0

@@ -8,6 +8,7 @@ from app.db.models.watchlist import Watchlist
 from app.db.models.portfolio_history import PortfolioHistory
 from app.db.models.experiment import Experiment, ExperimentPick, ReplayPick
 from app.db.models.explanation import StockExplanation
+from app.db.models.monthly_list import MonthlyList
 
 __all__ = [
     "User", "RiskProfile",
@@ -20,4 +21,5 @@ __all__ = [
     "PortfolioHistory",
     "Experiment", "ExperimentPick", "ReplayPick",
     "StockExplanation",
+    "MonthlyList",
 ]
