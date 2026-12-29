@@ -108,7 +108,7 @@ const NextSteps: React.FC = () => {
   const steps = [
     t("Read the explanation of a stock that interests you, and what to watch out for.", "קרא את ההסבר והאזהרות של מניה שמעניינת אותך."),
     t("Tap Follow. It is added to your watchlist.", "לחץ \"עקוב\". היא תתווסף למעקב שלך."),
-    t("From then on we tell you every morning what happened to it, and right away when there is important news.", "מאותו רגע נעדכן אותך בכל בוקר מה קרה לה, ומיד כשיש חדשות חשובות."),
+    t("From then on we tell you every morning what happened to it, and right away when there is important news or an unusual move.", "מאותו רגע נעדכן אותך בכל בוקר מה קרה לה, ומיד כשיש חדשות חשובות או תנועה חריגה במחיר."),
   ];
   return (
     <div className="rounded-2xl border border-blue-800/60 bg-blue-950/30 p-4 text-sm">

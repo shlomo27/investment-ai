@@ -6,6 +6,7 @@ import ExperimentPanel from "../components/Admin/ExperimentPanel";
 import DuelPanel from "../components/Admin/DuelPanel";
 import ExplanationsPanel from "../components/Admin/ExplanationsPanel";
 import MonthlyListPanel from "../components/Admin/MonthlyListPanel";
+import QuickAlertsPanel from "../components/Admin/QuickAlertsPanel";
 import EvidenceTestPanel from "../components/Admin/EvidenceTestPanel";
 import QualityTestsPanel from "../components/Admin/QualityTestsPanel";
 import OutcomeAuditPanel from "../components/Admin/OutcomeAuditPanel";
@@ -593,6 +594,7 @@ const FundDashboard: React.FC = () => {
       {/* Demand first: who signed up and who keeps coming back. */}
       <UserStatsPanel />
       <MonthlyListPanel />
+      <QuickAlertsPanel />
       <ExplanationsPanel />
 
       {/* The tests of the system as it was before the monthly list. Kept, out
@@ -893,16 +895,16 @@ const FundDashboard: React.FC = () => {
               )}
             </div>
 
-            {/* The news and social pass. It bills per call, so the pause
-                stops it deliberately — say that, rather than letting "no
-                social alerts" read as a fault. */}
+            {/* Reading the news bills per call, so the pause stops it
+                deliberately — say that, rather than letting "no news alerts"
+                read as a fault. */}
             <div className="mt-4 pt-4 border-t border-gray-800">
               <p className="text-sm text-gray-300">
-                {t("News and social scan (paid)", "סריקת חדשות ורשתות חברתיות (בתשלום)")}
+                {isHe ? "סריקת חדשות, כל חצי שעה (בתשלום)" : "News scan, every half hour (paid)"}
               </p>
               {taScan?.analyses_paused ? (
                 <p className="text-xs text-yellow-400 mt-1">
-                  {t("Currently paused — it runs paid X searches, so it stops with the other analyses.", "מושהית כרגע — היא מבצעת חיפושי X בתשלום, ולכן נעצרת יחד עם שאר הניתוחים.")}
+                  {isHe ? "מושהית כרגע: קריאת החדשות עולה כסף, ולכן היא נעצרת יחד עם שאר הניתוחים." : "Paused for now: reading the news costs money, so it stops with the other analyses."}
                 </p>
               ) : !taScan?.news_scan ? (
                 <p className="text-xs text-gray-500 mt-1">
@@ -919,11 +921,8 @@ const FundDashboard: React.FC = () => {
                       : "—"}
                   </p>
                   <p className="text-xs text-gray-500 mt-1">
-                    {t("{symbols} symbols · {news} news alerts · {buzz} X buzz alerts",
-                        "{symbols} מניות · {news} התראות חדשות · {buzz} התראות באז ב-X",
-                        { symbols: taScan.news_scan.symbols ?? 0,
-                          news: taScan.news_scan.news_alerts ?? 0,
-                          buzz: taScan.news_scan.buzz_alerts ?? 0 })}
+                    {isHe ? `${taScan.news_scan.symbols ?? 0} מניות · ${taScan.news_scan.news_alerts ?? 0} התראות חדשות`
+                          : `${taScan.news_scan.symbols ?? 0} stocks · ${taScan.news_scan.news_alerts ?? 0} news alerts`}
                   </p>
                 </>
               )}

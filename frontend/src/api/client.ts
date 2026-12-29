@@ -840,7 +840,6 @@ export const marketApi = {
       minutes_ago?: number | null;
       symbols?: number;
       news_alerts?: number;
-      buzz_alerts?: number;
       paused?: boolean;
     } | null;
   }> => {
@@ -1099,6 +1098,28 @@ export const monthlyApi = {
   results: async (): Promise<MonthlyResults> => (await api.get("/monthly-list/results", { timeout: 120000 })).data,
   make: async (): Promise<void> => { await api.post("/monthly-list/make"); },
   open: async (open: boolean): Promise<void> => { await api.post("/monthly-list/open", { open }); },
+};
+
+// ─── Quick alerts, for the admin ──────────────────────────────────────────────
+
+export type XTrouble = "key" | "credits" | "access" | "busy" | "query" | "network" | "no key";
+/** The connection to X: backend services/market_data/x_posts.py. */
+export type XState = { connected: boolean; accounts: string[]; known: string[]; last: { ok: boolean; why: XTrouble | ""; said: string; at: string } | null;
+  /** Dollars this month, and posts today and still to be read today. */ spent: number; cap: number; today: number; left: number };
+export type QuickAlerts = {
+  /** Minutes between two looks. */ every: number;
+  last: { at: string; stocks: number; x?: { read?: number; told?: number; off?: string; down?: XTrouble; failed?: string };
+    moves?: { part?: "before" | "in" | "after" | null; priced?: number; market?: number; told?: number; failed?: string;
+      top?: Array<{ symbol: string; move: number; times: number }> } } | null;
+  alerts: Array<{ at: string; kind: "move" | "x"; symbol: string; text: string; users: number }>;
+  x: XState;
+};
+export type XCheck = { ok: boolean; why: XTrouble | ""; said: string; state: XState; posts: Array<{ account: string | null; text: string; at: string; url: string }> };
+
+export const quickAlertsApi = {
+  admin: async (): Promise<QuickAlerts> => (await api.get("/quick-alerts/admin")).data,
+  /** Reads ten posts, five cents. */
+  checkX: async (): Promise<XCheck> => (await api.post("/quick-alerts/x-check", undefined, { timeout: 45000 })).data,
 };
 
 // ─── Performance API ──────────────────────────────────────────────────────────
