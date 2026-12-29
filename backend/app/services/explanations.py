@@ -19,8 +19,10 @@ from app.core.config import settings
 
 logger = structlog.get_logger()
 
-#: Of the way explanations are written. A text of another version is written again.
-VERSION = 3
+#: Of the way explanations are written. A text of another version is written
+#: again. The fourth changed only how a loss is told, so the third stays good
+#: for a company that earns money.
+VERSION = 4
 MAX_AGE_DAYS = 30
 #: A move this large makes the text read as if nothing had happened. Not more
 #: often than every few days, whatever the price does.
@@ -47,7 +49,8 @@ def due(last, now: datetime, price: Optional[float], statements_to: Optional[dat
     age = now - _utc(last.created_at)
     if last.status != "ok":
         return "new" if age >= timedelta(days=RETRY_DAYS) else None
-    if (last.facts or {}).get("v") != VERSION:
+    facts = last.facts or {}
+    if facts.get("v") != VERSION and not (facts.get("v") == 3 and (facts.get("profit_margin") or 0) >= 0):
         return "better"
     if statements_to and (last.statements_to is None or statements_to > last.statements_to):
         return "results"

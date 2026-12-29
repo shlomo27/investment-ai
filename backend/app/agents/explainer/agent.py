@@ -180,7 +180,10 @@ def evidence(data: Dict[str, Any], about: Dict[str, Any]) -> str:
             out.append(f"Last four quarters: {said(now)}. The four before: {said(before)}.")
     if data.get("profit_margin") is not None:
         kept = data["profit_margin"] * 100
-        out.append(f"Of each $100 of sales it {f'kept ${kept:.1f} as profit' if kept >= 0 else f'lost ${-kept:.1f}'} ({abs(kept):.1f}%).")
+        # Both sides of a loss: told only that it lost 110 of each 100, a text
+        # made it "spends 110", which is about half of what it spends.
+        out.append(f"Of each $100 of sales it kept ${kept:.1f} as profit ({kept:.1f}%)." if kept >= 0
+                   else f"For each $100 of sales its costs were ${100 - kept:.1f}, so it lost ${-kept:.1f} ({-kept:.1f}%).")
     beaten = [r["surprise_pct"] for r in (data.get("earnings_data") or {}).get("earnings_history") or [] if r.get("surprise_pct") is not None]
     if len(beaten) >= 2:
         out.append(f"It earned more than the analysts expected in {sum(b > 0 for b in beaten)} of the last {len(beaten)} quarters.")
@@ -308,6 +311,20 @@ def turned_around(sentence: str, supplied: str) -> bool:
     return bool(_FASTER.search(sentence) and (down or level)) or bool(_SLOWER.search(sentence) and up)
 
 
+_SPENDS = re.compile(r"\b(spen(d|ds|t|ding)|costs?|pays?( out)?|goes out|going out)\b", re.I)
+_LOSES = re.compile(r"\b(los(e|es|ing|s|ses)|lost)\b", re.I)
+
+
+def loss_as_cost(sentence: str, supplied: str) -> bool:
+    """Whether it gives what the company loses as what it spends: "it spends
+    $110 for each $100 of sales" about one that spends 210 and loses 110."""
+    m = re.search(r"For each \$100 of sales its costs were \$([\d.]+), so it lost \$([\d.]+)", supplied)
+    if not m or not _SPENDS.search(sentence) or _LOSES.search(sentence):
+        return False
+    near = lambda x: any(kind != "%" and abs(v - float(x)) <= max(slack, 1) for kind, v, slack in _values(sentence))  # noqa: E731
+    return near(m[2]) and not near(m[1])
+
+
 def checked(answer: Dict[str, Any], supplied: str) -> Tuple[Dict[str, Any], List[str], List[str]]:
     """The answer without what the data does not support; what was removed; and
     what should be said better: too long, or an analyst's word."""
@@ -321,8 +338,11 @@ def checked(answer: Dict[str, Any], supplied: str) -> Tuple[Dict[str, Any], List
             if not s or s.lower() in ("null", "none"):
                 continue
             wrong = unsupported(s, source)
-            if wrong or _ADVICE.search(s) or turned_around(s, supplied):
-                removed.append(f"{s} [{'not in the lines named: ' + ', '.join(wrong) if wrong else 'advice' if _ADVICE.search(s) else 'the data says the opposite about growth'}]")
+            why = ("not in the lines named: " + ", ".join(wrong) if wrong else "advice" if _ADVICE.search(s)
+                   else "the data says the opposite about growth" if turned_around(s, supplied)
+                   else "that is what it loses, not what it spends" if loss_as_cost(s, supplied) else None)
+            if why:
+                removed.append(f"{s} [{why}]")
             else:
                 kept.append(s)
         out = " ".join(kept)
@@ -399,7 +419,7 @@ Respond ONLY with the same JSON: the same keys, the same number of items, every 
 
 SAY_MORE = {
     "he": """- עברית פשוטה ויומיומית: מכירות, רווח, רבעון, דוח, חוב, מזומן. לא "הכנסות נטו", לא "המטרה הממוצעת".
-- "The analysts' average target" הוא "יעד המחיר הממוצע של האנליסטים". "The next results" הוא "הדוח הבא". "Kept $28 of each $100 of sales as profit" הוא "מכל 100 דולר של מכירות נשארים לה 28 דולר רווח". "It bought back its own shares" הוא "היא קנתה בחזרה מניות של עצמה". "You pay 38 dollars for each dollar it earned" הוא "משלמים 38 דולר על כל דולר שהיא מרוויחה בשנה".
+- "The analysts' average target" הוא "יעד המחיר הממוצע של האנליסטים". "The next results" הוא "הדוח הבא". "Kept $28 of each $100 of sales as profit" הוא "מכל 100 דולר של מכירות נשארים לה 28 דולר רווח". "For each $100 of sales its costs were $210, so it lost $110" הוא "על כל 100 דולר של מכירות היו לה הוצאות של 210 דולר, כלומר היא הפסידה 110". "It bought back its own shares" הוא "היא קנתה בחזרה מניות של עצמה". "You pay 38 dollars for each dollar it earned" הוא "משלמים 38 דולר על כל דולר שהיא מרוויחה בשנה".
 - לא לפתוח משפט במילה באותיות לועזיות: לכתוב "החברה" או להפוך את הסדר.""",
     "ar": "- Do not open a sentence with a word in Latin letters: write \"the company\" in Arabic, or turn the order around.",
 }
@@ -424,6 +444,23 @@ def new_numbers(said: str, original: str, language: str) -> List[str]:
         if not any(v <= 12 or any(abs(v - h) < 1e-9 for h in have) for v in read):
             out.append(d)
     return out
+
+
+#: A loss, in each language.
+_LOSS = {
+    "he": r"הפסד|הפסיד|מפסיד|מאבד|איבד|אובד", "ar": r"خسر|خسار|فقد", "de": r"verl(ier|or|ust)", "es": r"p[eé]rd|pierd", "fr": r"perd|perte|déficit",
+    "it": r"perd|persa|perso", "pt-BR": r"perd|prejuízo", "ko": r"손실|적자|잃|손해", "ja": r"損|赤字|失",
+}
+
+
+def losses_gone(said: Dict[str, Any], original: Dict[str, Any], language: str) -> List[str]:
+    """What the original says is lost and the other language does not."""
+    word = re.compile(_LOSS[language], re.I) if language in _LOSS else None
+    if word is None:
+        return []
+    pairs = [(original.get(k), said.get(k)) for k in ("business", "summary", "price")]
+    pairs += [p for k in ("strengths", "risks", "watch") for p in zip(original[k], said[k])]
+    return [a for a, b in pairs if a and _LOSES.search(a) and not word.search(str(b or ""))]
 
 
 class ExplainerAgent:
@@ -530,13 +567,15 @@ class ExplainerAgent:
                 problem = "The answer did not have the same keys and the same number of items."
             else:
                 extra = new_numbers(json.dumps({k: said.get(k) for k in plain}, ensure_ascii=False), original, language)
-                if not extra:
+                gone = losses_gone(said, plain, language)
+                if not extra and not gone:
                     s = lambda v: str(v).strip() if v else None  # noqa: E731
                     return {"cost_usd": round(cost, 4), "text": {
                         "business": s(said.get("business")), "summary": s(said["summary"]), "price": s(said.get("price")),
                         "strengths": [str(x).strip() for x in said["strengths"]], "risks": [str(x).strip() for x in said["risks"]],
                         "watch": [{"text": str(x).strip(), "date": w.get("date")} for x, w in zip(said["watch"], text.get("watch") or [])]}}
-                problem = "These numbers are not in the original: " + ", ".join(extra[:8])
+                problem = " ".join((["These numbers are not in the original: " + ", ".join(extra[:8]) + "."] if extra else [])
+                                   + (["A loss is not what is spent. Say that it loses: " + " / ".join(gone[:4])] if gone else []))
             messages = [*first, reply, HumanMessage(content=problem + " Answer again, complete.")]
         raise ValueError(f"not said in {language}: {problem[:200]}")
 
