@@ -37,7 +37,7 @@ const Navbar: React.FC = () => {
 
       <div className="flex items-center gap-2 md:gap-4 shrink-0">
         <Link
-          to="/recommendations"
+          to="/recommendations?view=inbox"
           className="relative p-2 text-gray-400 hover:text-white"
         >
           <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">

@@ -3,6 +3,7 @@ The stocks of the month, and where stocks stand on their charts.
 GET /monthly-list/, GET /monthly-list/situations, and for the admin
 GET /monthly-list/admin, GET /monthly-list/results, POST /monthly-list/make, POST /monthly-list/open
 """
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict
 
@@ -37,7 +38,7 @@ async def the_list(user: User = Depends(get_current_active_user), db: AsyncSessi
 @router.get("/situations")
 async def situations(symbols: str = Query(..., max_length=900), user: User = Depends(get_current_active_user)) -> Dict[str, Any]:
     """Where each of these stocks stands at the last close."""
-    names = [s.strip().upper() for s in symbols.split(",") if s.strip()][:80]
+    names = [s for s in (x.strip().upper() for x in symbols.split(",")) if re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,9}", s)][:80]
     return {"situations": await situation.of(names)}
 
 

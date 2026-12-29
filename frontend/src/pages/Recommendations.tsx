@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useT, useDir , useLocale} from "../i18n/t";
 import type { TFunction } from "../i18n/t";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useAppDispatch, useAppSelector } from "../store";
 import {
   fetchInbox,
@@ -195,6 +195,9 @@ const Recommendations: React.FC = () => {
   const old = !newLook || !!user?.is_admin;
   const [chosenView, setView] = useState<"list" | "inbox" | "signals" | "scanlog" | null>(null);
   const view = chosenView ?? (newLook ? "list" : "signals");
+  // The bell and the links to the inbox open it, however often they are tapped.
+  const { search, key: visit } = useLocation();
+  useEffect(() => { if (new URLSearchParams(search).get("view") === "inbox") setView("inbox"); }, [search, visit]);
   const [scanLog, setScanLog] = useState<Awaited<ReturnType<typeof recommendationsApi.getScanActivity>> | null>(null);
   const [scanLogLoading, setScanLogLoading] = useState(false);
   const [expandedLog, setExpandedLog] = useState<number | null>(null);

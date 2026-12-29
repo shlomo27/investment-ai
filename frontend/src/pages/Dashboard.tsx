@@ -123,7 +123,7 @@ const Dashboard: React.FC = () => {
         )}
         {unreadCount > 0 && (
           <Link
-            to="/recommendations"
+            to="/recommendations?view=inbox"
             className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-xl text-sm font-medium"
           >
             <span className="bg-red-500 text-white text-xs rounded-full px-1.5 py-0.5">{unreadCount}</span>
@@ -140,7 +140,7 @@ const Dashboard: React.FC = () => {
           { to: "/watchlist", value: watch === null ? "…" : watched.length, label: t("Following", "במעקב"), cls: "text-white" },
           newLook ? { to: "/recommendations", value: list?.size ?? "…", label: t("Stocks of the month", "מניות החודש"), cls: "text-white" }
             : { to: "/recommendations", value: watch === null ? "…" : entryCount, label: t("Followed, positive on both", "מהמעקב, חיוביות בשניהם"), cls: entryCount > 0 ? "text-green-400" : "text-white" },
-          { to: "/recommendations", value: unreadCount ?? 0, label: t("New alerts", "התראות חדשות"), cls: (unreadCount ?? 0) > 0 ? "text-blue-400" : "text-white" },
+          { to: "/recommendations?view=inbox", value: unreadCount ?? 0, label: t("New alerts", "התראות חדשות"), cls: (unreadCount ?? 0) > 0 ? "text-blue-400" : "text-white" },
         ].map((c) => (
           <Link key={c.label} to={c.to} className="bg-gray-900 hover:bg-gray-800 rounded-2xl p-4 border border-gray-800 text-center transition-colors">
             <p className={`text-2xl font-bold num ${c.cls}`}>{c.value}</p>
@@ -224,7 +224,7 @@ const Dashboard: React.FC = () => {
         <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800">
           <div className="flex items-center justify-between mb-4">
             <h2 className="font-bold">{t("Recent Updates", "עדכונים אחרונים")}</h2>
-            <Link to="/recommendations" className="text-blue-400 text-sm hover:text-blue-300">
+            <Link to="/recommendations?view=inbox" className="text-blue-400 text-sm hover:text-blue-300">
               {t("Inbox", "תיבת דואר")}
             </Link>
           </div>

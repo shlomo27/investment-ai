@@ -79,6 +79,7 @@ const Card: React.FC<{ x: MonthlyStock; s?: Situation | null }> = ({ x, s }) => 
           {x.warnings.map((w) => <li key={w} className="text-xs rounded-lg px-2 py-1 bg-amber-950/50 text-amber-200 border border-amber-800/50">⚠️ {warningLabel(t, w)}</li>)}
         </ul>
       )}
+      {x.warnings === null && <p className="mt-3 text-xs text-gray-400">{t("We could not check what to watch out for here.", "לא הצלחנו לבדוק אם יש כאן אזהרות.")}</p>}
       <p className="mt-3 text-sm"><SituationLine s={s} /></p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {tab("why", t("Explanation", "הסבר"))}

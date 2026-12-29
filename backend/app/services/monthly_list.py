@@ -110,14 +110,17 @@ async def _checked(ranked: List[str], sector, company, before, closes, days) -> 
     the list, in front of everyone, for a month."""
     wrong: List[str] = []
     asked: Dict[str, bool] = {}
+    answered = 0
     for _ in range(4):
         got = choose([s for s in ranked if s not in wrong], sector, company, before)
         new = [s for s in got if s not in asked]
         for s, theirs in zip(new, await asyncio.gather(*(asyncio.to_thread(_year_elsewhere, s) for s in new))):
             ours = closes[s][days[-1]] / closes[s][days[-1 - YEAR]]
+            answered += theirs is not None
             asked[s] = theirs is None or theirs <= -1 or 0.75 <= ours / (1 + theirs) <= 1.33
         bad = [s for s in got if not asked[s]]
         if not bad:
+            logger.info("[monthly list] years compared with a second source", stocks=len(asked), answered=answered)
             return got, wrong
         wrong += bad
     raise NotYet(f"prices that another source does not confirm: {', '.join(wrong)}")
@@ -254,6 +257,33 @@ async def dangers(symbol: str, exchange: str, bars: List[Dict[str, Any]]) -> Opt
     except Exception as exc:
         logger.warning("[monthly list] could not look for dangers", symbol=symbol, error=str(exc)[:160] or type(exc).__name__)
         return None
+
+
+async def ask_again(now: Optional[datetime] = None) -> int:
+    """Filings that could not be read when the list was chosen, asked for again
+    in its first days. The only thing about a list that is ever filled in."""
+    from sqlalchemy import select
+    from app.core.database import AsyncSessionLocal
+    from app.db.models.asset import Asset
+    from app.services.market_data.alpaca_service import get_alpaca_service
+    async with AsyncSessionLocal() as db:
+        row = await latest(db)
+        missing = [x["symbol"] for x in row.stocks if x["warnings"] is None] if row else []
+        if not missing or ((now or datetime.now(timezone.utc)).date() - row.chosen_on).days > 7:
+            return 0
+        month, day = row.month, row.chosen_on.isoformat()
+        where = {s: e.value for s, e in (await db.execute(select(Asset.symbol, Asset.exchange).where(Asset.symbol.in_(missing)))).all()}
+    bars = await get_alpaca_service().get_bars_multi(missing, days=420)
+    found = {s: await dangers(s, where.get(s, "NYSE"), [b for b in bars.get(s) or [] if b["date"] <= day]) for s in missing}
+    found = {s: w for s, w in found.items() if w is not None}
+    if found:
+        from app.db.models.monthly_list import MonthlyList
+        async with AsyncSessionLocal() as db:
+            row = await db.get(MonthlyList, month)
+            row.stocks = [{**x, "warnings": found.get(x["symbol"], x["warnings"])} for x in row.stocks]
+            await db.commit()
+    logger.info("[monthly list] dangers asked for again", month=month, missing=len(missing), found=len(found))
+    return len(found)
 
 
 # ── reading it ───────────────────────────────────────────────────────────────
@@ -496,6 +526,11 @@ async def job_monthly_list() -> None:
         return
     if month:
         await job_explanations()
+        return
+    try:
+        await ask_again()
+    except Exception as exc:
+        logger.warning("[monthly list] could not ask again", error=str(exc)[:160])
 
 
 async def job_announce() -> None:

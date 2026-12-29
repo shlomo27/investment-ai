@@ -63,10 +63,10 @@ const ExplanationsPanel: React.FC = () => {
   return (
     <div dir={he ? "rtl" : "ltr"} className="bg-gray-900 rounded-2xl p-5 border border-gray-800 space-y-4 text-xs">
       <div>
-        <h3 className="font-bold text-base">{L("הסבר על המניות במעקב", "The followed stocks, explained")}</h3>
+        <h3 className="font-bold text-base">{L("הסבר על המניות", "The stocks, explained")}</h3>
         <p className="text-gray-500 mt-1 leading-relaxed">
-          {L("כל מניה שמישהו עוקב אחריה מקבלת הסבר בשפה פשוטה: מה טוב, מה מסוכן ומה לבדוק. כל מספר נבדק מול הנתונים לפני שמישהו קורא אותו. ההסבר מתעדכן אחרי דוח חדש, אחרי תנועה גדולה במחיר, או אחרי חודש.",
-             "Every stock someone follows is explained in plain words: what is good, what could hurt and what to look at next. Every number is checked against the data before anyone reads it. It is updated after new results, after a large move, or after a month.")}
+          {L("כל מניה שמישהו עוקב אחריה, וכל מניה מ\"מניות החודש\", מקבלת הסבר בשפה פשוטה: מה טוב, מה מסוכן ומה לבדוק. כל מספר נבדק מול הנתונים לפני שמישהו קורא אותו. ההסבר מתעדכן אחרי דוח חדש, אחרי תנועה גדולה במחיר, או אחרי חודש.",
+             "Every stock someone follows, and every one of the stocks of the month, is explained in plain words: what is good, what could hurt and what to look at next. Every number is checked against the data before anyone reads it. It is updated after new results, after a large move, or after a month.")}
         </p>
       </div>
       {failed === "load" && !data && <p className="text-blue-300">{L("השרת מתעדכן כרגע. המסך ייטען לבד.", "The server is being updated. This will load by itself.")}</p>}
@@ -74,7 +74,7 @@ const ExplanationsPanel: React.FC = () => {
 
       {data && (<>
         <div className="grid grid-cols-3 gap-3 text-center">
-          {([[L("במעקב", "Followed"), data.stocks.length], [L("עם הסבר", "Explained"), ready],
+          {([[L("מניות", "Stocks"), data.stocks.length], [L("עם הסבר", "Explained"), ready],
              [L("AI החודש", "AI this month"), usd(data.spend.total)]] as const).map(([name, v]) => (
             <div key={name} className="bg-gray-800/50 rounded-xl p-3">
               <p className="text-gray-400">{name}</p>
@@ -109,7 +109,7 @@ const ExplanationsPanel: React.FC = () => {
           <button onClick={() => setAsk("run")} className={`${btn} bg-blue-600 hover:bg-blue-700`}>{L(`כתוב הסבר ל־${data.waiting} מניות`, `Write ${data.waiting} explanations`)} (<bdi dir="ltr">{usd(data.cost_usd)}</bdi>)</button>
         ) : null}
 
-        {data.stocks.length === 0 && <p className="text-gray-400">{L("אף אחד לא עוקב כרגע אחרי מניה אמריקאית.", "Nobody follows a US stock at the moment.")}</p>}
+        {data.stocks.length === 0 && <p className="text-gray-400">{L("אין כרגע מניות להסביר.", "There are no stocks to explain at the moment.")}</p>}
         <div>
           {data.stocks.map((s) => (
             <div key={s.symbol} className="border-t border-gray-800 py-2">
