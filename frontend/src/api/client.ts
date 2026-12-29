@@ -1058,6 +1058,47 @@ export const watchlistApi = {
   },
 };
 
+// ─── Stocks of the month ──────────────────────────────────────────────────────
+
+/** Where a stock stands on its chart at the last close: backend services/situation.py. */
+export type SituationEvent = "breaks_support" | "back_above_support" | "touches_support" | "breaks_resistance"
+  | "back_below_resistance" | "touches_resistance" | "enters_bull" | "enters_bear";
+export type Situation = {
+  as_of: string; price: number; zone: "bull" | "bear";
+  average: { price: number; away_pct: number } | null;
+  support: { price: number; away_pct: number } | null; resistance: { price: number; away_pct: number } | null;
+  event: SituationEvent | null; event_day: string | null; event_level: number | null;
+  /** Of 100 stocks in this situation since 2019, how many were higher three months later. */
+  past: { rose: number; any: number; cases: number } | null;
+};
+export type MonthlyStock = { symbol: string; name: string; sector: string; place: number; rise: number; price: number; since: string; new: boolean;
+  /** null: the filings could not be read. */ warnings: string[] | null };
+/** The newest list this reader may see: backend services/monthly_list.py. */
+export type MonthlyList = { open: boolean; preview: boolean; month: string | null; chosen_on?: string; size?: number; of?: number;
+  stocks: MonthlyStock[]; left: Array<{ symbol: string; name: string }>; more: number };
+export type MonthlyAdmin = { month: string | null; choosing: boolean; chosen_on?: string; open?: boolean; of?: number; size?: number; explained?: number; warned?: number };
+export type MonthlyResults = {
+  months: Array<{ month: string; from: string; to: string; closed: boolean; ours: number; index: number; changes: number; unpriced: number;
+    stocks: Array<{ symbol: string; ours: number; warnings: string[] | null }> }>;
+  line: Array<{ day: string; ours: number; index: number }>; ours: number; index: number; won: number; closed: number;
+  worst: { month: string; ours: number; index: number } | null;
+  warned: { n: number; gap: number } | null; clear: { n: number; gap: number } | null;
+};
+export type ReaderExplanation = ({ status: "ready" } & StockExplanation) | { status: "preparing" | "paused" | "no_data" | "not_covered" };
+
+export const monthlyApi = {
+  list: async (): Promise<MonthlyList> => (await api.get("/monthly-list/")).data,
+  /** Of up to 80 stocks. One without a year of prices is left out. */
+  situations: async (symbols: string[]): Promise<Record<string, Situation>> =>
+    symbols.length ? (await api.get("/monthly-list/situations", { params: { symbols: symbols.join(",") }, timeout: 60000 })).data.situations : {},
+  explanation: async (symbol: string): Promise<ReaderExplanation> =>
+    (await api.get(`/watchlist/explanations/${encodeURIComponent(symbol)}`, { timeout: 90000 })).data,
+  admin: async (): Promise<MonthlyAdmin> => (await api.get("/monthly-list/admin")).data,
+  results: async (): Promise<MonthlyResults> => (await api.get("/monthly-list/results", { timeout: 120000 })).data,
+  make: async (): Promise<void> => { await api.post("/monthly-list/make"); },
+  open: async (open: boolean): Promise<void> => { await api.post("/monthly-list/open", { open }); },
+};
+
 // ─── Performance API ──────────────────────────────────────────────────────────
 
 /** A company explained to someone who follows it: backend services/explanations.py. */

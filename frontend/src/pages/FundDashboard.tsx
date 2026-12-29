@@ -5,6 +5,7 @@ import EvidencePanel from "../components/Admin/EvidencePanel";
 import ExperimentPanel from "../components/Admin/ExperimentPanel";
 import DuelPanel from "../components/Admin/DuelPanel";
 import ExplanationsPanel from "../components/Admin/ExplanationsPanel";
+import MonthlyListPanel from "../components/Admin/MonthlyListPanel";
 import EvidenceTestPanel from "../components/Admin/EvidenceTestPanel";
 import QualityTestsPanel from "../components/Admin/QualityTestsPanel";
 import OutcomeAuditPanel from "../components/Admin/OutcomeAuditPanel";
@@ -313,6 +314,7 @@ const FundDashboard: React.FC = () => {
 
   // Dashboard tab state
   const [activeTab, setActiveTab] = useState<"fund" | "performance" | "sectors" | "earnings" | "compare">("fund");
+  const [archive, setArchive] = useState(false);
 
   // Paper trading state
 
@@ -590,16 +592,25 @@ const FundDashboard: React.FC = () => {
 
       {/* Demand first: who signed up and who keeps coming back. */}
       <UserStatsPanel />
+      <MonthlyListPanel />
       <ExplanationsPanel />
-      <DuelPanel />
 
-      {/* Time machine: how the technical signals did over past years. */}
-      <EvidencePanel />
-      <OutcomeAuditPanel />
-      <QualityTestsPanel />
-      <EvidenceTestPanel />
-      <ExperimentPanel />
-      <SignalBacktestPanel />
+      {/* The tests of the system as it was before the monthly list. Kept, out
+          of the way: each loads only when the archive is opened. */}
+      <div>
+        <button onClick={() => setArchive(!archive)} aria-expanded={archive} className="text-sm text-gray-400 hover:text-gray-200">
+          🗄 {isHe ? "ארכיון: הבדיקות של המערכת הישנה" : "Archive: tests of the old system"} <span aria-hidden className="text-xs">{archive ? "▲" : "▼"}</span>
+        </button>
+      </div>
+      {archive && (<>
+        <DuelPanel />
+        <EvidencePanel />
+        <OutcomeAuditPanel />
+        <QualityTestsPanel />
+        <EvidenceTestPanel />
+        <ExperimentPanel />
+        <SignalBacktestPanel />
+      </>)}
 
       {/* Operational status — what an operator actually needs at a glance */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

@@ -2,6 +2,7 @@ import React from "react";
 import { useT } from "../../i18n/t";
 import { NavLink, useNavigate } from "react-router-dom";
 import { useAppSelector } from "../../store";
+import { useNewLook } from "../../services/monthly";
 
 interface NavItem {
   to: string;
@@ -22,6 +23,9 @@ const CLIENT_ITEMS: NavItem[] = [
   { to: "/watchlist", icon: "👁", label_he: "מעקב", label_en: "Watchlist" },
 ];
 
+/** In the place of the signals, for whoever has the stocks of the month. */
+const STOCKS: NavItem = { to: "/recommendations", icon: "⭐", label_he: "מניות החודש", label_en: "Stocks of the month" };
+
 const Sidebar: React.FC = () => {
   const t = useT();
   const navigate = useNavigate();
@@ -29,6 +33,7 @@ const Sidebar: React.FC = () => {
   const { unreadCount } = useAppSelector((state) => state.notifications);
   const isHe = user?.preferred_language === "he";
   const isAdmin = user?.is_admin ?? false;
+  const items = useNewLook() ? [STOCKS, ...CLIENT_ITEMS.slice(1)] : CLIENT_ITEMS;
 
   const renderItem = (item: NavItem) => (
     <NavLink
@@ -85,7 +90,7 @@ const Sidebar: React.FC = () => {
         <p className="hidden md:block text-xs text-gray-600 uppercase tracking-wider px-3 pb-1 pt-2">
           {t("Client", "לקוח")}
         </p>
-        {CLIENT_ITEMS.map(renderItem)}
+        {items.map(renderItem)}
       </nav>
 
       {/* User Info + Settings */}

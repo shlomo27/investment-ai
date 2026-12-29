@@ -9,6 +9,10 @@ import { fetchCurrentUser } from "../store/slices/authSlice";
 import { useAppDispatch } from "../store";
 import { setFollowed } from "../services/followed";
 import { gateText, stateLabel } from "../i18n/labels";
+import { useNewLook, useSituations } from "../services/monthly";
+import SituationView, { SituationLine } from "../components/Stocks/SituationView";
+import ExplanationBox from "../components/Stocks/ExplanationBox";
+import CandlestickChart from "../components/Charts/CandlestickChart";
 
 const Watchlist: React.FC = () => {
   const t = useT();
@@ -29,6 +33,9 @@ const Watchlist: React.FC = () => {
   const [alertBelow, setAlertBelow] = useState<string>("");
   const [alertSaving, setAlertSaving] = useState(false);
   const [paywallOpen, setPaywallOpen] = useState(false);
+  const newLook = useNewLook();
+  const situations = useSituations(items.map((i) => i.symbol).filter((s) => !s.endsWith(".TA")), newLook);
+  const [explained, setExplained] = useState<number | null>(null);
 
   useEffect(() => {
     fetchWatchlist();
@@ -287,7 +294,9 @@ const Watchlist: React.FC = () => {
                           </span>
                         )}
                       </div>
-                      {tech?.timing_signal && (
+                      {newLook ? !item.symbol.endsWith(".TA") && (
+                        <SituationLine s={situations[item.symbol]} className="text-sm text-end shrink-0 max-w-[60%]" />
+                      ) : tech?.timing_signal && (
                         <span className={`text-sm font-bold text-end shrink-0 max-w-[55%] ${signalColor(tech.timing_signal)}`}>
                           {signalLabel(tech.timing_signal)}
                         </span>
@@ -306,6 +315,15 @@ const Watchlist: React.FC = () => {
                       >
                         🔔
                       </button>
+                      {newLook && !item.symbol.endsWith(".TA") && (
+                        <button
+                          onClick={() => setExplained(explained === item.id ? null : item.id)}
+                          aria-expanded={explained === item.id}
+                          className="text-xs bg-blue-600/20 border border-blue-600/50 text-blue-400 px-3 py-1.5 rounded-lg hover:bg-blue-600/30"
+                        >
+                          {t("Explanation", "הסבר")}
+                        </button>
+                      )}
                       <button
                         onClick={() => handleRunTechnical(item.id)}
                         disabled={technicalLoading === item.id}
@@ -398,9 +416,15 @@ const Watchlist: React.FC = () => {
                   </div>
                 )}
 
+                {explained === item.id && (
+                  <div className="border-t border-gray-800 p-5 bg-gray-800/30"><ExplanationBox symbol={item.symbol} /></div>
+                )}
+
                 {/* Technical Details */}
                 {isExpanded && tech && (
                   <div className="border-t border-gray-800 p-5 bg-gray-800/30">
+                    {newLook && situations[item.symbol] && <div className="mb-5"><SituationView s={situations[item.symbol]!} /></div>}
+                    {newLook && !!tech.price_history?.length && <div className="mb-4 -mx-2"><CandlestickChart ta={tech} symbol={item.symbol} /></div>}
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
                       {[
                         { label: "RSI (14)", value: tech.rsi_14?.toFixed(1) || "N/A", signal: tech.rsi_signal },
@@ -416,7 +440,7 @@ const Watchlist: React.FC = () => {
                       ))}
                     </div>
 
-                    <div className="space-y-2">
+                    {(!newLook || item.symbol.endsWith(".TA")) && <div className="space-y-2">
                       <div className="flex justify-between text-sm">
                         <span className="text-gray-400">{t("Technical Score", "ציון טכני")}</span>
                         <span className="font-bold">{tech.technical_score}/100</span>
@@ -454,7 +478,7 @@ const Watchlist: React.FC = () => {
                           {tech.resistance_levels.map((r) => `${cur(item.symbol)}${r.toFixed(2)}`).join(", ")}
                         </div>
                       )}
-                    </div>
+                    </div>}
                   </div>
                 )}
               </div>

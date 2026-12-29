@@ -18,6 +18,8 @@ import RecommendationCard from "../components/Recommendations/RecommendationCard
 import SortMenu, { SortOption } from "../components/SortMenu";
 import { recTypeLabel, timingLabel } from "../i18n/labels";
 import OutdatedBadge from "../components/OutdatedBadge";
+import MonthlyStocks from "../components/Stocks/MonthlyStocks";
+import { useNewLook } from "../services/monthly";
 
 type DirectionFilter = "ALL" | "LONG" | "ENTRY" | "TECH_BUY";
 
@@ -187,7 +189,12 @@ const Recommendations: React.FC = () => {
   // Signals first: the recommendations are the product, the inbox is a log
   // of what already happened. Landing on the log made a client read
   // history before seeing what is being recommended right now.
-  const [view, setView] = useState<"inbox" | "signals" | "scanlog">("signals");
+  // Whoever has the stocks of the month gets them in the place of the signals;
+  // the old analyses and the scan log stay for the admin.
+  const newLook = useNewLook();
+  const old = !newLook || !!user?.is_admin;
+  const [chosenView, setView] = useState<"list" | "inbox" | "signals" | "scanlog" | null>(null);
+  const view = chosenView ?? (newLook ? "list" : "signals");
   const [scanLog, setScanLog] = useState<Awaited<ReturnType<typeof recommendationsApi.getScanActivity>> | null>(null);
   const [scanLogLoading, setScanLogLoading] = useState(false);
   const [expandedLog, setExpandedLog] = useState<number | null>(null);
@@ -389,6 +396,7 @@ const Recommendations: React.FC = () => {
     if (triggerType === "PRICE_ALERT") return { label: t("Price", "מחיר"), cls: "bg-orange-900/40 text-orange-300" };
     if (triggerType === "NEWS_ALERT") return { label: t("News", "חדשות"), cls: "bg-purple-900/40 text-purple-300" };
     if (triggerType === "EARNINGS") return { label: t("Earnings", "דוח"), cls: "bg-blue-900/40 text-blue-300" };
+    if (triggerType === "MONTHLY_LIST") return { label: t("Stocks of the month", "מניות החודש"), cls: "bg-blue-900/40 text-blue-300" };
     if (triggerType === "MORNING_BRIEF") return { label: t("Morning update", "עדכון בוקר"), cls: "bg-amber-900/40 text-amber-300" };
     return null;
   };
@@ -396,7 +404,7 @@ const Recommendations: React.FC = () => {
   return (
     <div dir={dir} className="space-y-5">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">{t("AI analyses & signals", "ניתוחי AI וסיגנלים")}</h1>
+        <h1 className="text-2xl font-bold">{newLook ? t("Stocks of the month", "מניות החודש") : t("AI analyses & signals", "ניתוחי AI וסיגנלים")}</h1>
         {user?.is_admin && (
           <Link to="/fund" className="text-xs text-gray-400 hover:text-gray-200">
             {t("Dashboard →", "לוח ניהול ←")}
@@ -406,17 +414,27 @@ const Recommendations: React.FC = () => {
 
       {/* Main Tabs */}
       <div className="flex bg-gray-900 rounded-xl p-1 w-fit max-w-full tab-strip">
-        <button
-          onClick={() => setView("signals")}
-          className={`shrink-0 whitespace-nowrap px-3 md:px-5 py-2 rounded-lg text-sm font-medium transition-colors ${view === "signals" ? "bg-blue-600 text-white" : "text-gray-400 hover:text-white"}`}
-        >
-          {t("AI Signals", "סיגנלים AI")}
-          {topPicks.length > 0 && (
-            <span className="ml-2 bg-gray-700 text-gray-300 text-xs rounded-full px-1.5 py-0.5">
-              {topPicks.length}
-            </span>
-          )}
-        </button>
+        {newLook && (
+          <button
+            onClick={() => setView("list")}
+            className={`shrink-0 whitespace-nowrap px-3 md:px-5 py-2 rounded-lg text-sm font-medium transition-colors ${view === "list" ? "bg-blue-600 text-white" : "text-gray-400 hover:text-white"}`}
+          >
+            {t("The list", "הרשימה")}
+          </button>
+        )}
+        {!newLook && (
+          <button
+            onClick={() => setView("signals")}
+            className={`shrink-0 whitespace-nowrap px-3 md:px-5 py-2 rounded-lg text-sm font-medium transition-colors ${view === "signals" ? "bg-blue-600 text-white" : "text-gray-400 hover:text-white"}`}
+          >
+            {t("AI Signals", "סיגנלים AI")}
+            {topPicks.length > 0 && (
+              <span className="ml-2 bg-gray-700 text-gray-300 text-xs rounded-full px-1.5 py-0.5">
+                {topPicks.length}
+              </span>
+            )}
+          </button>
+        )}
         <button
           onClick={() => setView("inbox")}
           className={`shrink-0 whitespace-nowrap px-3 md:px-5 py-2 rounded-lg text-sm font-medium transition-colors ${view === "inbox" ? "bg-blue-600 text-white" : "text-gray-400 hover:text-white"}`}
@@ -426,15 +444,32 @@ const Recommendations: React.FC = () => {
             <span className="ms-2 bg-red-500 text-white text-xs rounded-full px-1.5 py-0.5">{unreadCount}</span>
           )}
         </button>
-        <button
-          onClick={() => setView("scanlog")}
-          className={`shrink-0 whitespace-nowrap px-3 md:px-5 py-2 rounded-lg text-sm font-medium transition-colors ${view === "scanlog" ? "bg-blue-600 text-white" : "text-gray-400 hover:text-white"}`}
-        >
-          {t("Scan Log", "יומן סריקות")}
-        </button>
+        {newLook && old && (
+          <button
+            onClick={() => setView("signals")}
+            className={`shrink-0 whitespace-nowrap px-3 md:px-5 py-2 rounded-lg text-sm font-medium transition-colors ${view === "signals" ? "bg-blue-600 text-white" : "text-gray-400 hover:text-white"}`}
+          >
+            {t("AI Signals", "סיגנלים AI")}
+            {topPicks.length > 0 && (
+              <span className="ml-2 bg-gray-700 text-gray-300 text-xs rounded-full px-1.5 py-0.5">
+                {topPicks.length}
+              </span>
+            )}
+          </button>
+        )}
+        {old && (
+          <button
+            onClick={() => setView("scanlog")}
+            className={`shrink-0 whitespace-nowrap px-3 md:px-5 py-2 rounded-lg text-sm font-medium transition-colors ${view === "scanlog" ? "bg-blue-600 text-white" : "text-gray-400 hover:text-white"}`}
+          >
+            {t("Scan Log", "יומן סריקות")}
+          </button>
+        )}
       </div>
 
-      {(isLoading || (view === "signals" && !recsLoaded)) && (
+      {view === "list" && <MonthlyStocks />}
+
+      {view !== "list" && (isLoading || (view === "signals" && !recsLoaded)) && (
         <div className="space-y-3">
           {[1, 2, 3].map((i) => (
             <div key={i} className="h-24 bg-gray-900 rounded-2xl animate-pulse" />

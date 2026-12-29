@@ -7,6 +7,8 @@ import { fetchInbox, fetchUnreadCount, fetchRecommendations } from "../store/sli
 import { performanceApi, watchlistApi } from "../api/client";
 import { WatchlistItem, Recommendation } from "../types";
 import OutdatedBadge from "../components/OutdatedBadge";
+import { useMonthly, useNewLook, useSituations } from "../services/monthly";
+import { SituationLine } from "../components/Stocks/SituationView";
 
 const Dashboard: React.FC = () => {
   const t = useT();
@@ -82,6 +84,9 @@ const Dashboard: React.FC = () => {
   };
 
   const watched = watch ?? [];
+  const newLook = useNewLook();
+  const { list } = useMonthly();
+  const situations = useSituations(watched.slice(0, 6).map((w) => w.symbol).filter((x) => !x.endsWith(".TA")), newLook);
   const entryCount = watched.filter(isEntry).length;
   const stopRows = watched.map((w) => ({ w, st: stopStatus(w) })).filter((x) => x.st);
 
@@ -133,7 +138,8 @@ const Dashboard: React.FC = () => {
       <div className="grid grid-cols-3 gap-3">
         {[
           { to: "/watchlist", value: watch === null ? "…" : watched.length, label: t("Following", "במעקב"), cls: "text-white" },
-          { to: "/recommendations", value: watch === null ? "…" : entryCount, label: t("Followed, positive on both", "מהמעקב, חיוביות בשניהם"), cls: entryCount > 0 ? "text-green-400" : "text-white" },
+          newLook ? { to: "/recommendations", value: list?.size ?? "…", label: t("Stocks of the month", "מניות החודש"), cls: "text-white" }
+            : { to: "/recommendations", value: watch === null ? "…" : entryCount, label: t("Followed, positive on both", "מהמעקב, חיוביות בשניהם"), cls: entryCount > 0 ? "text-green-400" : "text-white" },
           { to: "/recommendations", value: unreadCount ?? 0, label: t("New alerts", "התראות חדשות"), cls: (unreadCount ?? 0) > 0 ? "text-blue-400" : "text-white" },
         ].map((c) => (
           <Link key={c.label} to={c.to} className="bg-gray-900 hover:bg-gray-800 rounded-2xl p-4 border border-gray-800 text-center transition-colors">
@@ -189,10 +195,12 @@ const Dashboard: React.FC = () => {
                       <p className="font-bold">{w.symbol}</p>
                       {w.asset_name && <p className="text-xs text-gray-400 truncate">{w.asset_name}</p>}
                     </div>
-                    <div className="text-end shrink-0">
-                      <p className={`text-sm font-bold ${entry ? "text-green-400" : sig.cls}`}>
-                        {entry ? `🟢 ${t("Both positive", "שניהם חיוביים")}` : sig.label}
-                      </p>
+                    <div className="text-end shrink-0 max-w-[60%]">
+                      {newLook ? <p className="text-sm"><SituationLine s={w.symbol.endsWith(".TA") ? null : situations[w.symbol]} /></p> : (
+                        <p className={`text-sm font-bold ${entry ? "text-green-400" : sig.cls}`}>
+                          {entry ? `🟢 ${t("Both positive", "שניהם חיוביים")}` : sig.label}
+                        </p>
+                      )}
                       {typeof w.current_price === "number" && (
                         <p className="text-xs text-gray-400 num" dir="ltr">${w.current_price.toFixed(2)}</p>
                       )}
@@ -205,7 +213,8 @@ const Dashboard: React.FC = () => {
             <div className="text-center py-8 text-gray-500">
               <p>{t("You are not following any stock yet", "עדיין אינך עוקב אחרי אף מניה")}</p>
               <Link to="/recommendations" className="text-blue-400 text-sm mt-2 block">
-                {t("Browse signals and tap Follow", "עבור לסיגנלים ולחץ \"עקוב\"")}
+                {newLook ? t("See the stocks of the month and tap Follow", "עבור למניות החודש ולחץ \"עקוב\"")
+                  : t("Browse signals and tap Follow", "עבור לסיגנלים ולחץ \"עקוב\"")}
               </Link>
             </div>
           )}
@@ -303,7 +312,8 @@ const Dashboard: React.FC = () => {
       {/* Quick Actions */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
-          { to: "/recommendations", icon: "💡", label: t("AI analyses", "ניתוחי AI") },
+          newLook ? { to: "/recommendations", icon: "⭐", label: t("Stocks of the month", "מניות החודש") }
+            : { to: "/recommendations", icon: "💡", label: t("AI analyses", "ניתוחי AI") },
           { to: "/watchlist", icon: "👁", label: t("Watchlist", "רשימת מעקב") },
         ].map((action) => (
           <Link

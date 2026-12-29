@@ -5,7 +5,7 @@ import {
   ReferenceLine, Cell,
 } from "recharts";
 import { useAppSelector } from "../store";
-import { useLocale, useT } from "../i18n/t";
+import { useDir, useLocale, useT } from "../i18n/t";
 import { gateText, stateLabel, timingLabel } from "../i18n/labels";
 import { recommendationsApi } from "../api/client";
 import {
@@ -14,6 +14,8 @@ import {
 } from "../types";
 import FollowButton from "../components/Recommendations/FollowButton";
 import CandlestickChart from "../components/Charts/CandlestickChart";
+import SituationView from "../components/Stocks/SituationView";
+import { useNewLook, useSituations } from "../services/monthly";
 
 // ─── Signal colours ─────────────────────────────────────────────────────────
 
@@ -281,11 +283,17 @@ const TechnicalAnalysisPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const locale = useLocale();
+  const dir = useDir();
   const t = useT();
   const { user } = useAppSelector(s => s.auth);
   const isHe = user?.preferred_language === "he";
 
   const [rec, setRec]         = useState<Recommendation | null>(null);
+  const newLook = useNewLook();
+  const [details, setDetails] = useState(false);
+  const us = rec && !rec.symbol.endsWith(".TA") ? rec.symbol : null;
+  const situations = useSituations(us ? [us] : [], newLook);
+  const situation = us ? situations[us] : null;
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
   // Both attempts failed: say so and offer a retry, instead of leaving the
@@ -474,6 +482,16 @@ const TechnicalAnalysisPage: React.FC = () => {
         </div>
       )}
 
+      {/* Where the stock stands, in the place of a signal and a score. */}
+      {newLook && (
+        <div className="bg-gray-900 rounded-2xl border border-gray-800 p-5 font-sans">
+          <p className="text-lg font-bold mb-3 text-start" dir="ltr">{rec.symbol} <span className="text-sm font-normal text-gray-400">{rec.asset_name ?? ""}</span></p>
+          {situation ? <SituationView s={situation} />
+            : <p dir="auto" className="text-sm text-gray-400">{situation === undefined ? t("Loading...", "טוען...") : t("There is no year of prices for this stock.", "אין שנה של מחירים למניה הזאת.")}</p>}
+        </div>
+      )}
+
+      {!newLook && (<>
       {/* Signal Banner */}
       <div className={`rounded-2xl border ${ss.border} ${ss.bg} overflow-hidden`}>
         <div className="flex items-center justify-between px-5 py-2.5 bg-black/20 border-b border-white/5">
@@ -552,6 +570,7 @@ const TechnicalAnalysisPage: React.FC = () => {
           </div>
         );
       })()}
+      </>)}
 
       {running && (
         <div className="bg-blue-950/30 border border-blue-800/30 rounded-xl px-5 py-3 text-xs text-blue-400 tracking-wider flex items-center gap-3">
@@ -577,6 +596,21 @@ const TechnicalAnalysisPage: React.FC = () => {
       {/* Candlestick chart — full width above grid */}
       {ta && <CandlestickChart ta={ta} symbol={rec.symbol} />}
 
+      {newLook && (
+        <div dir={dir} className="font-sans text-start">
+          <button onClick={() => setDetails(!details)} aria-expanded={details} className="text-sm text-blue-400 hover:text-blue-300">
+            {t("All the indicators", "כל המדדים")} <span aria-hidden className="text-xs">{details ? "▲" : "▼"}</span>
+          </button>
+          {details && (
+            <p className="mt-2 text-sm text-gray-400 leading-relaxed">
+              {t("Tested over eight years, these did not tell which stocks would rise. They are here for whoever wants to see them.",
+                 "בבדיקה על שמונה שנים המדדים האלה לא ידעו להגיד אילו מניות יעלו. הם כאן למי שרוצה לראות אותם.")}
+            </p>
+          )}
+        </div>
+      )}
+
+      {(!newLook || details) && (<>
       {/* Main grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
 
@@ -831,6 +865,7 @@ const TechnicalAnalysisPage: React.FC = () => {
           </button>
         </div>
       </div>
+      </>)}
 
       {/* Action buttons */}
       <div className="grid grid-cols-2 gap-4">

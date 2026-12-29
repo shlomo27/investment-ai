@@ -23,11 +23,12 @@ import { isNative, pageUrl } from "../platform";
 import { getPackages, purchase, restore, type Package } from "../services/purchases";
 import { authApi } from "../api/client";
 import { useT } from "../i18n/t";
+import { useNewLook } from "../services/monthly";
 
 type Props = {
   isHe: boolean;
   /** What the user just tried to do, so the reason is concrete. */
-  reason?: "watchlist" | "research" | "recommendations" | null;
+  reason?: "watchlist" | "research" | "recommendations" | "monthly" | null;
   onClose: () => void;
   /** Called once the SERVER confirms PRO — not when the SDK reports success. */
   onUpgraded: () => void;
@@ -43,7 +44,16 @@ const BENEFITS: Array<[string, string]> = [
   ["Alerts on every stock you follow", "התראות על כל המניות שאתה עוקב אחריהן"],
 ];
 
+/** For whoever has the stocks of the month in place of the old analyses. */
+const BENEFITS_MONTHLY: Array<[string, string]> = [
+  BENEFITS[0],
+  ["All 20 stocks of the month, not just the first five", "כל 20 מניות החודש, לא רק חמש הראשונות"],
+  ["An explanation in plain words of every stock", "הסבר בשפה פשוטה על כל מניה"],
+  BENEFITS[3],
+];
+
 const REASONS: Record<string, [string, string]> = {
+  monthly: ["The free plan shows the first five stocks of the month.", "בתוכנית החינמית רואים את חמש המניות הראשונות של החודש."],
   watchlist: ["You've reached the free plan's stock limit.", "הגעת למכסת המניות בתוכנית החינמית."],
   research: ["The full analysis is available to subscribers.", "הניתוח המלא זמין למנויים."],
   recommendations: ["There are more current analyses than the free plan shows.", "יש עוד ניתוחים עדכניים שלא מוצגים בתוכנית החינמית."],
@@ -51,6 +61,7 @@ const REASONS: Record<string, [string, string]> = {
 
 const Paywall: React.FC<Props> = ({ isHe, reason, onClose, onUpgraded }) => {
   const t = useT();
+  const newLook = useNewLook();
   const [packages, setPackages] = useState<Package[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -125,7 +136,7 @@ const Paywall: React.FC<Props> = ({ isHe, reason, onClose, onUpgraded }) => {
       );
   };
 
-  const benefits = BENEFITS.map(([en, he]) => t(en, he));
+  const benefits = (newLook ? BENEFITS_MONTHLY : BENEFITS).map(([en, he]) => t(en, he));
   const pair = reason ? REASONS[reason] : null;
   const reasonText = pair ? t(pair[0], pair[1]) : null;
 

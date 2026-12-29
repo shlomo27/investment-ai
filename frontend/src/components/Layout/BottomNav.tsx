@@ -18,6 +18,7 @@ import { useT, useDir } from "../../i18n/t";
 import { NavLink, useNavigate } from "react-router-dom";
 import { useAppSelector, useAppDispatch } from "../../store";
 import { logoutUser } from "../../store/slices/authSlice";
+import { useNewLook } from "../../services/monthly";
 
 type Tab = { to: string; icon: string; he: string; en: string };
 
@@ -29,6 +30,9 @@ const TABS: Tab[] = [
   // five tabs is the most a phone fits, so Results moved to More.
   { to: "/market", icon: "🌡️", he: "שוק", en: "Market" },
 ];
+
+/** In the place of the signals, for whoever has the stocks of the month. */
+const STOCKS: Tab = { to: "/recommendations", icon: "⭐", he: "מניות", en: "Stocks" };
 
 const MORE: Tab[] = [
   { to: "/performance", icon: "📈", he: "ביצועים", en: "Results" },
@@ -46,6 +50,7 @@ const BottomNav: React.FC = () => {
   const isAdmin = user?.is_admin ?? false;
 
   const [moreOpen, setMoreOpen] = useState(false);
+  const tabs = useNewLook() ? [STOCKS, ...TABS.slice(1)] : TABS;
 
   const more: Tab[] = isAdmin
     ? [{ to: "/fund", icon: "🎯", he: "לוח ניהול", en: "Admin" }, ...MORE]
@@ -106,7 +111,7 @@ const BottomNav: React.FC = () => {
         // last tab is unreachable.
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
-        {TABS.map((tab) => (
+        {tabs.map((tab) => (
           <NavLink
             key={tab.to}
             to={tab.to}
