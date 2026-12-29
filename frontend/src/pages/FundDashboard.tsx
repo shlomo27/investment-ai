@@ -1193,15 +1193,16 @@ const FundDashboard: React.FC = () => {
                 fortnight is worse than one that costs money. */}
             <div className="mt-4 pt-4 border-t border-gray-800">
               <p className="text-sm text-gray-300">
-                {t("Pause paid analyses", "עצירת ניתוחים בתשלום")}
+                {isHe ? "עצירת AI בתשלום" : "Pause paid AI"}
               </p>
               <p className="text-xs text-gray-500 mb-2">
-                {t("Stops every call that costs money (Claude, GPT, Gemini, Grok). The technical scan and its alerts keep running — they are free.", "עוצר את כל הקריאות שעולות כסף (Claude, GPT, Gemini, Grok). הניתוח הטכני וההתראות שלו ממשיכים — הם חינם.")}
+                {isHe ? "עוצר את מה שעולה כסף: ההסברים על המניות והתראות החדשות. בחירת 20 המניות, הניתוח הטכני ועדכון הבוקר ממשיכים, כי הם חינם."
+                  : "Stops what costs money: the explanations of stocks and the news alerts. Choosing the 20 stocks, the technical analysis and the morning update go on, because they are free."}
               </p>
               {pause?.paused ? (
                 <div className="rounded-lg bg-yellow-900/20 border border-yellow-700/40 p-2">
                   <p className="text-xs text-yellow-300">
-                    {t("Analyses are paused", "הניתוחים מושהים")}
+                    {isHe ? "ה־AI מושהה" : "Paid AI is paused"}
                     {pause.until
                       ? ` · ${t("until", "עד")} ${new Date(pause.until).toLocaleString(locale)}`
                       : ""}
@@ -1221,7 +1222,7 @@ const FundDashboard: React.FC = () => {
                     disabled={pauseBusy}
                     className="mt-2 px-3 py-1.5 rounded-lg text-xs bg-gray-800 text-green-300 border border-gray-700 hover:border-green-700 disabled:text-gray-600"
                   >
-                    {t("Resume now", "חדש ניתוחים עכשיו")}
+                    {isHe ? "בטל השהיה" : "End the pause"}
                   </button>
                 </div>
               ) : (
