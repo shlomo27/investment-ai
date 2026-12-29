@@ -36,6 +36,8 @@ API = "https://api.x.com/2"
 QUERY_CHARS = 512
 #: The first look, and one after a long silence, goes back this far.
 FIRST_LOOK = timedelta(minutes=30)
+#: The accounts themselves are looked up again this often.
+_WHO_AGE = timedelta(days=7)
 #: X shows a post in its search a moment after it was posted.
 _INDEXING = timedelta(minutes=2)
 #: After a refusal that only a person can solve, ask again this much later.
@@ -132,6 +134,15 @@ def _snowflake(at: datetime) -> int:
     return (int(at.timestamp() * 1000) - 1288834974657) << 22
 
 
+def _posted_at(post_id: Any) -> Optional[str]:
+    """The moment of a post, from its id."""
+    try:
+        ms = (int(post_id) >> 22) + 1288834974657
+    except (TypeError, ValueError):
+        return None
+    return datetime.fromtimestamp(ms / 1000, timezone.utc).replace(microsecond=0).isoformat()
+
+
 def words_for(symbol: str, name: Optional[str]) -> List[str]:
     """What a post about the company says. X charges for every post, so a word
     that also means something else brings its neighbour along: "Iron" is in
@@ -222,19 +233,44 @@ def queries(stocks: Dict[str, Optional[str]], who: List[str]) -> List[str]:
     return out
 
 
-async def authors(r) -> Dict[str, str]:
-    """{author's id: account}. Asked once for a list of accounts and kept,
-    because X charges for a person more than for a post."""
-    who = accounts()
-    key = f"{_KEY}who:{','.join(sorted(a.lower() for a in who))}"
-    kept = await r.get(key)
-    if kept:
-        return json.loads(kept)
-    body = await _get("/users/by", {"usernames": ",".join(who)})
-    found = {str(u["id"]): u["username"] for u in body.get("data") or []}
-    await _count(0, len(found))
+def _who_key() -> str:
+    return f"{_KEY}who:{','.join(sorted(a.lower() for a in accounts()))}"
+
+
+async def _look_up(who: List[str]) -> Dict[str, Any]:
+    """The accounts, with the id of the last post of each. X is changing
+    "tweet" to "post" in its names, and refuses a name it does not know."""
+    ask = {"usernames": ",".join(who)}
+    for field in ("most_recent_tweet_id", "most_recent_post_id"):
+        try:
+            return await _get("/users/by", {**ask, "user.fields": field})
+        except XDown as exc:
+            if exc.why != "query":
+                raise
+    return await _get("/users/by", ask)
+
+
+async def authors(r, again: bool = False) -> Dict[str, str]:
+    """{author's id: account}. Asked once a week and kept, because X charges
+    for a person more than for a post. Accounts change their name, close or
+    stop posting, so when each of them last posted is kept with it."""
+    raw = await r.get(_who_key())
+    kept = json.loads(raw) if raw else {}
+    kept = kept if "who" in kept else {}
+    if kept and not again and datetime.now(timezone.utc) - datetime.fromisoformat(kept["at"]) < _WHO_AGE:
+        return kept["who"]
+    try:
+        body = await _look_up(accounts())
+    except XDown:
+        if kept:
+            return kept["who"]
+        raise
+    users = body.get("data") or []
+    await _count(0, len(users))
+    found = {str(u["id"]): u["username"] for u in users}
     if found:
-        await r.set(key, json.dumps(found))
+        await r.set(_who_key(), json.dumps({"at": datetime.now(timezone.utc).isoformat(), "who": found,
+                                            "last": {u["username"]: _posted_at(u.get("most_recent_tweet_id") or u.get("most_recent_post_id")) for u in users}}))
     return found
 
 
@@ -282,11 +318,13 @@ async def state() -> Dict[str, Any]:
     r = await _redis()
     try:
         last = json.loads(await r.get(f"{_KEY}state") or "null")
-        kept = await r.keys(f"{_KEY}who:*")
-        who = sorted(set(json.loads(await r.get(kept[0]) or "{}").values())) if kept else []
+        kept = json.loads(await r.get(_who_key()) or "{}")
     finally:
         await r.aclose()
-    return {"connected": connected(), "accounts": accounts(), "known": who, "last": last, **(await money())}
+    who = sorted(kept["who"].values()) if "who" in kept else []
+    # When each account last posted, as it was when they were looked up.
+    return {"connected": connected(), "accounts": accounts(), "known": who, "posted": kept.get("last") or {},
+            "looked_up": kept.get("at") if who else None, "last": last, **(await money())}
 
 
 async def new_posts(stocks: Dict[str, Optional[str]], now: Optional[datetime] = None) -> List[Dict[str, Any]]:
@@ -308,6 +346,7 @@ async def new_posts(stocks: Dict[str, Optional[str]], now: Optional[datetime] = 
         since = max(int(await r.get(f"{_KEY}since") or 0), oldest)
         found: Dict[str, Dict[str, Any]] = {}
         try:
+            await authors(r)
             for query in queries(stocks, who):
                 got = await search(query, since, budget, r)
                 budget -= len(got)
@@ -338,7 +377,7 @@ async def new_posts(stocks: Dict[str, Optional[str]], now: Optional[datetime] = 
 
 async def check() -> Dict[str, Any]:
     """The admin's button: the last posts of the accounts, whatever they are
-    about. Reads ten posts, five cents."""
+    about, and when each of them last posted. About ten cents."""
     if not connected():
         return {"ok": False, "why": "no key", "said": "", "posts": []}
     r = await _redis()
@@ -346,6 +385,7 @@ async def check() -> Dict[str, Any]:
         await r.delete(f"{_KEY}refused")
         try:
             query = "(" + " OR ".join(f"from:{a}" for a in accounts()) + ") -is:retweet -is:reply"
+            await authors(r, again=True)
             got = await search(query, _snowflake(datetime.now(timezone.utc) - timedelta(days=2)), 10, r)
         except XDown as exc:
             await _note(r, False, exc.why, exc.said)

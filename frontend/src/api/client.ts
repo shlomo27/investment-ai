@@ -1104,7 +1104,8 @@ export const monthlyApi = {
 
 export type XTrouble = "key" | "credits" | "access" | "busy" | "query" | "network" | "no key";
 /** The connection to X: backend services/market_data/x_posts.py. */
-export type XState = { connected: boolean; accounts: string[]; known: string[]; last: { ok: boolean; why: XTrouble | ""; said: string; at: string } | null;
+export type XState = { connected: boolean; accounts: string[]; known: string[];
+  /** When each account last posted, as it was at `looked_up`. */ posted?: Record<string, string | null>; looked_up?: string | null; last: { ok: boolean; why: XTrouble | ""; said: string; at: string } | null;
   /** Dollars this month, and posts today and still to be read today. */ spent: number; cap: number; today: number; left: number };
 export type QuickAlerts = {
   /** Minutes between two looks. */ every: number;
@@ -1118,7 +1119,7 @@ export type XCheck = { ok: boolean; why: XTrouble | ""; said: string; state: XSt
 
 export const quickAlertsApi = {
   admin: async (): Promise<QuickAlerts> => (await api.get("/quick-alerts/admin")).data,
-  /** Reads ten posts, five cents. */
+  /** About ten cents. */
   checkX: async (): Promise<XCheck> => (await api.post("/quick-alerts/x-check", undefined, { timeout: 45000 })).data,
 };
 

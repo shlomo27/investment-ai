@@ -28,5 +28,5 @@ async def admin(user: User = Depends(_admin)) -> Dict[str, Any]:
 
 @router.post("/x-check")
 async def x_check(user: User = Depends(_admin)) -> Dict[str, Any]:
-    """Ask X for the last posts of the accounts: ten posts, five cents."""
+    """Ask X for the last posts of the accounts: ten posts, about ten cents."""
     return {**await x_posts.check(), "state": await x_posts.state()}
