@@ -9,6 +9,9 @@ Every 30 minutes, for each stock someone holds or follows:
      or that there is nothing to tell. Numbers are checked against the report.
   4. The sentence goes to those who hold the stock and to those who follow it
      with alerts on, at most three news alerts a day each.
+
+What cannot wait half an hour, posts on X and moves of the price, is watched
+by quick_watcher.py, which asks the same questions with the functions here.
 """
 import asyncio
 import json
@@ -17,143 +20,6 @@ import re
 from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger(__name__)
-
-# ─── Event-triggered X search ────────────────────────────────────────────────
-# Asking Grok about every watched symbol every 30 minutes costs real money per
-# search and almost always answers "nothing happening". Price and volume come
-# free from Yahoo, and a post that genuinely moves a stock moves them too — so
-# they decide when an X search is worth paying for. Pre/post-market bars are
-# included, which is exactly when a tweet lands before the open.
-MOVE_PCT_TRIGGER   = 3.0   # % move vs previous close
-VOLUME_MULT_TRIGGER = 2.0  # recent volume vs its own normal
-DAILY_FLOOR_HOURS  = 20    # every symbol still gets one check per ~day
-
-
-def _fetch_movement(symbols: list[str]) -> dict:
-    """One bulk Yahoo download for all symbols → {symbol: {move_pct, vol_mult}}.
-
-    Free, one HTTP round trip regardless of symbol count. Returns {} on failure;
-    the caller treats that as "no movement data" rather than as "check nothing",
-    so a Yahoo outage can't silently turn the watcher into a spender again.
-    """
-    try:
-        import yfinance as yf
-        data = yf.download(
-            symbols, period="5d", interval="1h", prepost=True,
-            group_by="ticker", auto_adjust=False, progress=False, threads=False,
-        )
-    except Exception as e:
-        logger.warning(f"[news_watcher] movement fetch failed: {e}")
-        return {}
-
-    out: dict = {}
-    for sym in symbols:
-        try:
-            df = data[sym] if len(symbols) > 1 else data
-            df = df.dropna(subset=["Close"])
-            if len(df) < 8:
-                continue
-            closes = df["Close"]
-            last = float(closes.iloc[-1])
-            # Reference = close ~1 trading day back (7 hourly bars ≈ one session)
-            ref = float(closes.iloc[-8])
-            move_pct = ((last - ref) / ref * 100) if ref else 0.0
-
-            vol_mult = 0.0
-            if "Volume" in df.columns:
-                vols = df["Volume"].dropna()
-                if len(vols) >= 10:
-                    recent = float(vols.iloc[-2:].mean())
-                    normal = float(vols.iloc[:-2].median())
-                    if normal > 0:
-                        vol_mult = recent / normal
-            out[sym] = {"move_pct": round(move_pct, 2), "vol_mult": round(vol_mult, 2)}
-        except Exception:
-            continue
-    return out
-
-
-async def _fetch_movement_alpaca(symbols: list[str]) -> dict:
-    """Same shape as _fetch_movement, sourced from Alpaca daily bars.
-
-    Alpaca answers reliably from cloud IPs where Yahoo does not, and serves
-    hundreds of symbols per request.
-    """
-    try:
-        from app.services.market_data.alpaca_service import get_alpaca_service
-        bars = await get_alpaca_service().get_bars_multi(symbols, days=40)
-    except Exception as e:
-        logger.warning(f"[news_watcher] Alpaca movement fetch failed: {e}")
-        return {}
-
-    out: dict = {}
-    for sym, rows in bars.items():
-        if len(rows) < 5:
-            continue
-        closes = [r["close"] for r in rows if r.get("close")]
-        vols = [r["volume"] for r in rows if r.get("volume") is not None]
-        if len(closes) < 2:
-            continue
-        move = ((closes[-1] - closes[-2]) / closes[-2] * 100) if closes[-2] else 0.0
-        vol_mult = 0.0
-        if len(vols) >= 6:
-            prior = sorted(vols[:-1])
-            median = prior[len(prior) // 2]
-            if median > 0:
-                vol_mult = vols[-1] / median
-        out[sym] = {"move_pct": round(move, 2), "vol_mult": round(vol_mult, 2)}
-    if out:
-        logger.info(f"[news_watcher] Alpaca supplied movement for {len(out)}/{len(symbols)} symbols")
-    return out
-
-
-async def _fetch_movement_fmp(symbols: list[str]) -> dict:
-    """Same shape as _fetch_movement, sourced from FMP batch quotes.
-
-    Used when Yahoo returns nothing. FMP gives today's move and volume against
-    its own average directly, so no history maths is needed.
-    """
-    try:
-        from app.services.market_data.fmp_service import get_fmp_service
-        quotes = await get_fmp_service().get_batch_quotes(symbols)
-    except Exception as e:
-        logger.warning(f"[news_watcher] FMP movement fetch failed: {e}")
-        return {}
-
-    out: dict = {}
-    for sym, q in quotes.items():
-        vol, avg = q.get("volume") or 0, q.get("avg_volume") or 0
-        out[sym] = {
-            "move_pct": round(float(q.get("change_pct") or 0), 2),
-            "vol_mult": round(vol / avg, 2) if avg > 0 else 0.0,
-        }
-    if out:
-        logger.info(f"[news_watcher] FMP supplied movement for {len(out)}/{len(symbols)} symbols")
-    return out
-
-
-def _should_check_x(sym: str, movement: dict, last_checked_iso) -> tuple[bool, str]:
-    """Decide whether this symbol earns a paid X search right now."""
-    m = movement.get(sym)
-    if m:
-        if abs(m["move_pct"]) >= MOVE_PCT_TRIGGER:
-            return True, f"תזוזת מחיר {m['move_pct']:+.1f}%"
-        if m["vol_mult"] >= VOLUME_MULT_TRIGGER:
-            return True, f"נפח מסחר ×{m['vol_mult']:.1f}"
-
-    # Floor: never let a symbol go more than ~a day without any X read, so a
-    # slow-building story isn't missed just because price hasn't moved yet.
-    if not last_checked_iso:
-        return True, "בדיקה יומית"
-    try:
-        last = datetime.fromisoformat(last_checked_iso)
-        if last.tzinfo is None:
-            last = last.replace(tzinfo=timezone.utc)
-        if (datetime.now(timezone.utc) - last).total_seconds() >= DAILY_FLOOR_HOURS * 3600:
-            return True, "בדיקה יומית"
-    except Exception:
-        return True, "בדיקה יומית"
-    return False, ""
 
 #: At most this many news alerts a person gets in a day. The last one is kept
 #: for something big.
@@ -170,6 +36,7 @@ _TEXT_WORDS = 22
 #: What the news says. The technical reading is shown beside it, and neither
 #: is turned into an instruction.
 _NEWS_LABEL = {"BUY": ("📰", "חדשות חיוביות"), "SELL": ("⚠️", "חדשות שליליות"), "WAIT": ("📰", "חדשות חשובות")}
+_X_LABEL = {"BUY": "דיווח חיובי ב־X", "SELL": "דיווח שלילי ב־X", "WAIT": "דיווח חשוב ב־X"}
 _SENTIMENT = {"BUY": "POSITIVE", "SELL": "NEGATIVE", "WAIT": "NEUTRAL"}
 
 _JUDGE = """People who follow the stock of {name} ({symbol}) get one short message when something happened to the company. Most headlines are not that. They are opinions, predictions, questions, lists of stocks, analysts' ratings and price targets, reasons why a price moved, or the story of another company or of the whole market. You look for the rare headline that reports something that happened to {name} itself.
@@ -199,6 +66,52 @@ Write one sentence in Hebrew, at most {words} words, the way you would tell a fr
 
 If the report does not say that something happened to {name} itself, or if it was already told, answer {{"text": null}}.
 Respond ONLY with JSON: {{"text": "..."}}"""
+
+def _changed(text: str, *pairs: tuple) -> str:
+    """The same question with a few words of it replaced. A word that is no
+    longer there stops the program at its start, not an alert in the night."""
+    for a, b in pairs:
+        if text.count(a) != 1:
+            raise ValueError(f"the prompt no longer says {a!r} once")
+        text = text.replace(a, b)
+    return text
+
+
+#: The same question about posts of news accounts on X. They are ahead of the
+#: news sites and also report what a company has not confirmed.
+_JUDGE_X = _changed(
+    _JUDGE,
+    ("Most headlines are not that.", "Below are posts of news accounts on X, in the shorthand of traders. Most of them are not that."),
+    ("You look for the rare headline that reports", "You look for the rare post that reports"),
+    ("It happened: results,", "It happened, or a news agency reports it from people who know although the company has not confirmed it: results,"),
+    ("a deal or a contract won or lost,", "a deal or talks about one, a contract won or lost,"),
+    ("a rumour; a routine filing", "a rumour that names no source; what a bank or an analyst says about stocks, prices or the economy, also when {name} is that bank; a routine filing"),
+    ("THE HEADLINES, the newest first", "THE POSTS, the newest first"),
+    ('"event": the number of the headline', '"event": the number of the post'),
+    ("by what the headline says", "by what the post says"),
+)
+_TELL_X = _changed(
+    _TELL,
+    ("Numbers exactly as in the report", "The report is a post on X in the shorthand of traders: ADJ EPS is the adjusted profit per share, EST. or EXP. what analysts expected, SEES or GUIDANCE the company's own forecast, 2Q the second quarter, YOY against the year before. Write it out in words.\n- When the report names who found it out, such as Reuters or Bloomberg, or says that talks are under way, say so: it is not certain yet.\n- Numbers exactly as in the report"),
+)
+
+#: A stock moved far. Which headline tells why?
+_WHY = """The stock of {name} ({symbol}) is {moved} {when}, and the whole market is {market}. People who follow it get one short message about the move, and want to know what was reported. Most headlines only say that the stock moved, guess at the reason, give an opinion or tell of something older. You look for the one that reports what stands behind a move of this size in this direction.
+
+It can be: results, a changed forecast, a deal or a contract won or lost, a decision of a regulator, a court or a government, a new or a leaving chief, a large sale of shares, analysts who changed their rating today, or news of a competitor, a customer or the whole industry.
+It is not: a headline that says the stock rises or falls and not why, a question, a list of stocks, what someone expects, or news that points the other way.
+
+THE HEADLINES, the newest first. It is now {now}.
+{headlines}
+
+Respond ONLY with JSON:
+{{"headline": the number of that headline, or 0 when none is clearly it}}"""
+_TELL_WHY = _changed(
+    _TELL,
+    ("Something was reported about the company, and they get one short message in Hebrew that says what happened.", "The stock is {moved} {when}, and this was reported. They get one short message in Hebrew that says what was reported."),
+    ("what happened and, only if the report says so, what it means for the company.", "what was reported. They already know how far the stock moved, so do not say it again, and do not say that this is the reason unless the report does."),
+    ("If the report does not say that something happened to {name} itself, or if it was already told, answer", "If the report only says that the stock moved, answer"),
+)
 
 _ADVICE = re.compile(r"כדאי|מומלץ|מומלצת|הזדמנות (קנייה|כניסה|מצוינת)|זה הזמן")
 
@@ -238,11 +151,14 @@ def _told_text(told: list) -> str:
     return "\nPEOPLE WERE ALREADY TOLD, so a report about it is not new\n" + "\n".join(f"- {t['title']}" for t in told) + "\n" if told else ""
 
 
-async def find_event(symbol: str, name: str, articles: list, told: list) -> dict:
+def _lines(articles: list) -> str:
+    return "\n".join(f"{i}. [{a['published']:%d %b %H:%M}, {a['source']}] {a['title']}" for i, a in enumerate(articles, 1))
+
+
+async def find_event(symbol: str, name: str, articles: list, told: list, on_x: bool = False) -> dict:
     """{"article", "action", "size"} of what happened to the company, or {}."""
     shown = articles[:25]
-    lines = "\n".join(f"{i}. [{a['published']:%d %b %H:%M}, {a['source']}] {a['title']}" for i, a in enumerate(shown, 1))
-    said = await _ask(_READER, _JUDGE.format(name=name, symbol=symbol, told=_told_text(told), headlines=lines), 100)
+    said = await _ask(_READER, (_JUDGE_X if on_x else _JUDGE).format(name=name, symbol=symbol, told=_told_text(told), headlines=_lines(shown)), 100)
     try:
         which = int(said.get("event") or 0)
     except (TypeError, ValueError):
@@ -253,15 +169,17 @@ async def find_event(symbol: str, name: str, articles: list, told: list) -> dict
     return {"article": shown[which - 1], "action": action, "size": said["size"]}
 
 
-async def tell(symbol: str, name: str, article: dict, told: list) -> str | None:
+async def tell(symbol: str, name: str, article: dict, told: list, on_x: bool = False, move: dict | None = None) -> str | None:
     """What happened, in one Hebrew sentence. None when on a second look the
     report tells nothing. A sentence with a number the report does not have,
-    or with advice, is asked for again, and then the headline itself is used."""
+    or with advice, is asked for again, and then the headline itself is used.
+    `move`: {"moved", "when"}, for the report behind a move."""
     from app.agents.explainer.agent import new_numbers
     from app.core.config import settings
     report = f"{article['title']}\n{article['summary']}"
-    prompt = _TELL.format(name=name, symbol=symbol, title=article["title"], source=article["source"], day=f"{article['published']:%d %B %Y}",
-                          summary=article["summary"], told=_told_text(told), words=_TEXT_WORDS)
+    prompt = (_TELL_WHY if move else _TELL_X if on_x else _TELL).format(
+        name=name, symbol=symbol, title=article["title"], source=article["source"], day=f"{article['published']:%d %B %Y}",
+        summary=article["summary"], told=_told_text(told), words=_TEXT_WORDS, **(move or {}))
     for attempt in range(2):
         said = await _ask(settings.CLAUDE_MODEL, prompt, 300)
         if said and not said.get("text"):
@@ -272,6 +190,24 @@ async def tell(symbol: str, name: str, article: dict, told: list) -> str | None:
             return text
         logger.info(f"[news_watcher] {symbol}: sentence refused (numbers {wrong}): {text[:160]}")
     return article["title"]
+
+
+async def find_reason(symbol: str, name: str, articles: list, move: dict) -> tuple[dict, str] | None:
+    """(the report behind a move, what it says in one Hebrew sentence), or
+    None. `move`: {"moved": "down 6.2%", "when": "today", "market": "up 0.3%"}."""
+    shown = articles[:25]
+    if not shown:
+        return None
+    said = await _ask(_READER, _WHY.format(name=name, symbol=symbol, now=f"{datetime.now(timezone.utc):%d %b %H:%M}", headlines=_lines(shown), **move), 60)
+    try:
+        which = int(said.get("headline") or 0)
+    except (TypeError, ValueError):
+        return None
+    if not 1 <= which <= len(shown):
+        return None
+    article = shown[which - 1]
+    text = await tell(symbol, name, article, [], move={"moved": move["moved"], "when": move["when"]})
+    return (article, text) if text else None
 
 
 def _guidance(news_action: str, ta_signal: str) -> dict:
@@ -340,8 +276,6 @@ async def _count_alert(redis_client, user_id: int) -> None:
 async def _read_stock(symbol: str, name: str, exchange: str, redis_client, notifier) -> int:
     """Read one stock's unread headlines, and tell if something happened.
     Returns how many people were told."""
-    from app.core.database import AsyncSessionLocal
-    from app.db.models.notification import NotificationType
     from app.services.news.news_scanner import mark_read, unread
 
     rest_key = f"investment_ai:news_rests:{symbol}"
@@ -358,23 +292,12 @@ async def _read_stock(symbol: str, name: str, exchange: str, redis_client, notif
     event = await find_event(symbol, name, articles, told)
     await mark_read(symbol, articles, redis_client)
     await redis_client.set(rest_key, "1", ex=_REST_SECONDS)
-    if not event or not _worth_telling(event["action"], event["size"]):
-        return 0
-    action, article = event["action"], event["article"]
-    # The same story in other words, from publisher after publisher. On the
-    # same day only something bigger than what was told passes.
-    day_ago = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
-    today = [t["size"] for t in told if t["side"] == action and t["at"] > day_ago]
-    if today and (event["size"] != "HIGH" or "HIGH" in today):
-        return 0
-    recipient_ids = await _with_room(redis_client, recipient_ids, event["size"])
-    if not recipient_ids:
-        return 0
-    text = await tell(symbol, name, article, told)
-    if not text:
-        logger.info(f"[news_watcher] {symbol}: nothing to tell in '{article['title'][:100]}'")
-        return 0
+    return await alert(symbol, name, exchange, event, told, recipient_ids, redis_client, notifier)
 
+
+async def _with_context(symbol: str, exchange: str, action: str, size: str, text: str) -> tuple[str, dict, dict]:
+    """A news alert's title, what to take from it, and its details: the
+    technical reading, and with bad news what the managers did."""
     ta_signal, ta_score = "WAIT", 50
     try:
         from app.agents.workflow import run_technical_workflow
@@ -394,19 +317,54 @@ async def _read_stock(symbol: str, name: str, exchange: str, redis_client, notif
             logger.debug(f"[news_watcher] insider context failed for {symbol}: {exc}")
 
     emoji, label = _NEWS_LABEL[action]
-    title = f"{emoji} {symbol}: {label}\n{text}"
     guide = _guidance(action, ta_signal)
-    source = {"title": article["title"], "source": article["source"], "url": article["url"]}
-    detail = {
+    return f"{emoji} {symbol}: {label}\n{text}", guide, {
         "type": "NEWS_PLUS_TA", "symbol": symbol, "news_sentiment": _SENTIMENT[action],
-        "news_action": action, "news_confidence": event["size"], "ta_signal": ta_signal, "ta_score": ta_score,
-        "combined": label, "guidance": guide, "insider": insider, "sources": [article["source"]], "articles": [source],
-        # Shown under the message in Telegram, instead of a call to open the app.
-        "link": {"name": article["source"], "url": article["url"]},
-    }
-    # Remembered before the sending: a failure on the way must not tell twice.
+        "news_action": action, "news_confidence": size, "ta_signal": ta_signal, "ta_score": ta_score,
+        "combined": label, "guidance": guide, "insider": insider}
+
+
+async def remember(redis_client, symbol: str, told: list, side: str, size: str, title: str) -> None:
+    """What people were told about a stock, so that it is not told twice."""
     now = datetime.now(timezone.utc).isoformat()
-    await redis_client.set(f"investment_ai:news_told:{symbol}", json.dumps([*told, {"at": now, "side": action, "size": event["size"], "title": article["title"]}][-6:]), ex=_TOLD_SECONDS)
+    await redis_client.set(f"investment_ai:news_told:{symbol}", json.dumps([*told, {"at": now, "side": side, "size": size, "title": title}][-6:]), ex=_TOLD_SECONDS)
+
+
+async def alert(symbol: str, name: str, exchange: str, event: dict, told: list, recipient_ids: list, redis_client, notifier, on_x: bool = False) -> int:
+    """Tell people what happened, when it matters and is new to them.
+    `on_x`: it was posted on X, and nobody has confirmed it yet."""
+    from app.core.database import AsyncSessionLocal
+    from app.db.models.notification import NotificationType
+    if not event or not _worth_telling(event["action"], event["size"]):
+        return 0
+    action, article = event["action"], event["article"]
+    # The same story in other words, from publisher after publisher. On the
+    # same day only something bigger than what was told passes.
+    day_ago = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    today = [t["size"] for t in told if t["side"] == action and t["at"] > day_ago]
+    if today and (event["size"] != "HIGH" or "HIGH" in today):
+        return 0
+    recipient_ids = await _with_room(redis_client, recipient_ids, event["size"])
+    if not recipient_ids:
+        return 0
+    text = await tell(symbol, name, article, told, on_x)
+    if not text:
+        logger.info(f"[news_watcher] {symbol}: nothing to tell in '{article['title'][:100]}'")
+        return 0
+
+    source = {"title": article["title"], "source": article["source"], "url": article["url"]}
+    # Shown under the message in Telegram, instead of a call to open the app.
+    link = {"name": article["source"], "url": article["url"]}
+    if on_x:
+        title = f"⚡ {symbol}: {_X_LABEL[action]}, עוד לא אושר\n{text}"
+        guide = dict.fromkeys(("holder", "watcher"), "זה פורסם ב־X לפני שאושר. כדאי לחכות להודעה של החברה או לאתר חדשות לפני שמחליטים.")
+        detail = {"type": "X_POST", "trigger": "X_POST", "trigger_type": "NEWS_ALERT", "symbol": symbol, "news_sentiment": _SENTIMENT[action],
+                  "news_action": action, "news_confidence": event["size"], "articles": [source], "link": link}
+    else:
+        title, guide, detail = await _with_context(symbol, exchange, action, event["size"], text)
+        detail = {**detail, "sources": [article["source"]], "articles": [source], "link": link}
+    # Remembered before the sending: a failure on the way must not tell twice.
+    await remember(redis_client, symbol, told, action, event["size"], article["title"])
     # Each reader is addressed as what they are: a holder, or someone who follows.
     holder_ids = set(await _get_recipient_ids(symbol, holders_only=True))
     async with AsyncSessionLocal() as db:
@@ -416,18 +374,30 @@ async def _read_stock(symbol: str, name: str, exchange: str, redis_client, notif
                 user_id=uid, recommendation_id=None, db=db, notification_type=NotificationType.ALERT, title=title,
                 internal_detail={**detail, "guidance_for_me": guide["holder" if holds else "watcher"], "i_hold": holds})
             await _count_alert(redis_client, uid)
-    logger.info(f"[news_watcher] {symbol}: {label} → {len(recipient_ids)} users: {article['title'][:120]}")
+    logger.info(f"[news_watcher] {symbol}{' on X' if on_x else ''}: {_SENTIMENT[action]} → {len(recipient_ids)} users: {article['title'][:120]}")
     return len(recipient_ids)
 
 
-async def _run_news_watch() -> dict:
-    from app.core.config import settings
+async def followed_stocks() -> dict:
+    """{symbol: (name, exchange)} of what someone holds, or follows with
+    alerts on. Nobody is told about the rest."""
     from app.core.database import AsyncSessionLocal
     from app.db.models.asset import Asset
     from app.db.models.portfolio import Portfolio
     from app.db.models.watchlist import Watchlist
-    from app.services.notifications.service import NotificationService
     from sqlalchemy import select
+    async with AsyncSessionLocal() as db:
+        symbols = sorted({s for (s,) in (await db.execute(select(Portfolio.symbol).where(Portfolio.quantity > 0).distinct())).all()}
+                         | {s for (s,) in (await db.execute(select(Watchlist.symbol).where(
+                             Watchlist.alert_on_technical_signal == True).distinct())).all()})  # noqa: E712
+        known = {a.symbol: (a.name, a.exchange.value) for a in (await db.execute(
+            select(Asset.symbol, Asset.name, Asset.exchange).where(Asset.symbol.in_(symbols)))).all()} if symbols else {}
+    return {s: (known.get(s, (s, ""))[0] or s, known.get(s, ("", "NASDAQ"))[1]) for s in symbols}
+
+
+async def _run_news_watch() -> dict:
+    from app.core.config import settings
+    from app.services.notifications.service import NotificationService
     import redis.asyncio as aioredis
 
     # Reading the news costs money, so it stops with everything else that does.
@@ -438,22 +408,15 @@ async def _run_news_watch() -> dict:
 
     redis_client = aioredis.from_url(settings.REDIS_URL)
     notifier = NotificationService()
-    async with AsyncSessionLocal() as db:
-        # Only what someone holds or follows: nobody is told about the rest.
-        symbols = sorted({s for (s,) in (await db.execute(select(Portfolio.symbol).where(Portfolio.quantity > 0).distinct())).all()}
-                         | {s for (s,) in (await db.execute(select(Watchlist.symbol).where(
-                             Watchlist.alert_on_technical_signal == True).distinct())).all()})  # noqa: E712
-        known = {a.symbol: (a.name, a.exchange.value) for a in (await db.execute(
-            select(Asset.symbol, Asset.name, Asset.exchange).where(Asset.symbol.in_(symbols)))).all()} if symbols else {}
+    symbols = await followed_stocks()
     if not symbols:
         logger.info("[news_watcher] nothing to watch: nobody holds or follows a stock")
 
     logger.info(f"[news_watcher] Watching {len(symbols)} symbols")
     symbols_alerted = down = 0
-    for symbol in symbols:
-        name, exchange = known.get(symbol, (symbol, "NASDAQ"))
+    for symbol, (name, exchange) in symbols.items():
         try:
-            symbols_alerted += bool(await _read_stock(symbol, name or symbol, exchange, redis_client, notifier))
+            symbols_alerted += bool(await _read_stock(symbol, name, exchange, redis_client, notifier))
             down = 0
         except NewsEngineDown as exc:
             logger.warning(f"[news_watcher] {symbol}: news engine down: {exc}")
@@ -464,201 +427,20 @@ async def _run_news_watch() -> dict:
             logger.error(f"[news_watcher] {symbol}: {type(exc).__name__}: {exc}")
         await asyncio.sleep(1)
 
-    # ── Standalone social-buzz pass ──────────────────────────────────────────
-    # A viral X moment can move a stock BEFORE any news breaks. Independently of
-    # the news loop above, check X buzz for stocks users actually hold/watch and
-    # alert on a strong spike. Scoped to held+watchlist to bound Grok cost.
-    buzz_alerts = 0
-    try:
-        buzz_alerts = await _social_buzz_pass(redis_client, notifier)
-    except Exception as e:
-        logger.warning(f"[news_watcher] social-buzz pass failed: {e}")
-
-    # Grok keeps running — but flag abnormal daily volume once, so a runaway
-    # loop surfaces as a message rather than as a surprise credit charge.
-    try:
-        from app.services.market_data.sentiment_service import (
-            grok_calls_today, grok_volume_is_abnormal,
-        )
-        if await grok_volume_is_abnormal() and not await redis_client.get("investment_ai:grok_vol_alert"):
-            await redis_client.set("investment_ai:grok_vol_alert", "1", ex=20 * 3600)
-            from app.services.notifications.telegram_service import get_telegram_service
-            used = await grok_calls_today()
-            await get_telegram_service().send_admin_alert(
-                f"📊 <b>שימוש חריג ב-Grok</b>\nבוצעו {used} חיפושי X בתשלום היום — "
-                f"יותר מהצפוי. <b>המעקב ממשיך כרגיל ולא נחסם כלום.</b>\n"
-                f"שווה לבדוק את מספר המניות במעקב ואת יתרת הקרדיטים ב-xAI."
-            )
-    except Exception as e:
-        logger.debug(f"[news_watcher] grok volume check failed: {e}")
-
-    # Record the pass. The buzz numbers were returned to a caller that discards
-    # them, so "is it watching X at all" had no answer short of reading logs.
+    # Record the pass, for the admin's "did it run".
     try:
         from datetime import datetime as _dt, timezone as _tz
         await redis_client.set(
             "investment_ai:news_scan:heartbeat",
             f"{_dt.now(_tz.utc).isoformat()}|symbols={len(symbols)}|"
-            f"news_alerts={symbols_alerted}|buzz_alerts={buzz_alerts}",
+            f"news_alerts={symbols_alerted}",
             ex=7 * 24 * 3600,
         )
     except Exception:
         pass
 
     await redis_client.aclose()
-    return {"symbols_checked": len(symbols), "symbols_alerted": symbols_alerted,
-            "buzz_alerts": buzz_alerts}
-
-
-async def _social_buzz_pass(redis_client, notifier) -> int:
-    """Alert holders/watchlisters on a STRONG, FRESH X buzz spike — even with
-    no news. Strong = >=15 posts AND |sentiment| >= 0.4. A per-symbol 4h
-    cooldown plus a spike check (buzz notably higher than last seen) keeps it
-    from firing on persistent chatter.
-
-    X is searched only for symbols whose price or volume actually moved (plus a
-    once-a-day floor per symbol), because each search is billed and a post that
-    moves a stock moves its tape too."""
-    from app.core.config import settings
-    if not settings.X_SEARCH_ENABLED:
-        return 0
-    from app.core.database import AsyncSessionLocal
-    from app.db.models.portfolio import Portfolio
-    from app.db.models.watchlist import Watchlist
-    from app.db.models.notification import NotificationType
-    from app.services.market_data.sentiment_service import SentimentService
-    from sqlalchemy import select
-
-    async with AsyncSessionLocal() as db:
-        held = await db.execute(
-            select(Portfolio.symbol).where(Portfolio.quantity > 0).distinct()
-        )
-        watched = await db.execute(
-            select(Watchlist.symbol).where(Watchlist.alert_on_technical_signal == True).distinct()
-        )
-        symbols = sorted({r[0] for r in held.all()} | {r[0] for r in watched.all()})
-
-    if not symbols:
-        return 0
-
-    us_symbols = [s for s in symbols if not s.endswith(".TA")]
-    if not us_symbols:
-        return 0
-
-    # One free bulk price/volume read for the whole list decides who is worth a
-    # paid X search this cycle.
-    movement = await asyncio.get_event_loop().run_in_executor(
-        None, _fetch_movement, us_symbols
-    )
-    if not movement:
-        # Yahoo blocks bulk requests from cloud IPs often enough that a single
-        # source here is not good enough — one outage would blind the trigger.
-        logger.warning("[news_watcher] Yahoo movement fetch empty — trying Alpaca")
-        movement = await _fetch_movement_alpaca(us_symbols)
-    if not movement:
-        logger.warning("[news_watcher] Alpaca empty too — trying FMP batch quotes")
-        movement = await _fetch_movement_fmp(us_symbols)
-    if not movement:
-        logger.warning(
-            "[news_watcher] no movement data from any source — "
-            "X search limited to the daily floor"
-        )
-
-    alerts = 0
-    checked = 0
-    svc = SentimentService()
-    for symbol in us_symbols:
-        try:
-            last_key = f"investment_ai:buzz_last:{symbol}"
-            cd_key = f"investment_ai:buzz_alert:{symbol}"
-            seen_key = f"investment_ai:buzz_seen:{symbol}"
-            # Check the cooldown BEFORE asking Grok. A symbol still inside its
-            # 4h window cannot produce an alert whatever the answer is, so
-            # paying for the search would buy nothing.
-            if await redis_client.get(cd_key):
-                continue
-
-            last_checked = await redis_client.get(seen_key)
-            if isinstance(last_checked, bytes):
-                last_checked = last_checked.decode()
-            do_check, reason = _should_check_x(symbol, movement, last_checked)
-            if not do_check:
-                continue
-
-            checked += 1
-            await redis_client.set(
-                seen_key, datetime.now(timezone.utc).isoformat(), ex=3 * 24 * 3600
-            )
-            logger.info(f"[news_watcher] X search for {symbol} — {reason}")
-
-            x = await svc._get_grok_x_sentiment(symbol)
-            posts = int(x.get("count", 0) or 0)
-            score = float(x.get("score", 0.0) or 0.0)
-            if posts < 15 or abs(score) < 0.4:
-                continue  # not a strong buzz
-
-            # Spike check: only alert when this run's post count is a clear
-            # jump over the last seen.
-            last_raw = await redis_client.get(last_key)
-            last_posts = int(last_raw) if last_raw else 0
-            await redis_client.set(last_key, posts, ex=24 * 3600)
-            if last_posts and posts < last_posts * 1.5:
-                continue  # buzz didn't meaningfully grow — not a fresh spike
-            await redis_client.set(cd_key, "1", ex=4 * 3600)
-
-            # Recipients
-            async with AsyncSessionLocal() as db:
-                hp = await db.execute(
-                    select(Portfolio.user_id).where(Portfolio.symbol == symbol, Portfolio.quantity > 0).distinct()
-                )
-                wp = await db.execute(
-                    select(Watchlist.user_id).where(
-                        Watchlist.symbol == symbol, Watchlist.alert_on_technical_signal == True
-                    ).distinct()
-                )
-                user_ids = list({r[0] for r in hp.all()} | {r[0] for r in wp.all()})
-            if not user_ids:
-                continue
-
-            mood = "חיובי 🔥" if score > 0 else "שלילי 🧊"
-            direction = "הסנטימנט חיובי" if score > 0 else "הסנטימנט שלילי"
-            # Clean multi-line layout — Hebrew lines kept separate from the
-            # English tweet sample so RTL doesn't scramble them.
-            lines = [
-                f"📣 {symbol}: באז חריג ברשת X",
-                f"פעילות חריגה: {posts} פוסטים · {mood} ({score:+.2f})",
-                f"מה הפעיל את הבדיקה: {reason}",
-                f"{direction}. פעמים רבות התנועה בטוויטר מקדימה את החדשות.",
-            ]
-            posts_list = x.get("posts") or []
-            if posts_list and posts_list[0].get("text"):
-                lines.append("📝 ציטוט לדוגמה:")
-                lines.append((posts_list[0]["text"] or "")[:160])
-            lines.append("👈 פתח את המניה במערכת לניתוח הטכני והחדשות המלאים.")
-            from app.services.market_regime import context_line
-            market = (await context_line()).strip()
-            if market:
-                lines.append(market)
-            title = "\n".join(lines)
-            async with AsyncSessionLocal() as db:
-                for uid in user_ids:
-                    await notifier.send_notification(
-                        user_id=uid, recommendation_id=None,
-                        internal_detail={"symbol": symbol, "signal": "X_BUZZ",
-                                         "x_buzz_posts": posts, "x_buzz_score": round(score, 3),
-                                         "trigger": "SOCIAL_BUZZ"},
-                        db=db, notification_type=NotificationType.ALERT, title=title,
-                    )
-            alerts += 1
-            logger.info(f"[news_watcher] social-buzz alert {symbol}: {posts} posts, score {score:.2f} → {len(user_ids)} users")
-        except Exception as e:
-            logger.debug(f"[news_watcher] buzz check {symbol} failed: {e}")
-        await asyncio.sleep(1)
-    logger.info(
-        f"[news_watcher] buzz pass: {checked}/{len(us_symbols)} symbols warranted "
-        f"a paid X search, {alerts} alerts"
-    )
-    return alerts
+    return {"symbols_checked": len(symbols), "symbols_alerted": symbols_alerted}
 
 
 async def job_watch_news():

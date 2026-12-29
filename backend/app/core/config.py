@@ -138,6 +138,16 @@ class Settings(BaseSettings):
     # more than explaining a company.
     X_SEARCH_ENABLED: bool = False
 
+    # What known news accounts post on X about followed stocks, through X's own
+    # API (services/market_data/x_posts.py). It runs when TWITTER_BEARER_TOKEN
+    # is set: the Bearer Token of an app at console.x.com. X charges for every
+    # post that is read and nothing for a search that finds none. 0 switches
+    # the reading off.
+    X_NEWS_ACCOUNTS: str = "DeItaone,FirstSquawk,LiveSquawk,financialjuice,CNBCnow,ReutersBiz"
+    X_MONTHLY_BUDGET_USD: float = 10.0
+    X_POST_USD: float = 0.005
+    X_USER_USD: float = 0.010
+
     # Operational guardrails
     # Everything the AI providers charge in a calendar month (UTC), together.
     # At this sum paid work stops until the next month.

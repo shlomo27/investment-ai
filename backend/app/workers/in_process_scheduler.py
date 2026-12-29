@@ -1764,7 +1764,19 @@ def create_scheduler(sync_db_url: str) -> AsyncIOScheduler:
         replace_existing=True,
     )
 
-    # News & social watcher — every 30 minutes
+    # Posts on X and moves of the price, what cannot wait half an hour. A pass
+    # that was missed is of no use later, so it is not made up for.
+    from app.workers.quick_watcher import EVERY_MINUTES, job_quick_watch
+    scheduler.add_job(
+        job_quick_watch,
+        "interval",
+        minutes=EVERY_MINUTES,
+        id="scheduled_quick_watch",
+        misfire_grace_time=120,
+        replace_existing=True,
+    )
+
+    # News watcher — every 30 minutes
     from app.workers.news_watcher import job_watch_news
     scheduler.add_job(
         job_watch_news,
@@ -1953,6 +1965,7 @@ KNOWN_JOB_IDS = {
     "scheduled_earnings_reminders",
     "scheduled_ta_scan",
     "scheduled_news_watcher",
+    "scheduled_quick_watch",
     "scheduled_explanations",
     "scheduled_monthly_list",
     "scheduled_monthly_announce",

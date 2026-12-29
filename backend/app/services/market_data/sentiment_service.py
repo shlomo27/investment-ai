@@ -116,7 +116,9 @@ class SentimentService:
     def __init__(self):
         self._twitter_client = None
         self._reddit_client = None
-        self._twitter_enabled = bool(settings.TWITTER_BEARER_TOKEN)
+        # X charges for every post since 2026, and this reads a hundred a stock
+        # to count a mood. The key now serves the news alerts (x_posts.py).
+        self._twitter_enabled = bool(settings.TWITTER_BEARER_TOKEN) and settings.X_SEARCH_ENABLED
         self._reddit_enabled = bool(
             settings.REDDIT_CLIENT_ID and settings.REDDIT_CLIENT_SECRET
         )

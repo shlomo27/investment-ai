@@ -235,6 +235,39 @@ class AlpacaService:
         logger.info(f"Alpaca multi-bars: {len(out)}/{len(symbols)} symbols returned data")
         return out
 
+    async def get_snapshots_multi(self, symbols: List[str], feed: str = "iex") -> Dict[str, Dict[str, Any]]:
+        """Alpaca's own snapshot of MANY symbols → {symbol: {latestTrade,
+        latestQuote, minuteBar, dailyBar, prevDailyBar}}, prices as traded.
+
+        `feed`: "iex" is live and sees one exchange, which is quiet before and
+        after hours. "delayed_sip" sees all of them, fifteen minutes late.
+        """
+        headers = self._headers()
+        if not headers or not symbols:
+            return {}
+        spelled = {s.replace("-", "."): s for s in symbols}
+        names, out = list(spelled), {}
+        async with httpx.AsyncClient(timeout=20, headers=headers) as client:
+            for i in range(0, len(names), 200):
+                batch = names[i:i + 200]
+                try:
+                    resp = await client.get(f"{DATA_BASE}/stocks/snapshots", params={"symbols": ",".join(batch), "feed": feed})
+                    if resp.status_code in (400, 422) and len(batch) > 1:
+                        # One ticker the feed does not know refuses them all.
+                        half = len(batch) // 2
+                        for part in (batch[:half], batch[half:]):
+                            out.update(await self.get_snapshots_multi([spelled[b] for b in part], feed))
+                        continue
+                    if resp.status_code != 200:
+                        logger.warning("Alpaca snapshots non-200", feed=feed, status=resp.status_code, body=resp.text[:160])
+                        continue
+                    body = resp.json()
+                except Exception as e:
+                    logger.warning("Alpaca snapshots failed", feed=feed, error=str(e)[:160])
+                    continue
+                out.update({spelled[k]: v for k, v in (body.get("snapshots") or body).items() if k in spelled and isinstance(v, dict)})
+        return out
+
     # ── Paper Account ────────────────────────────────────────────────────────
 
     async def get_account(self) -> Optional[Dict[str, Any]]:
