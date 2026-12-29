@@ -18,9 +18,13 @@
  *
  * The API is stubbed, so no backend is needed.
  */
-import { chromium, devices } from 'playwright';
+import { createRequire } from 'module';
+
+// Through require: an import does not find a Playwright installed for the machine.
+const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
 const BASE = 'http://127.0.0.1:4173';
+const OUT = process.env.SHOTS || 'mobile-shots';
 
 const user = {
   id: 1, email: 'demo@test.co', full_name: 'שלמה', phone: '+972500000000',
@@ -59,6 +63,27 @@ const recs = [
   rec(4, 'VRTX', 'Vertex Pharmaceuticals', 'BUY', 64, 412.10, 480.00, 372.00),
 ];
 
+// The stocks of the month: off for the first round (what a customer has until
+// the list is opened), on for the second.
+let newLook = false;
+const situation = (symbol, event) => ({ as_of: '2026-12-28', price: 232.42, zone: event === 'enters_bear' ? 'bear' : 'bull', average: { price: 194.81, away_pct: -16.2 },
+  support: { price: 184.44, away_pct: -20.6 }, resistance: event === 'breaks_resistance' ? null : { price: 282.5, away_pct: 20.3 },
+  event, event_day: event ? '2026-12-22' : null, event_level: event ? 225 : null, past: { rose: event ? 66 : 56, any: 57, cases: 1218 } });
+const EVENTS = { MRNA: 'back_above_support', SNDK: 'back_below_resistance', NVDA: 'breaks_resistance' };
+const monthly = { open: false, preview: true, month: '2027-01', chosen_on: '2027-01-04', size: 20, of: 892, more: 15,
+  left: ['LITE', 'DOCN', 'VICR', 'ILMN', 'HAE', 'DAR', 'ATI', 'MOG-A', 'ANF', 'EAT'].map((symbol) => ({ symbol, name: symbol })),
+  stocks: [['MRNA', 'Moderna Inc.', 'Health Care', 574.3, ['burns_cash', 'loss', 'wild', 'dividend', 'pinned']], ['SNDK', 'Sandisk', 'Information Technology', 1135.5, ['fell', 'debt']],
+    ['BTSG', 'BrightSpring Health Services Holdings', 'Communication Services', 70.2, []], ['HOG', 'Harley-Davidson', 'Consumer Discretionary', 63.6, null]]
+    .map(([symbol, name, sector, rise, warnings], i) => ({ symbol, name, sector, place: i + 1, rise, price: 100, since: '2027-01', new: i > 0, warnings })) };
+const explained = { status: 'ready', symbol: 'MRNA', name: 'Moderna Inc.', written_at: '2027-01-05T07:10:00Z', price: 234.82, business: 'החברה מפתחת תרופות וחיסונים.',
+  summary: 'המניה עלתה מאוד בשנה האחרונה, אבל החברה עדיין מפסידה כסף ותלויה באישור של תרופות חדשות.', price_view: 'המחיר רחוק מעל הממוצע של 200 הימים האחרונים.',
+  strengths: ['המכירות ברבעון האחרון גדלו לעומת השנה שעברה.'], risks: ['החברה מפסידה כסף כבר כמה רבעונים.'], watch: [{ text: 'הדוח הרבעוני הבא.', date: '2027-02-12' }],
+  facts: { statements_to: '2026-09-30', trend: { year: 574, market_year: 18 }, warnings: [] } };
+const results = { ours: -11.5, index: -3.8, won: 1, closed: 2, worst: { month: '2026-10', ours: -7.3, index: -2.3 }, warned: { n: 22, gap: -10.8 }, clear: { n: 18, gap: 0.3 },
+  line: Array.from({ length: 60 }, (_, i) => ({ day: new Date(Date.UTC(2026, 9, 2) + i * 86400000 * 1.45).toISOString().slice(0, 10), ours: -i / 5, index: -i / 15 })),
+  months: ['2026-10', '2026-11'].map((month, i) => ({ month, from: `${month}-02`, to: `${month}-28`, closed: i === 0, ours: -7.3 + i * 3, index: -2.3 + i, changes: i ? 5 : 20, unpriced: i,
+    stocks: ['ATI', 'ROIV', 'GKOS', 'MRNA', 'TGT', 'WDC'].map((symbol, k) => ({ symbol, ours: 25.8 - k * 9, warnings: k % 2 ? ['wild'] : [] })) })) };
+
 const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/opt/pw-browsers/chromium' });
@@ -80,6 +105,13 @@ await ctx.route('**/api/v1/**', async (route) => {
     providers: { apple: 19, email: 12, google: 6 }, languages: { he: 22, en: 13, de: 2 },
     signups_by_day: Array.from({ length: 30 }, (_, i) => [new Date(Date.UTC(2026, 10, 7) + i * 86400000).toISOString().slice(0, 10), [0,1,0,2,1,0,3,1,2,0][i % 10]]),
   }));
+  if (url.includes('/monthly-list/situations')) return route.fulfill(json({ situations: Object.fromEntries(
+    new URL(url).searchParams.get('symbols').split(',').map((x) => [x, situation(x, EVENTS[x] ?? null)])) }));
+  if (url.includes('/monthly-list/admin')) return route.fulfill(json(newLook
+    ? { month: '2027-01', chosen_on: '2027-01-04', open: false, of: 892, size: 20, explained: 17, warned: 9, choosing: false } : { month: null, choosing: false }));
+  if (url.includes('/monthly-list/results')) return route.fulfill(json(results));
+  if (url.includes('/monthly-list')) return route.fulfill(json(newLook ? monthly : { open: false, preview: false, month: null, stocks: [], left: [], more: 0 }));
+  if (url.includes('/watchlist/explanations/')) return route.fulfill(json(explained));
   if (url.includes('/watchlist')) return route.fulfill(json([
     { id: 7, symbol: 'NVDA', asset_name: 'NVIDIA Corporation', current_price: 216.0, technical_signal: 'STRONG_BUY',
       last_technical_analysis: { timing_signal: 'STRONG_BUY', technical_score: 74 }, alert_on_technical_signal: true },
@@ -193,12 +225,12 @@ console.log(metrics.offscreenCount === 0
   ? 'PASS: nothing spills outside the viewport'
   : `FAIL: ${metrics.offscreenCount} element(s) off-screen`);
 
-await page.screenshot({ path: 'mobile-shots/m-signals.png' });
+await page.screenshot({ path: `${OUT}/m-signals.png` });
 
 // The More sheet — the only route to Portfolio/Orders/Settings on a phone.
 await page.click('nav button:has-text("עוד")');
 await page.waitForTimeout(400);
-await page.screenshot({ path: 'mobile-shots/m-more.png' });
+await page.screenshot({ path: `${OUT}/m-more.png` });
 await page.keyboard.press('Escape');
 
 // Every authenticated route, not a sample. /fund was skipped the first time
@@ -213,9 +245,22 @@ const ROUTES = [
   ['/market', 'm-market'],
   ['/settings', 'm-settings'],
 ];
-for (const [route, name] of ROUTES) {
+/** Opens everything on a screen that folds, so that it is measured too. */
+const unfold = {
+  '/recommendations': async () => {
+    await page.click('text=איך הן נבחרות?');
+    for (const [i, label] of [[0, 'הסבר'], [1, 'על הגרף'], [2, 'על הגרף']]) await page.locator(`button:has-text("${label}")`).nth(i).click();
+  },
+  '/watchlist': async () => { await page.locator('button:has-text("הסבר")').first().click(); await page.locator('button:has-text("▼")').first().click(); },
+  '/fund': async () => { await page.locator('table button[aria-expanded]').first().click(); await page.click('text=פתח ללקוחות'); },
+};
+const rounds = [...ROUTES.map((r) => [...r, false]), ['/recommendations', 'm-monthly', true], ...ROUTES.map(([r, n]) => [r, `${n}-new`, true])];
+let failures = metrics.offscreenCount ? 1 : 0;
+for (const [route, name, look] of rounds) {
+  newLook = look;
   await page.goto(`${BASE}${route}`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(900);
+  if (look && unfold[route]) { await unfold[route](); await page.waitForTimeout(600); }
   const off = await page.evaluate(() => {
     const vw = document.documentElement.clientWidth;
     const bad = [];
@@ -239,8 +284,10 @@ for (const [route, name] of ROUTES) {
     }
     return bad;
   });
-  console.log(`${route}: ${off.length === 0 ? 'PASS' : `FAIL — unreachable: ${JSON.stringify(off.slice(0,4))}`}`);
-  await page.screenshot({ path: `/tmp/claude-0/${name}.png`, fullPage: route === '/market' });
+  if (off.length) failures++;
+  console.log(`${route}${look ? ' (new)' : ''}: ${off.length === 0 ? 'PASS' : `FAIL — unreachable: ${JSON.stringify(off.slice(0,4))}`}`);
+  await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: route === '/market' || look });
 }
 
 await browser.close();
+process.exit(failures ? 1 : 0);
