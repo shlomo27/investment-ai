@@ -104,6 +104,7 @@ def evidence(data: Dict[str, Any], about: Dict[str, Any]) -> str:
     What the share price did is left out: it is shown beside the text, and as
     a strength or a risk it says nothing about the company."""
     from app.agents.evidence import is_financial, lasting_share
+    from app.services.news.news_scanner import is_news
     f, usual = data.get("company_facts") or {}, data.get("peers") or {}
     price, target, cap = data.get("price"), data.get("analyst_target_price"), data.get("market_cap")
     money_house = is_financial(data)
@@ -177,7 +178,8 @@ def evidence(data: Dict[str, Any], about: Dict[str, Any]) -> str:
 
     signs = [f"FOUND: {WARNINGS.get(r['rule'], r['rule'])}." for r in data.get("rules") or [] if r["status"] == "VIOLATED"]
     out += ["", "WARNING SIGNS, computed from its filings", *(signs or ["None found."])]
-    out += ["", "HEADLINES OF THE LAST WEEK", *([f"{(n.get('published_at') or '')[:10] or 'undated'}: {n['title']}" for n in (data.get("news_items") or [])[:12]] or ["None."])]
+    heads = [n for n in data.get("news_items") or [] if is_news(n["title"], n.get("source"), data["symbol"], about.get("longName"))]
+    out += ["", "HEADLINES OF THE LAST WEEK", *([f"{(n.get('published_at') or '')[:10] or 'undated'}: {n['title']}" for n in heads[:12]] or ["None."])]
     out += ["", "COMING DATES", f"Next results: {(data.get('earnings_data') or {}).get('earnings_date') or 'not known'}"]
     return "\n".join(out) + "\n"
 

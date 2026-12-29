@@ -3,6 +3,7 @@ Multi-Channel Notification Service
 Sends generic external alerts (push/SMS/email) and stores full details internally.
 External message is always generic - full AI analysis only visible after login.
 """
+import html
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 import structlog
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from app.core.config import settings
+from app.core.languages import from_the_right
 from app.db.models.notification import Notification, NotificationType
 from app.db.models.user import User
 from app.workers.system_health import record_delivery, record_delivery_error
@@ -174,12 +176,16 @@ class NotificationService:
                     import asyncio as _asyncio
                     from app.core.languages import normalize as _norm
                     from app.services.translation.service import translate_texts
+                    # What to take from it is shown when the alert is opened.
+                    advice = (internal_detail or {}).get("guidance_for_me")
                     got = await _asyncio.wait_for(
-                        translate_texts({"t": full_title}, _norm(reader_lang), db,
+                        translate_texts({"t": full_title, **({"g": advice} if advice else {})}, _norm(reader_lang), db,
                                         symbol=(internal_detail or {}).get("symbol")),
                         timeout=12,
                     )
                     translated = got.get("t")
+                    if advice and got.get("g"):
+                        internal_detail = {**internal_detail, "guidance_for_me": got["g"]}
                     if translated and translated != full_title:
                         internal_detail = {**(internal_detail or {}), "title_original": full_title,
                                            "localized": True}
@@ -233,16 +239,20 @@ class NotificationService:
                     user_id=user_id, frequency=user.alert_frequency,
                 )
 
+            is_brief = (internal_detail or {}).get("trigger") == "MORNING_BRIEF"
+
             # Send push notification
             if realtime and user.notification_push:
                 if push_tokens_of(user):
-                    if localized and "\n" in (notification.title or ""):
-                        # A long self-contained text (the morning brief): a
-                        # short headline, and its first lines as the body.
-                        p_title = external_msg
-                        p_body = "\n".join((notification.title or "").split("\n")[:2])
+                    lines = (notification.title or "").split("\n")
+                    if is_brief:
+                        # Long and self-contained: a short headline, and its
+                        # first lines as the body.
+                        p_title, p_body = external_msg, "\n".join(lines[:2])
                     else:
-                        p_title, p_body = notification.title, external_msg
+                        # What happened, when the alert says it in a second line.
+                        p_title, p_body = lines[0], (lines[1] if len(lines) > 1 else "") or external_msg
+                    p_title, p_body = from_the_right(p_title), from_the_right(p_body)
                     success = await self._push_to_user(
                         user, db, title=p_title, body=p_body,
                         recommendation_id=recommendation_id,
@@ -296,17 +306,14 @@ class NotificationService:
                 # language gets it translated here. Bounded: an alert that
                 # arrives in Hebrew beats one that arrives late or not at all.
                 tg_title = full_title
-                tg_footer = "כנס למערכת לצפייה בניתוח המלא"
+                tg_footer = "הפרטים המלאים באפליקציה."
                 lang = (user.preferred_language or "he")
-                # The morning brief is self-contained: no "open the full
-                # analysis" footer, whose ⚠️ read as a warning.
-                self_contained = (internal_detail or {}).get("trigger") == "MORNING_BRIEF"
-                if localized:
-                    # Already in the reader's language (written so, or
-                    # translated at send above); HTML mode needs "&" escaped.
-                    import html as _html
-                    tg_title = _html.escape(full_title, quote=False)
-                if lang != "he" and not self_contained:
+                # The article itself when there is one, nothing under the
+                # morning brief, and otherwise where the details are.
+                link = (internal_detail or {}).get("link") or {}
+                link = link if str(link.get("url") or "").startswith(("https://", "http://")) else {}
+                self_contained = is_brief or bool(link)
+                if lang != "he" and not (self_contained and localized):
                     try:
                         import asyncio as _asyncio
                         from app.core.languages import normalize as _norm
@@ -322,11 +329,15 @@ class NotificationService:
                         tg_footer = got.get("f") or tg_footer
                     except Exception:
                         pass
-                sent_personal = await tg.send_message(
-                    f"🤖 <b>InvestAI</b>\n\n{tg_title}"
-                    + ("" if self_contained else f"\n\n⚠️ {tg_footer}"),
-                    chat_id=personal_chat,
-                )
+                # HTML mode: "&" and "<" in a headline must not read as markup.
+                text = "🤖 <b>InvestAI</b>\n\n" + html.escape(tg_title, quote=False)
+                if not self_contained:
+                    text += "\n\n" + html.escape(tg_footer, quote=False)
+                if link:
+                    name = link.get("name") or link["url"].split("/")[2]
+                    text += f'\n\n🔗 <a href="{html.escape(link["url"])}">{html.escape(name, quote=False)}</a>'
+                text = from_the_right(text)
+                sent_personal = await tg.send_message(text, chat_id=personal_chat, preview=not link)
                 await record_delivery("telegram_personal", bool(sent_personal))
                 if sent_personal:
                     channels_sent.append("telegram_personal")
@@ -612,7 +623,7 @@ class NotificationService:
         if getattr(user, "telegram_chat_id", None):
             from app.services.notifications.telegram_service import get_telegram_service
             if await get_telegram_service().send_message(
-                f"🤖 <b>InvestAI — {title}</b>\n\n{body}", chat_id=user.telegram_chat_id
+                from_the_right(f"🤖 <b>InvestAI — {title}</b>\n\n{body}"), chat_id=user.telegram_chat_id
             ):
                 channels_sent.append("telegram_personal")
         return channels_sent

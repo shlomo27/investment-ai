@@ -29,6 +29,7 @@ HEADERS = {"User-Agent": "Mozilla/5.0"}
 COOKIE_URL = "https://fc.yahoo.com"
 CRUMB_URL = "https://query1.finance.yahoo.com/v1/test/getcrumb"
 SUMMARY_URL = "https://query2.finance.yahoo.com/v10/finance/quoteSummary/{symbol}"
+SEARCH_URL = "https://query2.finance.yahoo.com/v1/finance/search"
 REDIS_KEY = "investment_ai:yahoo:identity"
 KEEP_SECONDS = 14 * 86400
 #: After a refusal nobody asks again for this long.
@@ -142,6 +143,17 @@ def summary(symbol: str, modules: str) -> Optional[Dict[str, Any]]:
             logger.warning("Yahoo summary refused", symbol=symbol, status=r.status_code)
         return None
     return None
+
+
+def headlines(symbol: str) -> List[Dict[str, Any]]:
+    """Yahoo's newest headlines on a ticker. Blocking: call it in a thread.
+    Not through yfinance: it keeps its first answer for as long as the process
+    lives, so the news of the day it started came back again and again."""
+    with _lock:
+        who = _open()
+    r = (who[0] if who else _session({})).get(SEARCH_URL, params={"q": symbol, "quotesCount": 0, "newsCount": 20}, timeout=15)
+    r.raise_for_status()
+    return r.json().get("news") or []
 
 
 def _raw(v: Any) -> Any:

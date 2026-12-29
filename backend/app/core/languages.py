@@ -15,6 +15,7 @@ the app in German does not make it lawful to offer investment analysis in
 Germany — distribution has to be restricted per country in App Store Connect
 and the Play Console, separately and deliberately.
 """
+import re
 from dataclasses import dataclass
 from typing import Dict, List
 
@@ -83,3 +84,23 @@ def normalize(code: str | None) -> str:
         if known.split("-")[0].lower() == base:
             return known
     return DEFAULT_LANGUAGE
+
+
+_RTL_LETTER = re.compile(r"[\u0590-\u08FF]")
+_SIGNED = re.compile(r"(?<![^\s(])([-+]\$?\d)")
+
+
+def from_the_right(text: str) -> str:
+    """A message with Hebrew or Arabic in it, marked so that every line runs
+    from the right. Telegram and phones turn a line by its first letter, so
+    one that opens with a ticker ran the wrong way and its full stop stood at
+    the start. The marks are invisible. Other texts come back as they are."""
+    if not _RTL_LETTER.search(text or ""):
+        return text
+
+    def line(s: str) -> str:
+        # The second mark keeps a minus on the left of its number, the first
+        # one lets the parts between dots follow each other from the right.
+        return "\u200f" + _SIGNED.sub("\u200e\\1", s.replace(" · ", " \u200f· ")) if s.strip() else s
+
+    return "\n".join(line(x) for x in text.split("\n"))

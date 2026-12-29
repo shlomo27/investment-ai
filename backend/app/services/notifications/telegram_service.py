@@ -26,7 +26,8 @@ class TelegramService:
         )
 
     async def send_message(self, text: str, parse_mode: str = "HTML",
-                           chat_id: Optional[str] = None) -> bool:
+                           chat_id: Optional[str] = None, preview: bool = True) -> bool:
+        """`preview`: whether a link in it is shown with the page's picture."""
         target = chat_id or self._chat_id
         if not (self._bot_token and not self._bot_token.startswith("your_") and target):
             logger.debug("Telegram skipped — not configured")
@@ -39,6 +40,7 @@ class TelegramService:
                         "chat_id": target,
                         "text": text,
                         "parse_mode": parse_mode,
+                        **({} if preview else {"link_preview_options": {"is_disabled": True}}),
                     },
                 )
                 if resp.status_code == 200:

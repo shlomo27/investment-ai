@@ -1,19 +1,20 @@
 """
-News Watcher — two-tier alert flow for master list stocks.
+News Watcher — tells people when something happened to a company they follow.
 
-Every 30 minutes:
-  1. Fetch new articles/tweets for each of the 50 master list stocks
-     Sources: Yahoo Finance (free), Google News RSS (free), Twitter/X (optional key)
-  2. Analyze news content with Claude Haiku (sentiment + action + Hebrew summary)
-  3. Run TA on the symbol → get timing_signal
-  4. Combine news sentiment + TA signal → ONE actionable alert to:
-     - Users who HOLD the stock in their portfolio (quantity > 0)
-     - Users who have it on their watchlist with alert_on_technical_signal=True
+Every 30 minutes, for each stock someone holds or follows:
+  1. Collect unread headlines of the last two days about the company (free).
+  2. Claude Haiku picks the one that reports an event, if any does. Opinions,
+     predictions, lists of stocks and price moves are not events.
+  3. When the event matters, Claude Sonnet says in one sentence what happened,
+     or that there is nothing to tell. Numbers are checked against the report.
+  4. The sentence goes to those who hold the stock and to those who follow it
+     with alerts on, at most three news alerts a day each.
 """
 import asyncio
 import json
 import logging
-from datetime import datetime, timezone
+import re
+from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger(__name__)
 
@@ -154,89 +155,137 @@ def _should_check_x(sym: str, movement: dict, last_checked_iso) -> tuple[bool, s
         return True, "בדיקה יומית"
     return False, ""
 
-#: At most this many news alerts a person gets in a day.
+#: At most this many news alerts a person gets in a day. The last one is kept
+#: for something big.
 PER_USER_DAY = 3
 #: After its news was read a stock rests, and the headlines of the time are
 #: read together: some stocks have a new one in every pass.
 _REST_SECONDS = 3 * 3600 - 300
-#: A stock not looked at for this long is new to the watcher.
-_SEEN_SECONDS = 2 * 86400
-
-
-def _worth_telling(action: str, confidence: str) -> bool:
-    """Good news has to be clear. Bad news may be less certain: it is what a
-    holder would want to have heard."""
-    return confidence == "HIGH" or (action == "SELL" and confidence == "MEDIUM")
-
-
-async def _within_the_day(r, user_ids: list) -> list:
-    """Those who have not had their share of news alerts today. Counts one."""
-    day, out = datetime.now(timezone.utc).strftime("%Y-%m-%d"), []
-    for uid in user_ids:
-        key = f"investment_ai:news_alerts_sent:{day}:{uid}"
-        n = await r.incr(key)
-        await r.expire(key, 2 * 86400)
-        if n <= PER_USER_DAY:
-            out.append(uid)
-    return out
-
+#: What was told about a stock is remembered this long: the same story comes
+#: back for days, from one publisher after another.
+_TOLD_SECONDS = 7 * 86400
+_READER = "claude-haiku-4-5-20251001"
+_TEXT_WORDS = 22
 
 #: What the news says. The technical reading is shown beside it, and neither
 #: is turned into an instruction.
-_NEWS_LABEL = {"BUY": ("📰", "חדשות חיוביות"), "SELL": ("⚠️", "חדשות שליליות")}
+_NEWS_LABEL = {"BUY": ("📰", "חדשות חיוביות"), "SELL": ("⚠️", "חדשות שליליות"), "WAIT": ("📰", "חדשות חשובות")}
+_SENTIMENT = {"BUY": "POSITIVE", "SELL": "NEGATIVE", "WAIT": "NEUTRAL"}
+
+_JUDGE = """People who follow the stock of {name} ({symbol}) get one short message when something happened to the company. Most headlines are not that. They are opinions, predictions, questions, lists of stocks, analysts' ratings and price targets, reasons why a price moved, or the story of another company or of the whole market. You look for the rare headline that reports something that happened to {name} itself.
+
+It happened: results, a changed forecast, a deal or a contract won or lost, a regulator's decision, a lawsuit or an investigation, a recall, a strike or an outage, a new chief, job cuts, a changed dividend or a new buyback, a product that went on sale or was stopped.
+It did not: what someone thinks, expects, suggests or asks; a rumour; a routine filing; what a manager or a fund did with its own shares; news of a partner, a customer or a competitor; an article that looks back at something older.
+{told}
+THE HEADLINES, the newest first
+{headlines}
+
+Respond ONLY with JSON:
+{{"event": the number of the headline that reports the most important thing that happened to {name}, or 0 when there is none, "effect": "GOOD" or "BAD" or "UNCLEAR", "size": "HIGH" or "MEDIUM" or "LOW"}}
+effect: on the business of {name}, by what the headline says and nothing else.
+size: HIGH can change what the company earns in a year. MEDIUM matters, but less than that. LOW is small, or may not happen."""
+
+_TELL = """Someone follows the stock of {name} ({symbol}) and does not work in finance. Something was reported about the company, and they get one short message in Hebrew that says what happened.
+
+THE REPORT
+{title}
+({source}, {day})
+{summary}
+{told}
+Write one sentence in Hebrew, at most {words} words, the way you would tell a friend: what happened and, only if the report says so, what it means for the company.
+- Nothing that is not in the report. No guess, no advice, no opinion, nothing about the price of the stock.
+- Plain everyday Hebrew, not a word for word translation. Company and product names that people write in Latin letters stay so, but open the sentence with a Hebrew word, for example "חברת Nike".
+- Numbers exactly as in the report, with money in words: "$1.2B" is "1.2 מיליארד דולר".
+
+If the report does not say that something happened to {name} itself, or if it was already told, answer {{"text": null}}.
+Respond ONLY with JSON: {{"text": "..."}}"""
+
+_ADVICE = re.compile(r"כדאי|מומלץ|מומלצת|הזדמנות (קנייה|כניסה|מצוינת)|זה הזמן")
+
+
+class NewsEngineDown(Exception):
+    """Claude did not answer. The headlines stay unread for the next pass."""
+
+
+def _worth_telling(action: str, size: str) -> bool:
+    """Something that matters to the company. When nobody can say whether it
+    is good or bad, it has to be big."""
+    return size == "HIGH" or (size == "MEDIUM" and action != "WAIT")
+
+
+async def _ask(model: str, prompt: str, max_tokens: int) -> dict:
+    """One question to Claude and its JSON answer, {} when it is not JSON."""
+    import anthropic
+    from app.core.config import settings
+    from app.workers.cost_guard import record_usage
+    if not settings.ANTHROPIC_API_KEY:
+        raise NewsEngineDown("no key")
+    try:
+        reply = await anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY, timeout=60).messages.create(
+            model=model, max_tokens=max_tokens, temperature=0, messages=[{"role": "user", "content": prompt}])
+    except anthropic.APIError as exc:
+        raise NewsEngineDown(f"{type(exc).__name__}: {str(exc)[:160]}") from exc
+    await record_usage("news", model, reply.usage.input_tokens, reply.usage.output_tokens)
+    raw = "".join(b.text for b in reply.content if b.type == "text")
+    try:
+        answer = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
+    except ValueError:
+        return {}
+    return answer if isinstance(answer, dict) else {}
+
+
+def _told_text(told: list) -> str:
+    return "\nPEOPLE WERE ALREADY TOLD, so a report about it is not new\n" + "\n".join(f"- {t['title']}" for t in told) + "\n" if told else ""
+
+
+async def find_event(symbol: str, name: str, articles: list, told: list) -> dict:
+    """{"article", "action", "size"} of what happened to the company, or {}."""
+    shown = articles[:25]
+    lines = "\n".join(f"{i}. [{a['published']:%d %b %H:%M}, {a['source']}] {a['title']}" for i, a in enumerate(shown, 1))
+    said = await _ask(_READER, _JUDGE.format(name=name, symbol=symbol, told=_told_text(told), headlines=lines), 100)
+    try:
+        which = int(said.get("event") or 0)
+    except (TypeError, ValueError):
+        which = 0
+    action = {"GOOD": "BUY", "BAD": "SELL", "UNCLEAR": "WAIT"}.get(said.get("effect"))
+    if not 1 <= which <= len(shown) or not action or said.get("size") not in ("HIGH", "MEDIUM", "LOW"):
+        return {}
+    return {"article": shown[which - 1], "action": action, "size": said["size"]}
+
+
+async def tell(symbol: str, name: str, article: dict, told: list) -> str | None:
+    """What happened, in one Hebrew sentence. None when on a second look the
+    report tells nothing. A sentence with a number the report does not have,
+    or with advice, is asked for again, and then the headline itself is used."""
+    from app.agents.explainer.agent import new_numbers
+    from app.core.config import settings
+    report = f"{article['title']}\n{article['summary']}"
+    prompt = _TELL.format(name=name, symbol=symbol, title=article["title"], source=article["source"], day=f"{article['published']:%d %B %Y}",
+                          summary=article["summary"], told=_told_text(told), words=_TEXT_WORDS)
+    for attempt in range(2):
+        said = await _ask(settings.CLAUDE_MODEL, prompt, 300)
+        if said and not said.get("text"):
+            return None
+        text = " ".join(str(said.get("text") or "").split())
+        wrong = new_numbers(text, report, "he")
+        if text and not wrong and not _ADVICE.search(text) and len(text.split()) <= _TEXT_WORDS * 1.5:
+            return text
+        logger.info(f"[news_watcher] {symbol}: sentence refused (numbers {wrong}): {text[:160]}")
+    return article["title"]
 
 
 def _guidance(news_action: str, ta_signal: str) -> dict:
     """What the reader should take from a news alert, as a holder or not."""
     momentum = ("חיובי" if ta_signal in ("BUY_NOW", "STRONG_BUY")
                 else "שלילי" if ta_signal in ("SELL_NOW", "STRONG_SELL") else "ניטרלי")
-    tail = (f" המצב הטכני כרגע {momentum}. אם קריאת החדשות תתהפך, תקבל התראה. "
-            f"שינוי במצב הטכני יופיע בעדכון הבוקר.")
+    tail = f" המצב הטכני כרגע {momentum}. שינוי במצב הטכני יופיע בעדכון הבוקר."
     if news_action == "SELL":
         return {"holder": "כדאי לקרוא את הכתבה ולוודא שיש לך סטופ." + tail,
                 "watcher": "כדאי לקרוא את הכתבה לפני שמחליטים." + tail}
+    if news_action == "WAIT":
+        return {"holder": "כדאי לקרוא את הכתבה." + tail, "watcher": "כדאי לקרוא את הכתבה." + tail}
     return {"holder": "אין צורך לעשות דבר." + tail,
-            "watcher": "חדשות טובות לבדן אינן סיבה לקנות. כדאי לבדוק את הניתוח המלא." + tail}
-
-
-async def _analyze_news_with_llm(symbol: str, articles: list) -> dict:
-    """Claude Haiku analysis — ~$0.001/call. Falls back to NEUTRAL/WAIT/LOW on error."""
-    from app.core.config import settings
-    from anthropic import AsyncAnthropic
-
-    titles = "\n".join(f"- [{a['source']}] {a['title']}" for a in articles[:5])
-    prompt = f"""אתה אנליסט השקעות. קיבלת את הידיעות הבאות לגבי המניה {symbol}:
-
-{titles}
-
-נתח את ההשפעה על המניה וענה בפורמט JSON בלבד (ללא טקסט נוסף):
-{{
-  "sentiment": "POSITIVE" | "NEGATIVE" | "NEUTRAL",
-  "action": "BUY" | "SELL" | "WAIT",
-  "confidence": "HIGH" | "MEDIUM" | "LOW",
-  "summary": "משפט אחד קצר בעברית שמסכם מה המשמעות עבור המשקיע"
-}}
-
-חשוב: עומדות לרשותך כותרות בלבד (ללא גוף המאמר) — לעולם אל תכתוב שחסר לך תוכן או שנדרש לקרוא את המאמר. אם הכותרות עצמן אינן מכילות מידע מהותי (כותרות סקרנות/שגרה), כתוב בסיכום: "סיקור תקשורתי שגרתי — ללא אירוע מהותי חדש", וקבע action=WAIT ו-confidence=LOW."""
-    try:
-        client = AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
-        response = await client.messages.create(
-            model="claude-haiku-4-5-20251001",
-            max_tokens=200,
-            messages=[{"role": "user", "content": prompt}],
-        )
-        from app.workers.cost_guard import record_usage
-        await record_usage("news", "claude-haiku-4-5", response.usage.input_tokens, response.usage.output_tokens)
-        raw = response.content[0].text.strip()
-        if raw.startswith("```"):
-            raw = raw.split("```")[1]
-            if raw.startswith("json"):
-                raw = raw[4:]
-        return json.loads(raw)
-    except Exception as e:
-        logger.debug(f"[news_watcher] LLM failed for {symbol}: {e}")
-        return {"sentiment": "NEUTRAL", "action": "WAIT", "confidence": "LOW",
-                "summary": "", "_llm_failed": True}
+            "watcher": "חדשות טובות לבדן אינן סיבה לקנות." + tail}
 
 
 async def _get_recipient_ids(symbol: str, holders_only: bool = False) -> list:
@@ -265,20 +314,123 @@ async def _get_recipient_ids(symbol: str, holders_only: bool = False) -> list:
         return list(holders | {r[0] for r in wl.all()})
 
 
+async def _told_before(redis_client, symbol: str) -> list:
+    """What people were told about this stock in the last week."""
+    raw = await redis_client.get(f"investment_ai:news_told:{symbol}")
+    week_ago = (datetime.now(timezone.utc) - timedelta(seconds=_TOLD_SECONDS)).isoformat()
+    return [t for t in json.loads(raw) if t["at"] > week_ago] if raw else []
+
+
+async def _with_room(redis_client, user_ids: list, size: str) -> list:
+    """Those who have not had their share of news alerts today."""
+    if not user_ids:
+        return []
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    counts = await redis_client.mget([f"investment_ai:news_alerts_sent:{day}:{uid}" for uid in user_ids])
+    most = PER_USER_DAY if size == "HIGH" else PER_USER_DAY - 1
+    return [uid for uid, n in zip(user_ids, counts) if int(n or 0) < most]
+
+
+async def _count_alert(redis_client, user_id: int) -> None:
+    key = f"investment_ai:news_alerts_sent:{datetime.now(timezone.utc):%Y-%m-%d}:{user_id}"
+    await redis_client.incr(key)
+    await redis_client.expire(key, 2 * 86400)
+
+
+async def _read_stock(symbol: str, name: str, exchange: str, redis_client, notifier) -> int:
+    """Read one stock's unread headlines, and tell if something happened.
+    Returns how many people were told."""
+    from app.core.database import AsyncSessionLocal
+    from app.db.models.notification import NotificationType
+    from app.services.news.news_scanner import mark_read, unread
+
+    rest_key = f"investment_ai:news_rests:{symbol}"
+    if await redis_client.exists(rest_key):
+        return 0
+    recipient_ids = await _get_recipient_ids(symbol)
+    if not recipient_ids:
+        return 0
+    articles = await unread(symbol, name, redis_client)
+    if not articles:
+        return 0
+
+    told = await _told_before(redis_client, symbol)
+    event = await find_event(symbol, name, articles, told)
+    await mark_read(symbol, articles, redis_client)
+    await redis_client.set(rest_key, "1", ex=_REST_SECONDS)
+    if not event or not _worth_telling(event["action"], event["size"]):
+        return 0
+    action, article = event["action"], event["article"]
+    # The same story in other words, from publisher after publisher. On the
+    # same day only something bigger than what was told passes.
+    day_ago = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    today = [t["size"] for t in told if t["side"] == action and t["at"] > day_ago]
+    if today and (event["size"] != "HIGH" or "HIGH" in today):
+        return 0
+    recipient_ids = await _with_room(redis_client, recipient_ids, event["size"])
+    if not recipient_ids:
+        return 0
+    text = await tell(symbol, name, article, told)
+    if not text:
+        logger.info(f"[news_watcher] {symbol}: nothing to tell in '{article['title'][:100]}'")
+        return 0
+
+    ta_signal, ta_score = "WAIT", 50
+    try:
+        from app.agents.workflow import run_technical_workflow
+        tech = (await run_technical_workflow(symbol=symbol, exchange=exchange)).get("technical_analysis") or {}
+        ta_signal, ta_score = tech.get("timing_signal", "WAIT"), tech.get("technical_score", 50)
+    except Exception as exc:
+        logger.warning(f"[news_watcher] TA failed for {symbol}: {exc}")
+
+    # "An executive sold shares" says little without how many, so bad news
+    # comes with what the managers did.
+    insider = None
+    if action == "SELL":
+        try:
+            from app.services.market_data.finnhub_service import get_finnhub_service
+            insider = await get_finnhub_service().get_insider_transactions(symbol)
+        except Exception as exc:
+            logger.debug(f"[news_watcher] insider context failed for {symbol}: {exc}")
+
+    emoji, label = _NEWS_LABEL[action]
+    title = f"{emoji} {symbol}: {label}\n{text}"
+    guide = _guidance(action, ta_signal)
+    source = {"title": article["title"], "source": article["source"], "url": article["url"]}
+    detail = {
+        "type": "NEWS_PLUS_TA", "symbol": symbol, "news_sentiment": _SENTIMENT[action],
+        "news_action": action, "news_confidence": event["size"], "ta_signal": ta_signal, "ta_score": ta_score,
+        "combined": label, "guidance": guide, "insider": insider, "sources": [article["source"]], "articles": [source],
+        # Shown under the message in Telegram, instead of a call to open the app.
+        "link": {"name": article["source"], "url": article["url"]},
+    }
+    # Remembered before the sending: a failure on the way must not tell twice.
+    now = datetime.now(timezone.utc).isoformat()
+    await redis_client.set(f"investment_ai:news_told:{symbol}", json.dumps([*told, {"at": now, "side": action, "size": event["size"], "title": article["title"]}][-6:]), ex=_TOLD_SECONDS)
+    # Each reader is addressed as what they are: a holder, or someone who follows.
+    holder_ids = set(await _get_recipient_ids(symbol, holders_only=True))
+    async with AsyncSessionLocal() as db:
+        for uid in recipient_ids:
+            holds = uid in holder_ids
+            await notifier.send_notification(
+                user_id=uid, recommendation_id=None, db=db, notification_type=NotificationType.ALERT, title=title,
+                internal_detail={**detail, "guidance_for_me": guide["holder" if holds else "watcher"], "i_hold": holds})
+            await _count_alert(redis_client, uid)
+    logger.info(f"[news_watcher] {symbol}: {label} → {len(recipient_ids)} users: {article['title'][:120]}")
+    return len(recipient_ids)
+
+
 async def _run_news_watch() -> dict:
     from app.core.config import settings
     from app.core.database import AsyncSessionLocal
     from app.db.models.asset import Asset
-    from app.db.models.master_list import MasterListEntry
-    from app.db.models.notification import NotificationType
-    from app.services.news.news_scanner import get_new_articles
+    from app.db.models.portfolio import Portfolio
+    from app.db.models.watchlist import Watchlist
     from app.services.notifications.service import NotificationService
     from sqlalchemy import select
     import redis.asyncio as aioredis
 
-    # The news pass spends on its own account — Claude Haiku for the article
-    # read and Grok for the X sentiment — and never consulted the budget guard,
-    # so it would have kept billing straight through a deliberate pause.
+    # Reading the news costs money, so it stops with everything else that does.
     from app.workers.cost_guard import budget_exceeded
     if await budget_exceeded():
         logger.info("[news_watcher] analyses paused or the month's cap reached — skipping")
@@ -286,234 +438,30 @@ async def _run_news_watch() -> dict:
 
     redis_client = aioredis.from_url(settings.REDIS_URL)
     notifier = NotificationService()
-    bearer = getattr(settings, "TWITTER_BEARER_TOKEN", "")
-
-    from app.db.models.portfolio import Portfolio
-
-    from app.db.models.recommendation import Recommendation, RecommendationStatus
-
     async with AsyncSessionLocal() as db:
-        rows = await db.execute(
-            select(MasterListEntry.symbol).where(MasterListEntry.is_active==True).distinct()
-        )
-        master_symbols = {r[0] for r in rows.all()}
-        # Held positions stay news-monitored even after the master list rotates
-        held_rows = await db.execute(
-            select(Portfolio.symbol).where(Portfolio.quantity > 0).distinct()
-        )
-        held_symbols = {r[0] for r in held_rows.all()}
-        # Every stock with a LIVE recommendation, which is what clients
-        # actually see. The master list is published by hand and goes stale
-        # between publications, so keying news monitoring on it alone left a
-        # freshly recommended stock with no news watch at all — the TA scan
-        # already covers live recommendations; news did not.
-        live_rows = await db.execute(
-            select(Recommendation.symbol).where(
-                Recommendation.status.in_([
-                    RecommendationStatus.APPROVED,
-                    RecommendationStatus.PRESENTED_TO_USER,
-                    RecommendationStatus.ACTIONED,
-                ])
-            ).distinct()
-        )
-        live_symbols = {r[0] for r in live_rows.all()}
-        # What people follow is what they expect to hear about.
-        from app.db.models.watchlist import Watchlist
-        followed = {r[0] for r in (await db.execute(
-            select(Watchlist.symbol).where(Watchlist.alert_on_technical_signal == True).distinct())).all()}
-
-    symbols = sorted(master_symbols | held_symbols | live_symbols | followed)
+        # Only what someone holds or follows: nobody is told about the rest.
+        symbols = sorted({s for (s,) in (await db.execute(select(Portfolio.symbol).where(Portfolio.quantity > 0).distinct())).all()}
+                         | {s for (s,) in (await db.execute(select(Watchlist.symbol).where(
+                             Watchlist.alert_on_technical_signal == True).distinct())).all()})  # noqa: E712
+        known = {a.symbol: (a.name, a.exchange.value) for a in (await db.execute(
+            select(Asset.symbol, Asset.name, Asset.exchange).where(Asset.symbol.in_(symbols)))).all()} if symbols else {}
     if not symbols:
-        logger.info("[news_watcher] nothing to watch — no master list, holdings or live recs")
-        return {"symbols_checked": 0}
+        logger.info("[news_watcher] nothing to watch: nobody holds or follows a stock")
 
-    logger.info(
-        f"[news_watcher] Watching {len(symbols)} symbols (master={len(master_symbols)}, "
-        f"held-only={len(held_symbols - master_symbols)}, "
-        f"live-rec-only={len(live_symbols - master_symbols - held_symbols)})"
-    )
-    symbols_alerted = 0
-
+    logger.info(f"[news_watcher] Watching {len(symbols)} symbols")
+    symbols_alerted = down = 0
     for symbol in symbols:
+        name, exchange = known.get(symbol, (symbol, "NASDAQ"))
         try:
-            # The first look at a stock only learns where it stands. After a
-            # pause every followed stock was new at once, and each sent an
-            # alert about news that was days old.
-            seen_key = f"investment_ai:news_watched:{symbol}"
-            first_look = not await redis_client.exists(seen_key)
-            await redis_client.set(seen_key, "1", ex=_SEEN_SECONDS)
-            rest_key = f"investment_ai:news_rests:{symbol}"
-            if await redis_client.exists(rest_key):
-                continue
-
-            new_articles = await get_new_articles(symbol, redis_client, bearer)
-            if not new_articles or first_look:
-                continue
-
-            recipient_ids = await _get_recipient_ids(symbol)
-            if not recipient_ids:
-                continue
-
-            analysis    = await _analyze_news_with_llm(symbol, new_articles)
-            await redis_client.set(rest_key, "1", ex=_REST_SECONDS)
-            if analysis.get("_llm_failed"):
-                # News engine is down — don't send a news alert that only looks
-                # analyzed. The technical alert (local math) still fires on its
-                # own; the client is never shown a degraded/misleading read.
-                logger.info(f"[news_watcher] {symbol}: news engine down — skipping news alert")
-                continue
-            news_action = analysis.get("action", "WAIT")
-            sentiment   = analysis.get("sentiment", "NEUTRAL")
-            summary     = analysis.get("summary", "")
-            confidence  = analysis.get("confidence", "LOW")
-
-            ta_signal, ta_score = "WAIT", 50
-            try:
-                from app.agents.workflow import run_technical_workflow
-                async with AsyncSessionLocal() as db:
-                    asset = (await db.execute(select(Asset).where(Asset.symbol==symbol))).scalar_one_or_none()
-                exchange = asset.exchange.value if asset else "NASDAQ"
-                ta_result = await run_technical_workflow(symbol=symbol, exchange=exchange)
-                tech      = ta_result.get("technical_analysis") or {}
-                ta_signal = tech.get("timing_signal", "WAIT")
-                ta_score  = tech.get("technical_score", 50)
-            except Exception as ta_exc:
-                logger.warning(f"[news_watcher] TA failed for {symbol}: {ta_exc}")
-
-            # Real-time X (Twitter) buzz via Grok — only fires here because news
-            # already broke on this held stock, so the cost stays bounded. A
-            # viral X moment can independently move price, so strong buzz can
-            # raise an alert even when the news read was lukewarm.
-            x_score, x_posts, x_summary = 0.0, 0, ""
-            try:
-                from app.services.market_data.sentiment_service import SentimentService
-                x = await SentimentService()._get_grok_x_sentiment(symbol)
-                x_score = float(x.get("score", 0.0) or 0.0)
-                x_posts = int(x.get("count", 0) or 0)
-                x_posts_list = x.get("posts") or []
-                x_summary = x_posts_list[0].get("text", "") if x_posts_list else ""
-            except Exception as x_exc:
-                logger.debug(f"[news_watcher] Grok X failed for {symbol}: {x_exc}")
-
-            strong_x = x_posts >= 15 and abs(x_score) >= 0.4
-            x_flag = ""
-            if strong_x:
-                x_flag = " 🔥X" if x_score > 0 else " 🧊X"
-
-            # Size the insider activity when the news read is negative. A Form 4
-            # story is the commonest kind of negative headline we surface, and
-            # "an executive sold shares" is not something a holder can weigh
-            # without knowing how much of their position it was. Fetched only
-            # on negative reads, so the extra call stays rare.
-            insider = None
-            if news_action == "SELL":
-                try:
-                    from app.services.market_data.finnhub_service import get_finnhub_service
-                    insider = await get_finnhub_service().get_insider_transactions(symbol)
-                except Exception as ins_exc:
-                    logger.debug(f"[news_watcher] insider context failed for {symbol}: {ins_exc}")
-
-            # The news has to say something. A technical change is not news.
-            if news_action not in _NEWS_LABEL or not _worth_telling(news_action, confidence):
-                continue
-            emoji, decision = _NEWS_LABEL[news_action]
-
-            # Alert on a CHANGE of direction, not on the passage of time.
-            #
-            # This was a four-hour cooldown, which meant the suppression simply
-            # expired: GOOGL alerted "קנה" at 12:22 and again at 16:22, exactly
-            # four hours later, with the same verdict and nothing new for the
-            # holder to act on. A stock that stays in the news re-alerted every
-            # four hours indefinitely. The direction turning positive is the
-            # event worth a message; it staying positive is not.
-            #
-            # The key is held for a week so a persisting verdict stays quiet,
-            # and any genuine flip still alerts on the very next run.
-            cd_key = f"investment_ai:news_alert:{symbol}"
-            prev_decision = await redis_client.get(cd_key)
-            prev_decision = prev_decision.decode() if prev_decision else None
-
-            # Exception: a fresh, strong X moment breaks the silence even when
-            # the direction is unchanged. Something going viral can move a
-            # price on its own, which is the whole reason Grok is consulted
-            # here — and holding that back because the verdict happens to still
-            # read "buy" would suppress the one thing the holder could not have
-            # known already. Gated on its own key so a buzz that persists for
-            # days does not restart the four-hourly pinging in a new costume:
-            # the direction of the buzz must be new, or a day must have passed.
-            x_break = False
-            if strong_x:
-                x_key = f"investment_ai:news_x_buzz:{symbol}"
-                x_dir = "pos" if x_score > 0 else "neg"
-                prev_x = await redis_client.get(x_key)
-                if (prev_x.decode() if prev_x else None) != x_dir:
-                    x_break = True
-                    await redis_client.set(x_key, x_dir, ex=24 * 3600)
-
-            if prev_decision == decision and not x_break:
-                await redis_client.expire(cd_key, 7 * 24 * 3600)
-                continue
-            await redis_client.set(cd_key, decision, ex=7 * 24 * 3600)
-
-            sources_str = ", ".join(list({a["source"] for a in new_articles})[:3])
-            # Name the reason when the verdict itself did not change, so the
-            # message cannot read as the repeat alert this gating exists to stop.
-            reason = ""
-            if x_break and prev_decision == decision:
-                reason = (" — באז חריג ב-X" if x_score > 0 else " — באז שלילי חריג ב-X")
-            title  = f"{emoji} {symbol}: {decision}{reason} | {sources_str}{x_flag}"
-            detail = {
-                "type":            "NEWS_PLUS_TA",
-                "symbol":          symbol,
-                "news_sentiment":  sentiment,
-                "news_action":     news_action,
-                "news_summary":    summary,
-                "news_confidence": confidence,
-                "ta_signal":       ta_signal,
-                "ta_score":        ta_score,
-                "x_buzz_score":    round(x_score, 3),
-                "x_buzz_posts":    x_posts,
-                "x_buzz_summary":  x_summary,
-                "combined":        decision,
-                "guidance":        _guidance(news_action, ta_signal),
-                "insider":         insider,
-                "sources":         list({a["source"] for a in new_articles}),
-                "articles":        [{"title": a["title"], "source": a["source"], "url": a.get("url","")} for a in new_articles[:3]],
-            }
-
-            # Address each reader as what they are. The alert reaches holders
-            # and watchlist followers, and printing both the holder case and
-            # the "if you were considering entry" case left every reader to
-            # work out which half was theirs — the half that did not apply
-            # being, for a holder, a suggestion to wait before buying a stock
-            # they already own.
-            holder_ids = set(await _get_recipient_ids(symbol, holders_only=True))
-            guide = detail["guidance"]
-
-            # The market's regime, as on every other stock alert.
-            from app.services.market_regime import context_line
-            title += await context_line()
-
-            recipient_ids = await _within_the_day(redis_client, recipient_ids)
-            if not recipient_ids:
-                continue
-            async with AsyncSessionLocal() as db:
-                for uid in recipient_ids:
-                    per_user = dict(detail)
-                    per_user["guidance_for_me"] = (
-                        guide["holder"] if uid in holder_ids else guide["watcher"]
-                    )
-                    per_user["i_hold"] = uid in holder_ids
-                    await notifier.send_notification(
-                        user_id=uid, recommendation_id=None, internal_detail=per_user,
-                        db=db, notification_type=NotificationType.ALERT, title=title,
-                    )
-
-            symbols_alerted += 1
-            logger.info(f"[news_watcher] {symbol}: '{decision}' → {len(recipient_ids)} users")
-
-        except Exception as sym_exc:
-            logger.error(f"[news_watcher] {symbol}: {sym_exc}")
+            symbols_alerted += bool(await _read_stock(symbol, name or symbol, exchange, redis_client, notifier))
+            down = 0
+        except NewsEngineDown as exc:
+            logger.warning(f"[news_watcher] {symbol}: news engine down: {exc}")
+            down += 1
+            if down >= 3:
+                break
+        except Exception as exc:
+            logger.error(f"[news_watcher] {symbol}: {type(exc).__name__}: {exc}")
         await asyncio.sleep(1)
 
     # ── Standalone social-buzz pass ──────────────────────────────────────────
