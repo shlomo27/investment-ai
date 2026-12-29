@@ -88,6 +88,16 @@ def main() -> int:
     if missing:
         problems.append(f"jobs not registered: {', '.join(sorted(missing))}")
 
+    # remove_stale_jobs deletes every job that is not in KNOWN_JOB_IDS, right
+    # after the start. The monthly list was registered and not listed there,
+    # so it would never have run by itself.
+    known = next((ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
+                  and any(getattr(t, "id", "") == "KNOWN_JOB_IDS" for t in n.targets)), set())
+    if ids - known:
+        problems.append(f"deleted at every start, because KNOWN_JOB_IDS does not have them: {', '.join(sorted(ids - known))}")
+    if known - ids:
+        problems.append(f"in KNOWN_JOB_IDS but not registered: {', '.join(sorted(known - ids))}")
+
     if problems:
         print("✗ scheduler is not wired correctly:\n")
         for p in problems:

@@ -1954,6 +1954,8 @@ KNOWN_JOB_IDS = {
     "scheduled_ta_scan",
     "scheduled_news_watcher",
     "scheduled_explanations",
+    "scheduled_monthly_list",
+    "scheduled_monthly_announce",
     "scheduled_quarterly_scan_batch",
     "scheduled_quarterly_recovery",
     "scheduled_digest_sender",
