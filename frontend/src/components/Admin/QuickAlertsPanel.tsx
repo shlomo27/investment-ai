@@ -103,9 +103,9 @@ const QuickAlertsPanel: React.FC = () => {
           </div>
           {how && (
             <ol className="list-decimal ps-5 space-y-1.5 text-gray-300 leading-relaxed rounded-xl bg-gray-800/50 p-3">
-              <li>{L("נכנסים ל־", "Open ")}<a href="https://console.x.com" target="_blank" rel="noopener noreferrer" className="text-blue-300 underline">console.x.com</a>{L(" ופותחים את האפליקציה שלך. אם אין, יוצרים אחת.", " and your app there. Create one if there is none.")}</li>
-              <li>{L("טוענים שם קרדיט של 5 עד 10 דולר, וקובעים מגבלת הוצאה חודשית של 10 דולר.", "Add $5 to $10 of credit there, and set a monthly spending limit of $10.")}</li>
-              <li>{L("יוצרים Bearer Token ומעתיקים אותו. לא שולחים אותו לאף אחד.", "Create a Bearer Token and copy it. Do not send it to anyone.")}</li>
+              <li>{L("נכנסים ל־", "Open ")}<a href="https://console.x.com" target="_blank" rel="noopener noreferrer" className="text-blue-300 underline">console.x.com</a>{L(" ופותחים את האפליקציה שלך. אם אין, יוצרים אחת עם Create App.", " and your app there. If there is none, make one with Create App.")}</li>
+              <li>{L("תחת Billing טוענים קרדיט של 5 דולר, וקובעים מגבלת הוצאה חודשית של 10 דולר. לא מפעילים Auto-recharge, כדי שלא יהיו חיובים אוטומטיים.", "Under Billing add $5 of credit, and set a monthly spending limit of $10. Leave auto-recharge off, so that nothing is charged by itself.")}</li>
+              <li>{L("באפליקציה, תחת Keys and tokens, יוצרים Bearer Token ומעתיקים אותו מיד: הוא מוצג פעם אחת. לא שולחים אותו לאף אחד.", "In the app, under Keys and tokens, create a Bearer Token and copy it at once: it is shown one time. Do not send it to anyone.")}</li>
               <li>{L("ב־Railway, בשרת, תחת Variables, מוסיפים משתנה בשם", "In Railway, at the server, under Variables, add one called")} <bdi dir="ltr" className="font-mono text-blue-200 break-all">TWITTER_BEARER_TOKEN</bdi> {L("ומדביקים בו את המפתח.", "and paste the key there.")}</li>
               <li>{L("אחרי כמה דקות חוזרים לכאן ולוחצים על בדוק חיבור.", "After a few minutes come back here and test the connection.")}</li>
             </ol>
