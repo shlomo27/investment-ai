@@ -41,7 +41,8 @@ export function setFollowed(symbol: string, on: boolean) {
   emit();
 }
 
-export function useIsFollowed(symbol: string): boolean {
+/** The followed stocks, or null while they are not known. */
+function useFollowed(): Set<string> | null {
   const userId = useAppSelector((s) => s.auth.user?.id ?? null);
   const [, bump] = useState(0);
   useEffect(() => {
@@ -50,5 +51,14 @@ export function useIsFollowed(symbol: string): boolean {
     if (userId !== null) load(userId);
     return () => { listeners.delete(l); };
   }, [userId]);
-  return userId !== null && owner === userId && !!symbols?.has(symbol);
+  return userId !== null && owner === userId ? symbols : null;
+}
+
+export function useIsFollowed(symbol: string): boolean {
+  return !!useFollowed()?.has(symbol);
+}
+
+/** Known to follow nothing yet: someone to tell what following is for. */
+export function useFollowsNone(): boolean {
+  return useFollowed()?.size === 0;
 }

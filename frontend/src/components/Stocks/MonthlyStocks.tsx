@@ -6,6 +6,7 @@ import React, { useState } from "react";
 import { createPortal } from "react-dom";
 import { MonthlyStock, Situation } from "../../api/client";
 import { TFunction, useLanguage, useDir, useLocale, useT } from "../../i18n/t";
+import { useFollowsNone } from "../../services/followed";
 import { useMonthly, useSituations } from "../../services/monthly";
 import { useAppDispatch } from "../../store";
 import { fetchCurrentUser } from "../../store/slices/authSlice";
@@ -97,6 +98,25 @@ const Card: React.FC<{ x: MonthlyStock; s?: Situation | null }> = ({ x, s }) => 
   );
 };
 
+/** What to do with the list, until the reader follows a first stock. */
+const NextSteps: React.FC = () => {
+  const t = useT();
+  const steps = [
+    t("Read the explanation of a stock that interests you, and what to watch out for.", "קרא את ההסבר והאזהרות של מניה שמעניינת אותך."),
+    t("Tap Follow. It is added to your watchlist.", "לחץ \"עקוב\". היא תתווסף למעקב שלך."),
+    t("From then on we tell you every morning what happened to it, and right away when there is important news.", "מאותו רגע נעדכן אותך בכל בוקר מה קרה לה, ומיד כשיש חדשות חשובות."),
+  ];
+  return (
+    <div className="rounded-2xl border border-blue-800/60 bg-blue-950/30 p-4 text-sm">
+      <b className="text-blue-200">{t("What do I do now?", "מה עושים עכשיו?")}</b>
+      <ol className="mt-2 space-y-1.5 text-gray-200 leading-relaxed">
+        {steps.map((x, i) => <li key={x} className="flex gap-2"><span className="shrink-0 text-blue-300 font-semibold num">{i + 1}.</span><span>{x}</span></li>)}
+      </ol>
+      <p className="mt-2 text-gray-400">{t("We do not say when to buy or sell. That is your decision.", "אנחנו לא אומרים מתי לקנות או למכור. ההחלטה שלך.")}</p>
+    </div>
+  );
+};
+
 const MonthlyStocks: React.FC = () => {
   const t = useT();
   const dir = useDir();
@@ -107,6 +127,7 @@ const MonthlyStocks: React.FC = () => {
   const [how, setHow] = useState(false);
   const [upgrade, setUpgrade] = useState(false);
   const situations = useSituations(list?.stocks.map((x) => x.symbol) ?? []);
+  const followsNone = useFollowsNone();
 
   if (!list) return failed ? (
     <div className="bg-amber-950/30 border border-amber-800/40 rounded-2xl p-5 text-sm text-amber-300">
@@ -137,6 +158,8 @@ const MonthlyStocks: React.FC = () => {
           </ul>
         )}
       </div>
+
+      {followsNone && <NextSteps />}
 
       <div className="space-y-3">{list.stocks.map((x) => <Card key={x.symbol} x={x} s={situations[x.symbol]} />)}</div>
 

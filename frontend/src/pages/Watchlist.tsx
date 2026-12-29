@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useT, useDir } from "../i18n/t";
+import { Link } from "react-router-dom";
 import { useAppSelector } from "../store";
 import { watchlistApi, marketApi } from "../api/client";
 import { WatchlistItem, TechnicalAnalysis } from "../types";
@@ -267,6 +268,11 @@ const Watchlist: React.FC = () => {
           <p className="text-4xl mb-3">👁</p>
           <p>{t("Watchlist is empty", "רשימת המעקב ריקה")}</p>
           <p className="text-sm mt-1">{t("Search stocks to add", "חפש מניות להוסיף")}</p>
+          {newLook && (
+            <Link to="/recommendations" className="inline-block mt-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm px-4 py-2">
+              {t("Choose from the stocks of the month", "בחר מתוך מניות החודש")}
+            </Link>
+          )}
         </div>
       ) : (
         <div className="space-y-3">

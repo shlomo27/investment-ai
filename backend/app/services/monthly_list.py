@@ -451,6 +451,16 @@ SAY = {
 }
 
 
+#: For someone who follows a stock that is no longer on the list.
+SAY_LEFT = {
+    "en": "On your watchlist, no longer on the list: {names}.", "he": "במעקב שלך, וכבר לא ברשימה: {names}.",
+    "de": "Auf Ihrer Beobachtungsliste, nicht mehr dabei: {names}.", "es": "En tu seguimiento, ya no están en la lista: {names}.",
+    "pt-BR": "No seu acompanhamento, já não estão na lista: {names}.", "fr": "Dans votre suivi, plus dans la liste : {names}.",
+    "ar": "في قائمة متابعتك ولم تعد في القائمة: {names}.", "it": "Tra i titoli che segui, non più nella lista: {names}.",
+    "ko": "관심 종목 중 목록에서 빠진 종목: {names}.", "ja": "ウォッチリストのうち、リストから外れた銘柄：{names}。",
+}
+
+
 async def announce(now: Optional[datetime] = None) -> int:
     """Once a list, to every customer, in the daytime of their part of the
     world. Runs every hour; a person already told is not told again."""
@@ -462,6 +472,7 @@ async def announce(now: Optional[datetime] = None) -> int:
     from app.db.models.monthly_list import MonthlyList as M
     from app.db.models.notification import NotificationType
     from app.db.models.user import User
+    from app.db.models.watchlist import Watchlist
     from app.services.notifications.service import NotificationService
     from app.workers.morning_brief import ZONES, _lang
     now = now or datetime.now(timezone.utc)
@@ -476,6 +487,10 @@ async def announce(now: Optional[datetime] = None) -> int:
         here, month = {x["symbol"] for x in row.stocks}, row.month  # a failed send rolls back and expires the row
         users = [(u.id, _lang(u.preferred_language)) for u in (await db.execute(select(User).where(
             User.is_active == True, User.is_onboarded == True))).scalars()]  # noqa: E712
+        follows: Dict[int, List[str]] = {}
+        for uid, symbol in (await db.execute(select(Watchlist.user_id, Watchlist.symbol).where(
+                Watchlist.symbol.in_(list(before - here))).order_by(Watchlist.symbol))).all():
+            follows.setdefault(uid, []).append(symbol)
         r = aioredis.from_url(settings.REDIS_URL)
         svc = NotificationService()
         try:
@@ -486,6 +501,8 @@ async def announce(now: Optional[datetime] = None) -> int:
                     continue
                 head, body = SAY[lang][1 if before else 0]
                 body = body.format(new=len(here - before), left=len(before - here))
+                if uid in follows:
+                    body += " " + SAY_LEFT[lang].format(names=", ".join(follows[uid][:5]))
                 done = await svc.send_notification(
                     user_id=uid, recommendation_id=None, db=db, notification_type=NotificationType.ALERT,
                     internal_detail={"trigger": "MONTHLY_LIST", "trigger_type": "MONTHLY_LIST", "month": month, "localized": True},

@@ -66,6 +66,8 @@ const recs = [
 // The stocks of the month: off for the first round (what a customer has until
 // the list is opened), on for the second.
 let newLook = false;
+// Someone who follows nothing yet is told what to do with the list.
+let newcomer = false;
 const situation = (symbol, event) => ({ as_of: '2026-12-28', price: 232.42, zone: event === 'enters_bear' ? 'bear' : 'bull', average: { price: 194.81, away_pct: -16.2 },
   support: { price: 184.44, away_pct: -20.6 }, resistance: event === 'breaks_resistance' ? null : { price: 282.5, away_pct: 20.3 },
   event, event_day: event ? '2026-12-22' : null, event_level: event ? 225 : null, past: { rose: event ? 66 : 56, any: 57, cases: 1218 } });
@@ -112,7 +114,7 @@ await ctx.route('**/api/v1/**', async (route) => {
   if (url.includes('/monthly-list/results')) return route.fulfill(json(results));
   if (url.includes('/monthly-list')) return route.fulfill(json(newLook ? monthly : { open: false, preview: false, month: null, stocks: [], left: [], more: 0 }));
   if (url.includes('/watchlist/explanations/')) return route.fulfill(json(explained));
-  if (url.includes('/watchlist')) return route.fulfill(json([
+  if (url.includes('/watchlist')) return route.fulfill(json(newcomer ? [] : [
     { id: 7, symbol: 'NVDA', asset_name: 'NVIDIA Corporation', current_price: 216.0, technical_signal: 'STRONG_BUY',
       last_technical_analysis: { timing_signal: 'STRONG_BUY', technical_score: 74 }, alert_on_technical_signal: true },
   ]));
@@ -254,13 +256,14 @@ const unfold = {
   '/watchlist': async () => { await page.locator('button:has-text("הסבר")').first().click(); await page.locator('button:has-text("▼")').first().click(); },
   '/fund': async () => { await page.locator('table button[aria-expanded]').first().click(); await page.click('text=פתח ללקוחות'); },
 };
-const rounds = [...ROUTES.map((r) => [...r, false]), ['/recommendations', 'm-monthly', true], ...ROUTES.map(([r, n]) => [r, `${n}-new`, true])];
+const rounds = [...ROUTES.map((r) => [...r, false]), ['/recommendations', 'm-newcomer', true, true], ['/watchlist', 'm-newcomer-watchlist', true, true], ['/recommendations', 'm-monthly', true], ...ROUTES.map(([r, n]) => [r, `${n}-new`, true])];
 let failures = metrics.offscreenCount ? 1 : 0;
-for (const [route, name, look] of rounds) {
+for (const [route, name, look, fresh] of rounds) {
   newLook = look;
+  newcomer = !!fresh;
   await page.goto(`${BASE}${route}`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(900);
-  if (look && unfold[route]) { await unfold[route](); await page.waitForTimeout(600); }
+  if (look && !fresh && unfold[route]) { await unfold[route](); await page.waitForTimeout(600); }
   const off = await page.evaluate(() => {
     const vw = document.documentElement.clientWidth;
     const bad = [];
@@ -285,7 +288,7 @@ for (const [route, name, look] of rounds) {
     return bad;
   });
   if (off.length) failures++;
-  console.log(`${route}${look ? ' (new)' : ''}: ${off.length === 0 ? 'PASS' : `FAIL — unreachable: ${JSON.stringify(off.slice(0,4))}`}`);
+  console.log(`${route}${fresh ? ' (newcomer)' : look ? ' (new)' : ''}: ${off.length === 0 ? 'PASS' : `FAIL — unreachable: ${JSON.stringify(off.slice(0,4))}`}`);
   await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: route === '/market' || look });
 }
 

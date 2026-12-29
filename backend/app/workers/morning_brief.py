@@ -334,6 +334,16 @@ def compose(lang: str, session: str, moves: Dict[str, dict], regime: Optional[st
     return "\n".join(lines)
 
 
+def headline(lang: str, session: str, moves: Dict[str, dict], stocks: List[dict]) -> str:
+    """The push of a brief: what happened on the chart of a followed stock, of
+    the one that moved most, and otherwise only that the brief is there."""
+    told = sorted(((abs(moves[s["symbol"]]["pct"]), s["symbol"], e) for s in stocks
+                   if s["symbol"] in moves and (e := _event(lang, s.get("situation"), session))), reverse=True)
+    if not told:
+        return T[lang]["push"]
+    return f"📍 {told[0][1]}: {told[0][2]}" + (f" (+{len(told) - 1})" if len(told) > 1 else "")
+
+
 def due_languages(now: datetime) -> List[str]:
     """Languages whose zone is at SEND_HOUR on a Tuesday-to-Saturday morning."""
     out = []
@@ -465,7 +475,7 @@ async def send_morning_briefs(now: Optional[datetime] = None, only_user: Optiona
                                          "session": session,
                                          "localized": True},
                         db=db, notification_type=NotificationType.ALERT,
-                        title=text, localized=True, external_message=T[lang]["push"],
+                        title=text, localized=True, external_message=headline(lang, session, moves, stocks),
                     )
                     sent += 1
                     if only_user is None:
