@@ -113,7 +113,8 @@ async def posts_pass(stocks: Dict[str, tuple], r, notifier, now: datetime) -> Di
 
 async def _known_days(names: List[str], r, now: datetime) -> Dict[str, Dict[str, float]]:
     """{symbol: {"usual": its average day, "split": new shares per old one
-    today}}, read once a day for each stock."""
+    today}}, read once a day for each stock. A stock without an average day is
+    not watched: a new one, or one that a part of the company leaves today."""
     from app.services.market_data.alpaca_service import get_alpaca_service
     today = now.astimezone(moves.NY).date()
     key = f"{_KEY}days:{today}"
@@ -121,16 +122,19 @@ async def _known_days(names: List[str], r, now: datetime) -> Dict[str, Dict[str,
     missing = [s for s in names if s not in known]
     if missing:
         api = get_alpaca_service()
-        bars, splits = await asyncio.gather(api.get_bars_multi(missing, days=110), api.get_splits(missing, today), return_exceptions=True)
-        if isinstance(splits, BaseException):
-            logger.warning(f"[quick] today's splits are not known: {type(splits).__name__}: {splits}")
-            splits = {}
+        bars, splits, parting = await asyncio.gather(
+            api.get_bars_multi(missing, days=110, adjustment="all"), api.get_splits(missing, today), api.get_spinoffs(missing, today), return_exceptions=True)
+        for failed in (x for x in (bars, splits, parting) if isinstance(x, BaseException)):
+            logger.warning(f"[quick] not everything about today is known: {type(failed).__name__}: {failed}")
+        splits, parting = ({} if isinstance(x, BaseException) else x for x in (splits, parting))
         if bars and not isinstance(bars, BaseException):  # none at all is a failure of the source, tried again next time
+            missing = [s for s in missing if s in bars]
             for s in missing:
-                closes = [b["close"] for b in bars.get(s) or [] if b["date"] < today.isoformat() and b["close"]]
-                known[s] = {"usual": moves.usual_day(closes) or 0, "split": splits.get(s, 1.0)}
-            await r.hset(key, mapping={s: json.dumps(known[s]) for s in missing})
-            await r.expire(key, 2 * 86400)
+                closes = [b["close"] for b in bars[s] if b["date"] < today.isoformat() and b["close"]]
+                known[s] = {"usual": 0 if s in parting else moves.usual_day(closes) or 0, "split": splits.get(s, 1.0)}
+            if missing:
+                await r.hset(key, mapping={s: json.dumps(known[s]) for s in missing})
+                await r.expire(key, 2 * 86400)
     return known
 
 

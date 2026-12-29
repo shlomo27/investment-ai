@@ -82,8 +82,8 @@ const ExplanationsPanel: React.FC = () => {
             </div>
           ))}
         </div>
-        <p className="text-gray-500">{L(`תקרה חודשית לכל ה־AI: ${usd(data.spend.cap)}. כשמגיעים אליה הכול עוצר עד החודש הבא. הסריקות שמחפשות מניות והחיפושים ב־X כבויים.`,
-          `Monthly cap for all AI: ${usd(data.spend.cap)}. When it is reached everything stops until the next month. The scans for new stocks and the X searches are off.`)}</p>
+        <p className="text-gray-500">{L(`תקרה חודשית לכל ה־AI: ${usd(data.spend.cap)}. כשמגיעים אליה הכול עוצר עד החודש הבא. הסריקות שמחפשות מניות כבויות. גם החדשות מ־X נספרות כאן.`,
+          `Monthly cap for all AI: ${usd(data.spend.cap)}. When it is reached everything stops until the next month. The scans for new stocks are off. The news from X counts here too.`)}</p>
 
         {running && st && <p className="text-blue-300">{L(`כותב: ${st.done + st.no_data} מתוך ${st.total || "..."}. אפשר לעזוב את הדף.`, `Writing: ${st.done + st.no_data} of ${st.total || "..."}. You can leave the page.`)}</p>}
         {!running && st?.state === "stopped" && <p className="text-amber-300">{L("הריצה האחרונה נעצרה:", "The last run stopped:")} {st.error?.startsWith("a provider") ? L("ספק נתונים או AI לא ענה. היא תמשיך לבד מחר.", "a data or AI provider did not answer. It goes on by itself tomorrow.") : st.error?.startsWith("paused") ? L("הניתוחים מושהים, או שהגעת לתקרה.", "paused, or at the month's cap.") : <bdi dir="ltr">{st.error}</bdi>}</p>}

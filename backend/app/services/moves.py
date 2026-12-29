@@ -79,6 +79,11 @@ def _time(value: Any) -> Optional[datetime]:
         return None
 
 
+#: Trades at another price than the market's of that moment: at an average, at
+#: an earlier price, out of order, or as part of another deal.
+_NOT_NOW = set("BCGHMNPQRUVWZ479")
+
+
 def look(snapshots: List[Optional[Dict[str, Any]]], now: datetime, part: str, split: float = 1.0) -> Optional[Dict[str, Any]]:
     """{"price", "traded": when, "close": the one before, "of": its date}, from
     the source with the later trade. None when there is no recent trade."""
@@ -87,7 +92,7 @@ def look(snapshots: List[Optional[Dict[str, Any]]], now: datetime, part: str, sp
     for place, snap in enumerate(snapshots):
         trade = (snap or {}).get("latestTrade") or {}
         when = _time(trade.get("t"))
-        if when and trade.get("p"):
+        if when and trade.get("p") and not _NOT_NOW & set(trade.get("c") or []):
             trades.append((when, float(trade["p"])))
         for bar in ((snap or {}).get("dailyBar"), (snap or {}).get("prevDailyBar")):
             day = str((bar or {}).get("t") or "")[:10]

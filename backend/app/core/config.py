@@ -143,7 +143,7 @@ class Settings(BaseSettings):
     # is set: the Bearer Token of an app at console.x.com. X charges for every
     # post that is read and nothing for a search that finds none. 0 switches
     # the reading off.
-    X_NEWS_ACCOUNTS: str = "DeItaone,FirstSquawk,LiveSquawk,financialjuice,CNBCnow,ReutersBiz"
+    X_NEWS_ACCOUNTS: str = "DeItaone,FirstSquawk,CNBCnow,ReutersBiz"
     X_MONTHLY_BUDGET_USD: float = 10.0
     X_POST_USD: float = 0.005
     X_USER_USD: float = 0.010

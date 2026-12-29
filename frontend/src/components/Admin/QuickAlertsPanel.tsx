@@ -57,6 +57,8 @@ const QuickAlertsPanel: React.FC = () => {
   const late = ago != null && ago > (data?.every ?? 3) * 5;
   const m = last?.moves;
   const x = data?.x;
+  // Accounts that closed or changed their name since the list was written.
+  const gone = x?.known.length ? x.accounts.filter((a) => !x.known.some((k) => k.toLowerCase() === a.toLowerCase())) : [];
   const btn = "rounded-lg px-4 py-2 text-sm disabled:opacity-50";
 
   return (
@@ -89,10 +91,12 @@ const QuickAlertsPanel: React.FC = () => {
           <p className="font-semibold">{L("חדשות מ־X", "News from X")} <span className="font-normal text-gray-500">({L("בתשלום ל־X", "paid to X")})</span></p>
           {!x.connected ? <p className="text-amber-300">{L("לא מחובר. חסר המפתח של חשבון המפתחים שלך ב־X.", "Not connected. The key of your developer account at X is missing.")}</p>
             : x.last && !x.last.ok ? <p className="text-red-400 leading-relaxed">{TROUBLE[x.last.why || "network"] ?? x.last.said} {x.last.said && <span className="text-gray-500"><bdi dir="ltr">({x.last.said})</bdi></span>}</p>
+            : last?.x?.off === "paused" ? <p className="text-amber-300">{L("מחובר, ועצור כרגע יחד עם שאר ה־AI בתשלום.", "Connected, and paused for now with the rest of the paid AI.")}</p>
             : <p className="text-green-400">{x.last ? L("מחובר ועובד.", "Connected and working.") : L("מחובר. עוד לא נבדק.", "Connected. Not tried yet.")}</p>}
           {x.connected && <p className="text-gray-400">{L("החודש:", "This month:")} <bdi dir="ltr" className="text-gray-200">{usd(x.spent)}</bdi> {L("מתוך", "of")} <bdi dir="ltr">{usd(x.cap)}</bdi>. {L("נקראו היום", "Read today:")} {x.today} {L("פוסטים.", "posts.")}
             {x.left < 10 && ` ${L("הקריאה נעצרה עד מחר, כדי לא לעבור את התקציב.", "Reading stopped until tomorrow, to stay within the budget.")}`}</p>}
-          <p className="text-gray-500 leading-relaxed">{L("נקראים רק חשבונות חדשות:", "Only news accounts are read:")} <bdi dir="ltr">{x.accounts.map((a) => `@${a}`).join(" ")}</bdi></p>
+          <p className="text-gray-500 leading-relaxed">{L("נקראים רק חשבונות חדשות:", "Only news accounts are read:")} <bdi dir="ltr">{x.accounts.map((a) => `@${a}`).join(" ")}</bdi>
+            {gone.length > 0 && <span className="text-amber-300"> {L("לא נמצאו ב־X:", "Not found on X:")} <bdi dir="ltr">{gone.join(" ")}</bdi></span>}</p>
           <div className="flex flex-wrap gap-2 pt-1">
             {x.connected && <button onClick={checkX} disabled={checking} className={`${btn} bg-blue-600 hover:bg-blue-700`}>{checking ? L("בודק...", "Checking...") : L("בדוק חיבור (5 סנט)", "Test the connection (5 cents)")}</button>}
             <button onClick={() => setHow(!how)} aria-expanded={how} className={`${btn} ${x.connected ? "bg-gray-800 hover:bg-gray-700" : "bg-blue-600 hover:bg-blue-700"}`}>{L("איך מחברים?", "How to connect")} <span aria-hidden>{how ? "▲" : "▼"}</span></button>

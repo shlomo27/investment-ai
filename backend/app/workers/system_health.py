@@ -36,6 +36,8 @@ TA_STALE_HOURS = 3
 #: The regime is read once per US trading day. Five days covers a weekend
 #: plus a Monday holiday without a false alarm.
 REGIME_STALE_DAYS = 5
+#: Moves and posts on X are looked at every three minutes.
+QUICK_STALE_MINUTES = 30
 #: Delivery is judged over this window, and only once enough was attempted to
 #: mean something.
 DELIVERY_WINDOW_HOURS = 3
@@ -172,6 +174,29 @@ async def _regime_status(r) -> dict:
             "age_d": age_d, "regime": committed.get("regime") or reading.get("regime")}
 
 
+async def _quick_status(r) -> dict:
+    """The alerts of moves and of posts on X, which look every few minutes.
+    Prices are judged only during the session: outside it a stock may not
+    trade for an hour, and that says nothing."""
+    raw = await r.get("investment_ai:quick:last")
+    if not raw:
+        return {"ok": None, "at": None}
+    try:
+        last = json.loads(raw)
+        at = datetime.fromisoformat(last["at"])
+    except (ValueError, KeyError, TypeError):
+        return {"ok": None, "at": None}
+    moves, age_m = last.get("moves") or {}, (_now() - at).total_seconds() / 60
+    seen = {"at": at, "stocks": last.get("stocks") or 0}
+    if age_m > QUICK_STALE_MINUTES:
+        return {**seen, "ok": False, "reason": f"לא רצה בדיקה מאז {_fmt_il(at)}"}
+    if moves.get("failed"):
+        return {**seen, "ok": False, "reason": f"הבדיקה נכשלת: {moves['failed'][:120]}"}
+    if moves.get("part") != "in" or not seen["stocks"]:
+        return {**seen, "ok": None}
+    return {**seen, "ok": bool(moves.get("priced")), "reason": "לא מתקבלים מחירים מ-Alpaca"}
+
+
 def _delivery_status(counts: dict) -> dict:
     ok = sum(c["ok"] for c in counts.values())
     fail = sum(c["fail"] for c in counts.values())
@@ -288,6 +313,16 @@ async def run_watchdog() -> dict:
             "🟢 <b>מצב השוק מתעדכן שוב</b>",
         )
 
+        quick = await _quick_status(r)
+        import html as _html
+        await _transition(
+            r, "quick", quick["ok"],
+            f"🔴 <b>ההתראות המהירות לא עובדות</b>\n\n{_html.escape(quick.get('reason') or '', quote=False)}.\n\n"
+            f"משתמשים לא יקבלו התראה על תנועה חריגה עד שזה יסתדר. "
+            f"בדוק את הלוגים ב-Railway (חיפוש: <code>[quick]</code>).",
+            "🟢 <b>ההתראות המהירות חזרו לעבוד</b>",
+        )
+
         delivery = _delivery_status(await delivery_counts(r, DELIVERY_WINDOW_HOURS))
         failing = [ch for ch, c in delivery["by_channel"].items() if c["fail"]]
         errors = await last_errors(r, failing)
@@ -302,7 +337,7 @@ async def run_watchdog() -> dict:
         )
 
         await _check_pause(r)
-        return {"ta": ta["ok"], "regime": regime["ok"], "delivery": delivery["ok"]}
+        return {"ta": ta["ok"], "regime": regime["ok"], "quick": quick["ok"], "delivery": delivery["ok"]}
     finally:
         await r.aclose()
 
@@ -373,6 +408,7 @@ async def build_daily_status() -> str:
     try:
         ta = await _ta_status(r)
         regime = await _regime_status(r)
+        quick = await _quick_status(r)
         delivery = _delivery_status(await delivery_counts(r, 24))
     finally:
         await r.aclose()
@@ -384,7 +420,7 @@ async def build_daily_status() -> str:
         users = None
 
     problems = [n for n, ok in (("הסריקה הטכנית", ta["ok"]), ("מצב השוק", regime["ok"]),
-                                ("שליחת התראות", delivery["ok"])) if ok is False]
+                                ("ההתראות המהירות", quick["ok"]), ("שליחת התראות", delivery["ok"])) if ok is False]
     head = ("✅ <b>המערכת תקינה</b>" if not problems
             else "⚠️ <b>יש בעיה ב: " + ", ".join(problems) + "</b>")
     lines = [f"☀️ <b>דוח בוקר</b>\n{head}", ""]
@@ -414,6 +450,9 @@ async def build_daily_status() -> str:
                      f" · עודכן {_fmt_il(regime['at'])}")
     else:
         lines.append("🌡️ מצב השוק: אין קריאה")
+
+    if quick["at"]:
+        lines.append(f"⚡ התראות מהירות: {_fmt_il(quick['at'])} · {quick['stocks']} מניות")
 
     r = _redis()
     try:
