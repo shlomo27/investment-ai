@@ -7,8 +7,9 @@ way of choosing stocks that was tested here beat the index.
 Models write convincing figures and events that are in no source. So every
 point has to name the lines of the data it rests on. A point whose lines are
 not there, or whose numbers are not in those lines, is left out before anyone
-reads it. The first version listed eight quarters in a sentence and spoke of
-EBITDA; length and analysts' words are now checked too.
+reads it. Then a second, small model compares every sentence with the data:
+"growth is speeding up" holds no wrong number, and was wrong. Length and
+analysts' words are checked too.
 
 It is written in English and then said again in the reader's language by the
 same model. A word-for-word translation was correct and nobody talks like that.
@@ -19,6 +20,7 @@ import asyncio
 import json
 import re
 import unicodedata
+from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
 import structlog
@@ -26,6 +28,9 @@ import structlog
 from app.core.config import settings
 
 logger = structlog.get_logger(__name__)
+
+#: Compares every sentence with the data. Cheap, and not the one that wrote.
+CHECKER = "claude-haiku-4-5-20251001"
 
 SYSTEM_PROMPT = """You explain a company to someone who follows its stock and does not work in finance. Write the way you would tell a friend: short, concrete, calm.
 
@@ -36,7 +41,7 @@ NEVER
 - Speak like an analyst: no EBITDA, margins, multiples, valuation, momentum, headwinds, guidance, free cash flow. Say what it means: "the cash left after paying for everything".
 
 ALWAYS
-- One idea in a sentence, and one or two numbers at most. Never list quarters one after the other: say whether it is getting better or worse.
+- One idea in a sentence, and one or two numbers at most. The data says in words whether growth is faster or slower than before: keep to that.
 - Say why it matters to someone who owns the stock.
 - Say something new in every point. The price and the analysts' target belong only in "price".
 - Make every warning sign marked FOUND one of the risks.
@@ -99,6 +104,49 @@ def _more(pct: float) -> str:
     return "about the same as" if abs(pct) < 0.05 else f"{abs(pct):.1f}% {'more' if pct > 0 else 'less'} than"
 
 
+def _pace(now: float, then: float, when: str) -> str:
+    """The latest change in sales beside an earlier one, in words."""
+    if abs(now - then) < max(1.0, 0.1 * max(abs(now), abs(then))):
+        return f"Sales {'grow' if now >= 0 else 'fall'} at about the same pace as in {when} ({then:+.1f}%)."
+    if now >= 0 and then >= 0:
+        return f"Sales grow {'faster' if now > then else 'more slowly'} than in {when}, when they grew {then:.1f}%."
+    if now < 0 and then < 0:
+        return f"Sales fall {'faster' if now < then else 'more slowly'} than in {when}, when they fell {-then:.1f}%."
+    return f"Sales grow again. In {when} they fell {-then:.1f}%." if now >= 0 else f"Sales fall now. In {when} they still grew {then:.1f}%."
+
+
+def _sales_trend(quarters: List[Dict[str, Any]]) -> List[str]:
+    """Where sales are heading, worked out here. Given the row of figures, the
+    model wrote that growth was speeding up when it had just slowed from 16%
+    to 12%."""
+    row: List[float] = []  # without a gap, the newest first
+    for i in range(len(quarters) - 1, -1, -1):
+        change = quarters[i].get("revenue_yoy_pct")
+        if change is None or (row and not 80 <= (date.fromisoformat(quarters[i + 1]["end"]) - date.fromisoformat(quarters[i]["end"])).days <= 104):
+            break
+        row.append(change)
+    if len(row) < 2:
+        return []
+
+    def in_a_row(holds) -> int:
+        return next((i for i in range(1, len(row)) if not holds(row[i - 1], row[i])), len(row)) - 1
+
+    up, down = in_a_row(lambda a, b: a > b), in_a_row(lambda a, b: a < b)
+    little = max(1.0, 0.1 * abs(row[0]))
+    if up >= 3 and row[up] >= 0 and row[0] - row[up] >= little:
+        out = [f"Growth has sped up {up} quarters in a row, from {row[up]:.1f}% to {row[0]:.1f}%."]
+    elif down >= 2 and row[0] >= 0 and row[down] - row[0] >= little:
+        out = [f"Growth has slowed down {down} quarters in a row, from {row[down]:.1f}% to {row[0]:.1f}%."]
+    else:
+        out = [_pace(row[0], row[1], "the quarter before")]
+    if len(row) >= 5:
+        out.append(_pace(row[0], row[4], "the same quarter a year ago"))
+    same = in_a_row(lambda a, b: (a >= 0) == (b >= 0)) + 1
+    if same >= 3:
+        out.append(f"Sales {'grew' if row[0] >= 0 else 'fell'} in each of the last {same} quarters.")
+    return out
+
+
 def evidence(data: Dict[str, Any], about: Dict[str, Any]) -> str:
     """Everything the model may use, one fact a line, in words a reader knows.
     What the share price did is left out: it is shown beside the text, and as
@@ -117,9 +165,7 @@ def evidence(data: Dict[str, Any], about: Dict[str, Any]) -> str:
         q = quarters[-1]
         if q.get("revenue") and q.get("revenue_yoy_pct") is not None:
             out.append(f"Latest quarter (to {q['end']}): {_usd(q['revenue'])}, {_more(q['revenue_yoy_pct'])} a year before.")
-        yoy = [x["revenue_yoy_pct"] for x in quarters if x.get("revenue_yoy_pct") is not None]
-        if len(yoy) >= 4:
-            out.append(f"Change against a year before in the last {len(yoy)} quarters, the oldest first: " + ", ".join(f"{y:+.1f}%" for y in yoy) + ".")
+        out += _sales_trend(quarters)
     if f.get("revenue_ttm"):
         out.append(f"Last four quarters together: {_usd(f['revenue_ttm'])}.")
 
@@ -145,7 +191,10 @@ def evidence(data: Dict[str, Any], about: Dict[str, Any]) -> str:
         if f.get("fcf_ttm") is not None:
             left = f["fcf_ttm"]
             years = ", ".join(f"{y['year_end'][:4]} {'-' if y['value'] < 0 else ''}{_usd(y['value'])}" for y in f.get("fcf_years") or [])
-            out.append(f"Last four quarters: {_usd(left)} {'left after paying for everything, investment included' if left >= 0 else 'more went out than came in'}."
+            # Against the last full year that is not these same four quarters.
+            full = [y for y in f.get("fcf_years") or [] if quarters and (date.fromisoformat(quarters[-1]["end"]) - date.fromisoformat(y["year_end"][:10])).days > 45]
+            beside = f", {_more((left / full[-1]['value'] - 1) * 100)} in fiscal {full[-1]['year_end'][:4]}" if full and left > 0 and full[-1]["value"] > 0 else ""
+            out.append(f"Last four quarters: {_usd(left)} {'left after paying for everything, investment included' if left >= 0 else 'more went out than came in'}{beside}."
                        + (f" By fiscal year: {years}." if years else ""))
         if f.get("debt") is not None and f.get("cash") is not None:
             out.append(f"It owes {_usd(f['debt'])} and holds {_usd(f['cash'] + (f.get('short_term_investments') or 0))} in cash and short-term investments.")
@@ -243,6 +292,22 @@ def _short(text: str, limit: int) -> str:
     return " ".join(kept)
 
 
+_FASTER = re.compile(r"\b(accelerat\w+|speed(s|ing)? up|sped up|gaining (pace|speed)|faster and faster)\b", re.I)
+_SLOWER = re.compile(r"\b(slow(s|ed|ing)?( down)?|decelerat\w+|losing (pace|speed))\b", re.I)
+_NOT = re.compile(r"\b(no longer|not|never|stopped|whether|if)\b|n't\b", re.I)
+
+
+def turned_around(sentence: str, supplied: str) -> bool:
+    """Whether it says that growth speeds up when the latest quarter shows
+    otherwise, or the reverse. The one mistake a second reader let through."""
+    if not re.search(r"\b(sales|revenue|growth)\b", sentence, re.I) or _NOT.search(sentence):
+        return False
+    up = "Growth has sped up" in supplied or "Sales grow faster than in the quarter before" in supplied
+    down = "Growth has slowed down" in supplied or "Sales grow more slowly than in the quarter before" in supplied
+    level = "at about the same pace as in the quarter before" in supplied
+    return bool(_FASTER.search(sentence) and (down or level)) or bool(_SLOWER.search(sentence) and up)
+
+
 def checked(answer: Dict[str, Any], supplied: str) -> Tuple[Dict[str, Any], List[str], List[str]]:
     """The answer without what the data does not support; what was removed; and
     what should be said better: too long, or an analyst's word."""
@@ -256,8 +321,8 @@ def checked(answer: Dict[str, Any], supplied: str) -> Tuple[Dict[str, Any], List
             if not s or s.lower() in ("null", "none"):
                 continue
             wrong = unsupported(s, source)
-            if wrong or _ADVICE.search(s):
-                removed.append(f"{s} [{'not in the lines named: ' + ', '.join(wrong) if wrong else 'advice'}]")
+            if wrong or _ADVICE.search(s) or turned_around(s, supplied):
+                removed.append(f"{s} [{'not in the lines named: ' + ', '.join(wrong) if wrong else 'advice' if _ADVICE.search(s) else 'the data says the opposite about growth'}]")
             else:
                 kept.append(s)
         out = " ".join(kept)
@@ -286,6 +351,40 @@ def checked(answer: Dict[str, Any], supplied: str) -> Tuple[Dict[str, Any], List
              "summary": clean(answer.get("summary"), LIMITS["summary"], whole),
              "strengths": [x["text"] for x in points("strengths", 3)], "risks": [x["text"] for x in points("risks", 3)],
              "watch": points("watch", 2), "price": clean(answer.get("price"), LIMITS["price"], whole) or None}, removed, better)
+
+
+CHECK_PROMPT = """You compare sentences about a company with the data they were written from, and find those that are wrong.
+
+THE DATA
+{data}
+THE SENTENCES
+{sentences}
+
+A sentence is wrong when it
+- turns the data around: says that something speeds up, grows or improves where the data says that it slows down, falls or gets worse;
+- states a fact, a cause or a connection that is nowhere in the data;
+- makes more of a headline than the headline itself says.
+A sentence is not wrong because it rounds a number, uses simpler words, leaves something out, or adds what such a fact usually means for an owner of the stock.
+
+Respond ONLY with JSON: {{"wrong": [{{"n": the number of the sentence, "why": "at most 12 words"}}]}}. An empty list when none is wrong."""
+
+
+def _numbered(text: Dict[str, Any]) -> List[Tuple[str, int, str]]:
+    """Every sentence that has to follow from the data: (part, index, text)."""
+    out = [(part, i, s) for part in ("business", "summary", "price") for i, s in enumerate(_SENTENCE.split(text.get(part) or "")) if s]
+    out += [(part, i, s) for part in ("strengths", "risks") for i, s in enumerate(text[part])]
+    return out + [("watch", i, w["text"]) for i, w in enumerate(text["watch"])]
+
+
+def without(text: Dict[str, Any], wrong: List[Tuple[str, int]]) -> Dict[str, Any]:
+    """The text without those sentences."""
+    out = dict(text)
+    for part in ("business", "summary", "price"):
+        kept = " ".join(s for i, s in enumerate(_SENTENCE.split(text.get(part) or "")) if s and (part, i) not in wrong)
+        out[part] = kept or (None if part != "summary" else "")
+    for part in ("strengths", "risks", "watch"):
+        out[part] = [x for i, x in enumerate(text[part]) if (part, i) not in wrong]
+    return out
 
 
 # ── saying it in another language ────────────────────────────────────────────
@@ -355,19 +454,47 @@ class ExplainerAgent:
             answer = None
         return reply, answer if isinstance(answer, dict) else None, cost
 
+    async def second_look(self, text: Dict[str, Any], supplied: str) -> Tuple[List[Tuple[str, int]], List[str], float]:
+        """Which sentences do not follow from the data, in the words of a small
+        model that did not write them. Nothing when it does not answer: the
+        checks before it have passed."""
+        import anthropic
+        from app.workers.cost_guard import record_usage
+        sentences = _numbered(text)
+        prompt = CHECK_PROMPT.format(data=supplied, sentences="\n".join(f"{n}. {s}" for n, (_, _, s) in enumerate(sentences, 1)))
+        cost = 0.0
+        try:
+            reply = await anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY, timeout=60).messages.create(
+                model=CHECKER, max_tokens=600, temperature=0, messages=[{"role": "user", "content": prompt}])
+            cost = await record_usage("explanations", CHECKER, reply.usage.input_tokens, reply.usage.output_tokens)
+            raw = "".join(b.text for b in reply.content if b.type == "text")
+            said = json.loads(raw[raw.index("{"):raw.rindex("}") + 1]).get("wrong") or []
+            found = {int(x["n"]): str(x.get("why") or "") for x in said}
+        except (anthropic.APIError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            logger.warning("[explainer] no second look", error=str(exc)[:160])
+            return [], [], cost
+        hit = [(sentences[n - 1], why) for n, why in found.items() if 1 <= n <= len(sentences)]
+        return [(part, i) for (part, i, _), _ in hit], [f"{s} [{why}]" for (_, _, s), why in hit], cost
+
     async def explain(self, data: Dict[str, Any], about: Dict[str, Any]) -> Dict[str, Any]:
         """{"text", "removed", "cost_usd"}. Raises when no usable answer came."""
         from langchain_core.messages import HumanMessage, SystemMessage
         supplied = evidence(data, about)
         first = [SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=f"THE DATA\n{supplied}\n{FORMAT}")]
         messages, cost, usable, problem = first, 0.0, None, ""
-        for attempt in range(2):
+        for attempt in range(3):
+            if attempt == 2 and usable:
+                break
             reply, answer, paid = await self._ask(messages)
             cost += paid
             if answer is None:
                 problem = "The answer was not valid JSON."
             else:
                 text, removed, better = checked(answer, supplied)
+                if text["summary"] and text["strengths"] and text["risks"]:
+                    wrong, why, paid = await self.second_look(text, supplied)
+                    cost += paid
+                    text, removed = without(text, wrong), [*removed, *why]
                 if text["summary"] and text["strengths"] and text["risks"]:
                     usable = {"text": text, "removed": removed}
                     if not better and not removed:

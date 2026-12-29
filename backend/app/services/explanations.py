@@ -19,7 +19,7 @@ from app.core.config import settings
 logger = structlog.get_logger()
 
 #: Of the way explanations are written. A text of another version is written again.
-VERSION = 2
+VERSION = 3
 MAX_AGE_DAYS = 30
 #: A move this large makes the text read as if nothing had happened. Not more
 #: often than every few days, whatever the price does.
