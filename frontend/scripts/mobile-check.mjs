@@ -88,7 +88,9 @@ const results = { ours: -11.5, index: -3.8, won: 1, closed: 2, worst: { month: '
 
 const days = Array.from({ length: 120 }, (_, i) => new Date(Date.UTC(2026, 6, 14) + i * 86400000 * 1.4).toISOString().slice(0, 10));
 const line = (from) => days.map((date, i) => ({ date, value: from + i / 3 }));
-const reading = { timing_signal: 'STRONG_BUY', technical_score: 74, ma200_series: line(170),
+const wave = (mid, size) => days.map((date, i) => ({ date, value: mid + size * Math.sin(i / 7) }));
+const chart = { current_price: 219.67, rsi_14: 71.4, macd: -1.61, macd_signal: -2.27, macd_histogram: 0.65, ma_20: 214.1, ma_50: 208.6, ma_200: 1231.82,
+  ma20_series: line(177), ma50_series: line(174), ma200_series: line(170), bb_upper_series: line(190), bb_lower_series: line(165), rsi_series: wave(52, 24), macd_series: wave(0, 2),
   price_history: days.map((date, i) => { const c = 180 + i / 3 + 8 * Math.sin(i / 7); return { date, open: c - 1, high: c + 3, low: c - 4, close: c, volume: 1e6 }; }) };
 
 const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
@@ -117,9 +119,10 @@ await ctx.route('**/api/v1/**', async (route) => {
   if (url.includes('/monthly-list/results')) return route.fulfill(json(results));
   if (url.includes('/monthly-list')) return route.fulfill(json(newLook ? monthly : { open: false, preview: false, month: null, stocks: [], left: [], more: 0 }));
   if (url.includes('/watchlist/explanations/')) return route.fulfill(json(explained));
+  if (url.includes('/watchlist/technical/')) return route.fulfill(json(chart));
   if (url.includes('/watchlist')) return route.fulfill(json(newcomer ? [] : [
     { id: 7, symbol: 'NVDA', asset_name: 'NVIDIA Corporation', current_price: 216.0, technical_signal: 'STRONG_BUY',
-      last_technical_analysis: reading, alert_on_technical_signal: true },
+      last_technical_analysis: { timing_signal: 'STRONG_BUY', technical_score: 74 }, alert_on_technical_signal: true },
   ]));
   if (url.includes('/market/regime/detail')) {
     const days = Array.from({ length: 252 }, (_, i) => new Date(Date.UTC(2025, 10, 10) + i * 86400000 * 1.45).toISOString().slice(0, 10));
@@ -251,9 +254,11 @@ const ROUTES = [
 const unfold = {
   '/recommendations': async () => {
     await page.click('text=איך הן נבחרות?');
-    for (const i of [0, 1, 2]) await page.locator('button:has-text("פרטים")').nth(i).click();
+    await page.locator('button:has-text("ניתוח טכני")').first().click();
+    await page.waitForSelector('canvas');
+    for (const i of [1, 2]) await page.locator('button:has-text("הסבר")').nth(i).click();
   },
-  '/watchlist': async () => { await page.locator('button:has-text("פרטים")').first().click(); await page.waitForSelector('canvas'); },
+  '/watchlist': async () => { await page.locator('button:has-text("ניתוח טכני")').first().click(); await page.waitForSelector('canvas'); },
   '/performance': async () => { await page.locator('table button[aria-expanded]').first().click(); await page.click('text=הניתוחים הקודמים'); },
   '/fund': async () => {
     const closed = page.locator('main button[aria-expanded="false"]');

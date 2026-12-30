@@ -11,7 +11,7 @@ import { setFollowed } from "../services/followed";
 import { gateText, stateLabel } from "../i18n/labels";
 import { useNewLook, useSituations } from "../services/monthly";
 import { SituationLine } from "../components/Stocks/SituationView";
-import StockDetails from "../components/Stocks/StockDetails";
+import { OpenPart, Part, PartButtons } from "../components/Stocks/StockParts";
 
 const Watchlist: React.FC = () => {
   const t = useT();
@@ -27,6 +27,7 @@ const Watchlist: React.FC = () => {
   const [searchLoading, setSearchLoading] = useState(false);
   const [technicalLoading, setTechnicalLoading] = useState<number | null>(null);
   const [expandedItem, setExpandedItem] = useState<number | null>(null);
+  const [part, setPart] = useState<Part>("technical");  // of the open one, in the new look
   const [alertEditing, setAlertEditing] = useState<number | null>(null);
   const [alertAbove, setAlertAbove] = useState<string>("");
   const [alertBelow, setAlertBelow] = useState<string>("");
@@ -149,7 +150,7 @@ const Watchlist: React.FC = () => {
   const toggle = (item: WatchlistItem) => {
     setExpandedItem(expandedItem === item.id ? null : item.id);
     const ta = item.last_technical_analysis;
-    if (expandedItem !== item.id && technicalLoading === null && !(newLook ? ta?.price_history?.length : ta)) read(item.id);
+    if (expandedItem !== item.id && technicalLoading === null && !ta) read(item.id);
   };
 
   const handleSaveAlert = async (itemId: number) => {
@@ -322,13 +323,16 @@ const Watchlist: React.FC = () => {
                       >
                         🔔
                       </button>
-                      <button
-                        onClick={() => toggle(item)}
-                        aria-expanded={isExpanded}
-                        className="text-xs bg-blue-600/20 border border-blue-600/50 text-blue-400 px-3 py-1.5 rounded-lg hover:bg-blue-600/30"
-                      >
-                        {plain ? t("Details", "פרטים") : t("Technical", "ניתוח טכני")} <span aria-hidden>{isExpanded ? "▲" : "▼"}</span>
-                      </button>
+                      {plain ? <PartButtons open={isExpanded ? part : null}
+                                            onOpen={(p) => { setExpandedItem(p && item.id); if (p) setPart(p); }} /> : (
+                        <button
+                          onClick={() => toggle(item)}
+                          aria-expanded={isExpanded}
+                          className="text-xs bg-blue-600/20 border border-blue-600/50 text-blue-400 px-3 py-1.5 rounded-lg hover:bg-blue-600/30"
+                        >
+                          {t("Technical", "ניתוח טכני")} <span aria-hidden>{isExpanded ? "▲" : "▼"}</span>
+                        </button>
+                      )}
                       {confirmRemove === item.id ? (
                         <span className="flex items-center gap-1">
                           <button onClick={() => handleRemove(item.id)}
@@ -406,7 +410,7 @@ const Watchlist: React.FC = () => {
                 )}
 
                 {isExpanded && plain && (
-                  <div className="border-t border-gray-800 p-5 bg-gray-800/30"><StockDetails symbol={item.symbol} s={situations[item.symbol]} ta={tech} /></div>
+                  <div className="border-t border-gray-800 p-5 bg-gray-800/30"><OpenPart part={part} symbol={item.symbol} s={situations[item.symbol]} /></div>
                 )}
 
                 {isExpanded && !plain && !tech && (

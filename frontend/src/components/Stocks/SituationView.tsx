@@ -7,7 +7,7 @@
 import React from "react";
 import { Situation } from "../../api/client";
 import { TFunction, useDir, useLocale, useT } from "../../i18n/t";
-import { TechnicalAnalysis } from "../../types";
+import { ChartReading } from "../../types";
 
 export const zoneLabel = (t: TFunction, s: Situation) => (s.zone === "bull" ? t("Bull zone", "אזור שורי") : t("Bear zone", "אזור דובי"));
 
@@ -72,7 +72,7 @@ const Between: React.FC<{ s: Situation }> = ({ s }) => {
 };
 
 /** The same levels on the chart as in the words beside it. */
-export const withLevels = (ta: TechnicalAnalysis, s?: Situation | null): TechnicalAnalysis =>
+export const withLevels = (ta: ChartReading, s?: Situation | null): ChartReading =>
   s ? { ...ta, support_levels: s.support ? [s.support.price] : [], resistance_levels: s.resistance ? [s.resistance.price] : [] } : ta;
 
 const SituationView: React.FC<{ s: Situation }> = ({ s }) => {

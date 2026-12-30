@@ -1,7 +1,9 @@
 """
 Watchlist API routes
-GET /watchlist, POST /watchlist, DELETE /watchlist/{id}, POST /watchlist/{id}/technical-analysis
+GET /watchlist, POST /watchlist, DELETE /watchlist/{id}, POST /watchlist/{id}/technical-analysis,
+GET /watchlist/technical/{symbol}, GET /watchlist/explanations/{symbol}
 """
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 import structlog
@@ -121,6 +123,41 @@ async def get_watchlist(
     return response
 
 
+async def _may_read(db: AsyncSession, user: User, symbol: str) -> bool:
+    """Whether it is a stock of theirs: they follow it, hold it or see it on the
+    month's list. A subscriber may read about any other too; a free account is
+    refused here."""
+    from app.db.models.portfolio import Portfolio
+    from app.services import monthly_list
+    mine = (await db.execute(select(Watchlist.id).where(
+        Watchlist.user_id == user.id, Watchlist.symbol == symbol))).first() or (await db.execute(
+            select(Portfolio.id).where(Portfolio.user_id == user.id, Portfolio.symbol == symbol, Portfolio.quantity > 0))).first() \
+        or symbol in await monthly_list.visible(db, user)
+    if not mine and not entitlements_for(user).full_research:
+        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail={"error": "research_locked"})
+    return bool(mine)
+
+
+@router.get("/technical/{symbol}")
+async def get_technical(
+    symbol: str,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    """The chart of a US stock and its indicators, for a reader who does not
+    follow it yet. For the same stocks as its explanation."""
+    from app.services import chart_reading
+    symbol = symbol.upper()
+    if not re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,9}", symbol) or symbol.endswith(".TA"):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not a US stock")
+    await _may_read(db, current_user, symbol)
+    await db.commit()  # the connection is not held while the prices come
+    got = await chart_reading.of(symbol)
+    if got is None:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="no prices")
+    return got
+
+
 @router.get("/explanations/{symbol}")
 async def get_explanation(
     symbol: str,
@@ -130,16 +167,10 @@ async def get_explanation(
     """What the company has going for it, what could hurt it and what to look at
     next, in the reader's language. For the stocks they follow or hold or see on
     the month's list, and for subscribers any stock that was explained."""
-    from app.db.models.portfolio import Portfolio
-    from app.services import explanations, monthly_list
+    from app.services import explanations
     from app.workers.cost_guard import budget_exceeded
     symbol = symbol.upper()
-    mine = (await db.execute(select(Watchlist.id).where(
-        Watchlist.user_id == current_user.id, Watchlist.symbol == symbol))).first() or (await db.execute(
-            select(Portfolio.id).where(Portfolio.user_id == current_user.id, Portfolio.symbol == symbol, Portfolio.quantity > 0))).first() \
-        or symbol in await monthly_list.visible(db, current_user)
-    if not mine and not entitlements_for(current_user).full_research:
-        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail={"error": "research_locked"})
+    mine = await _may_read(db, current_user, symbol)
     row = (await explanations.newest(db, [symbol], ok_only=True)).get(symbol)
     if row is not None:
         name = (await db.execute(select(Asset.name).where(Asset.symbol == symbol))).scalar_one_or_none()

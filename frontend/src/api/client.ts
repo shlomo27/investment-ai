@@ -7,6 +7,7 @@ import {
   WatchlistItem,
   RiskProfile,
   TechnicalAnalysis,
+  ChartReading,
 } from "../types";
 import { isNative } from "../platform";
 
@@ -712,6 +713,9 @@ export const monthlyApi = {
     symbols.length ? (await api.get("/monthly-list/situations", { params: { symbols: symbols.join(",") }, timeout: 60000 })).data.situations : {},
   explanation: async (symbol: string): Promise<ReaderExplanation> =>
     (await api.get(`/watchlist/explanations/${encodeURIComponent(symbol)}`, { timeout: 90000 })).data,
+  /** The chart of a US stock with its indicators, of the last quarter of an hour. */
+  chart: async (symbol: string): Promise<ChartReading> =>
+    (await api.get(`/watchlist/technical/${encodeURIComponent(symbol)}`, { timeout: 60000 })).data,
   admin: async (): Promise<MonthlyAdmin> => (await api.get("/monthly-list/admin")).data,
   results: async (): Promise<MonthlyResults> => (await api.get("/monthly-list/results", { timeout: 120000 })).data,
   make: async (): Promise<void> => { await api.post("/monthly-list/make"); },

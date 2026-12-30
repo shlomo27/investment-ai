@@ -594,7 +594,7 @@ const TechnicalAnalysisPage: React.FC = () => {
       )}
 
       {/* Candlestick chart — full width above grid */}
-      {ta && <CandlestickChart ta={newLook ? withLevels(ta, situation) : ta} symbol={rec.symbol} />}
+      {ta && <CandlestickChart ta={newLook ? withLevels(ta, situation) : ta} />}
 
       {newLook && (
         <div dir={dir} className="font-sans text-start">

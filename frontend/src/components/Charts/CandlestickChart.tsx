@@ -1,358 +1,129 @@
+/**
+ * The prices of a stock with its averages, bands and levels, and under them
+ * the volume, the RSI and the MACD: one chart, so that a day stands in one line
+ * through all of them. What the reading does not hold is not drawn.
+ */
 import React, { useEffect, useRef } from "react";
 import {
   createChart,
+  createTextWatermark,
   CandlestickSeries,
-  LineSeries,
   HistogramSeries,
-  IChartApi,
-  IPriceLine,
+  LineSeries,
+  LineStyle,
 } from "lightweight-charts";
-import { useT } from "../../i18n/t";
-import { TechnicalAnalysis } from "../../types";
+import { useDir, useT } from "../../i18n/t";
+import { ChartReading } from "../../types";
 
-interface Bar { date: string; open: number; high: number; low: number; close: number; volume: number }
-interface Point { date: string; value: number }
+const UP = "#22c55e", DOWN = "#ef4444", QUIET = "#9ca3af", EDGE = "#1f2937";
+const PRICES = 300, VOLUME = 64, INDICATOR = 84, DATES = 28;
 
-interface Props {
-  ta: TechnicalAnalysis;
-  symbol: string;
-  /** Prices, the 200-day average, support and resistance; nothing else. */
-  simple?: boolean;
-}
-
-const DARK = {
-  bg: "#0f172a",
-  surface: "#111827",
-  border: "#1f2937",
-  text: "#6b7280",
-  grid: "#1f293750",
+type Id = "20" | "50" | "200" | "bands" | "support" | "resistance" | "fibonacci";
+const COLOR: Record<Id, string> = {
+  "20": "#60a5fa", "50": "#f59e0b", "200": "#a78bfa", bands: "#64748b", support: UP, resistance: DOWN, fibonacci: "#b45309",
+};
+type Points = Array<{ date: string; value: number }>;
+/** Drawn through the days. */
+const linesOf = (ta: ChartReading) => ([
+  ["bands", ta.bb_upper_series], ["bands", ta.bb_lower_series], ["20", ta.ma20_series], ["50", ta.ma50_series], ["200", ta.ma200_series],
+] as Array<[Id, Points | undefined]>).filter((x): x is [Id, Points] => !!x[1]?.length);
+/** Drawn across them, at one price. */
+const levelsOf = (ta: ChartReading): Array<[Id, number]> => {
+  const f = ta.fibonacci_levels;
+  return [
+    ...(f ? [f.level_236, f.level_382, f.level_500, f.level_618, f.level_786] : []).filter(Boolean).map((x): [Id, number] => ["fibonacci", x]),
+    ...(ta.resistance_levels ?? []).slice(0, 3).map((x): [Id, number] => ["resistance", x]),
+    ...(ta.support_levels ?? []).slice(0, 3).map((x): [Id, number] => ["support", x]),
+  ];
 };
 
-/**
- * Who owns the mouse wheel.
- *
- * lightweight-charts binds the wheel to zooming by default. These charts
- * stack up and fill most of the technical screen, so the cursor is almost
- * always over one — and the wheel then zoomed the chart while the page
- * refused to move at all. The page looked stuck.
- *
- * The wheel belongs to the document. Panning stays available by dragging,
- * and pinch-zoom still works on touch, so nothing is lost but the hijack.
- */
-const INTERACTION = {
-  handleScroll: {
-    mouseWheel: false,      // the page scrolls, not the chart
-    pressedMouseMove: true, // drag to pan
-    horzTouchDrag: true,
-    vertTouchDrag: false,   // a vertical swipe scrolls the page on a phone
-  },
-  handleScale: {
-    mouseWheel: false,
-    pinch: true,
-    axisPressedMouseMove: true,
-    axisDoubleClickReset: true,
-  },
-};
-
-/**
- * Axis dates in the app's language, not the phone's.
- *
- * lightweight-charts formats dates with navigator.language by default, so a
- * phone set to Hebrew showed Hebrew month names under an English app.
- */
-const localization = () => ({
-  locale: (typeof document !== "undefined" && document.documentElement.lang) || navigator.language,
-});
-
-function makeChart(el: HTMLDivElement, height: number) {
-  return createChart(el, {
-    width: el.clientWidth,
-    height,
-    layout: { background: { color: DARK.surface }, textColor: DARK.text },
-    grid: { vertLines: { color: DARK.grid }, horzLines: { color: DARK.grid } },
-    crosshair: { mode: 1 },
-    rightPriceScale: { borderColor: DARK.border, scaleMargins: { top: 0.1, bottom: 0.05 } },
-    timeScale: { borderColor: DARK.border, timeVisible: true, rightOffset: 4 },
-    localization: localization(),
-    ...INTERACTION,
-  });
-}
-
-// ─── Main price chart ────────────────────────────────────────────────────────
-
-const PricePanel: React.FC<Props> = ({ ta, simple }) => {
+const CandlestickChart: React.FC<{ ta: ChartReading }> = ({ ta }) => {
   const t = useT();
-  const support = t("Support", "תמיכה"), resistance = t("Resistance", "התנגדות");
-  const ref = useRef<HTMLDivElement>(null);
-  const chart = useRef<IChartApi | null>(null);
+  const dir = useDir();
+  const box = useRef<HTMLDivElement>(null);
+  const volume = t("Volume", "מחזור מסחר");
 
   useEffect(() => {
-    if (!ref.current) return;
-    const bars: Bar[] = (ta as any).price_history ?? [];
-    if (!bars.length) return;
+    if (!box.current || !ta.price_history?.length) return;
+    const c = createChart(box.current, {
+      autoSize: true,
+      layout: {
+        background: { color: "#111827" }, textColor: QUIET,
+        panes: { enableResize: false, separatorColor: EDGE },
+      },
+      grid: { vertLines: { color: `${EDGE}50` }, horzLines: { color: `${EDGE}50` } },
+      rightPriceScale: { borderColor: EDGE, entireTextOnly: true },
+      timeScale: { borderColor: EDGE, rightOffset: 2 },
+      // Dates in the app's language. By default they are in the phone's, so
+      // a phone set to Hebrew showed Hebrew months under an English app.
+      localization: { locale: document.documentElement.lang || navigator.language },
+      // The wheel and a vertical swipe belong to the page: these charts fill
+      // most of a screen, and it looked stuck when they zoomed instead.
+      // Dragging sideways moves through the days, pinching zooms.
+      handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+      handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: true, axisDoubleClickReset: true },
+    });
+    const still = { priceLineVisible: false, lastValueVisible: false };
+    const points = (x: Points) => x.map((p) => ({ time: p.date, value: p.value }));
 
-    const c = makeChart(ref.current, simple ? 240 : 340);
-    chart.current = c;
-
-    // Candlesticks
     const candles = c.addSeries(CandlestickSeries, {
-      upColor: "#22c55e", downColor: "#ef4444",
-      borderUpColor: "#22c55e", borderDownColor: "#ef4444",
-      wickUpColor: "#22c55e80", wickDownColor: "#ef444480",
+      upColor: UP, downColor: DOWN, borderUpColor: UP, borderDownColor: DOWN, wickUpColor: `${UP}80`, wickDownColor: `${DOWN}80`,
+      priceLineColor: "#e5e7eb",  // the last price, apart from the green of support and the red of resistance
     });
-    candles.setData(bars.map(b => ({ time: b.date as any, open: b.open, high: b.high, low: b.low, close: b.close })));
+    candles.setData(ta.price_history.map((b) => ({ time: b.date, open: b.open, high: b.high, low: b.low, close: b.close })));
+    for (const [id, x] of linesOf(ta)) {
+      c.addSeries(LineSeries, { ...still, color: COLOR[id], lineWidth: 1, lineStyle: id === "bands" ? LineStyle.Dashed : LineStyle.Solid, crosshairMarkerVisible: false })
+        .setData(points(x));
+    }
+    for (const [id, price] of levelsOf(ta)) {
+      candles.createPriceLine({ price, color: COLOR[id], lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: id !== "fibonacci", title: "" });
+    }
+    c.panes()[0].setStretchFactor(PRICES);
 
-    // MA lines
-    const maColors: Record<string, string> = { ma20_series: "#60a5fa", ma50_series: "#f59e0b", ma200_series: "#a78bfa" };
-    for (const [key, color] of Object.entries(maColors)) {
-      if (simple && key !== "ma200_series") continue;
-      const pts: Point[] = (ta as any)[key] ?? [];
-      if (pts.length) {
-        const s = c.addSeries(LineSeries, { color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
-        s.setData(pts.map(p => ({ time: p.date as any, value: p.value })));
+    /** One more under the last, with its name in its corner. */
+    const panel = (name: string, height: number) => {
+      const pane = c.addPane(true);
+      pane.setStretchFactor(height);
+      createTextWatermark(pane, { horzAlign: "left", vertAlign: "top", lines: [{ text: name, color: QUIET, fontSize: 11, lineHeight: 20 }] });
+      return pane;
+    };
+    const traded = panel(volume, VOLUME).addSeries(HistogramSeries, { ...still, priceFormat: { type: "volume" } });
+    traded.setData(ta.price_history.map((b) => ({ time: b.date, value: b.volume, color: `${b.close >= b.open ? UP : DOWN}70` })));
+    traded.priceScale().applyOptions({ scaleMargins: { top: 0.3, bottom: 0 } });  // room for the name
+    if (ta.rsi_series?.length) {
+      const rsi = panel("RSI (14)", INDICATOR).addSeries(LineSeries, {
+        ...still, color: "#818cf8", lineWidth: 2, priceFormat: { type: "price", precision: 0, minMove: 1 },
+        autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }),
+      });
+      rsi.setData(points(ta.rsi_series));
+      for (const [price, color] of [[70, DOWN], [30, UP]] as const) {
+        rsi.createPriceLine({ price, color, lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true, title: "" });
       }
     }
-
-    // Bollinger Bands (upper + lower as area)
-    const bbUpper: Point[] = (!simple && (ta as any).bb_upper_series) || [];
-    const bbLower: Point[] = (!simple && (ta as any).bb_lower_series) || [];
-    if (bbUpper.length) {
-      const upper = c.addSeries(LineSeries, { color: "#7c3aed30", lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
-      upper.setData(bbUpper.map(p => ({ time: p.date as any, value: p.value })));
+    if (ta.macd_series?.length) {
+      panel("MACD (12, 26, 9)", INDICATOR).addSeries(HistogramSeries, { ...still, priceFormat: { type: "price", precision: 2, minMove: 0.01 } })
+        .setData(ta.macd_series.map((p) => ({ time: p.date, value: p.value, color: `${p.value >= 0 ? UP : DOWN}90` })));
     }
-    if (bbLower.length) {
-      const lower = c.addSeries(LineSeries, { color: "#7c3aed30", lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
-      lower.setData(bbLower.map(p => ({ time: p.date as any, value: p.value })));
-    }
-
-    // Support / Resistance horizontal lines
-    for (const lvl of (ta.resistance_levels ?? []).slice(0, 3)) {
-      candles.createPriceLine({ price: lvl, color: "#ef444460", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: simple ? resistance : "R" });
-    }
-    for (const lvl of (ta.support_levels ?? []).slice(0, 3)) {
-      candles.createPriceLine({ price: lvl, color: "#22c55e60", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: simple ? support : "S" });
-    }
-
-    // Fibonacci horizontal lines
-    const fib = ta.fibonacci_levels;
-    if (fib && !simple) {
-      const fibLevels: [number, string][] = [
-        [fib.level_236, "23.6%"], [fib.level_382, "38.2%"],
-        [fib.level_500, "50.0%"], [fib.level_618, "61.8%"], [fib.level_786, "78.6%"],
-      ];
-      for (const [price, label] of fibLevels) {
-        if (price) {
-          candles.createPriceLine({ price, color: "#f59e0b40", lineWidth: 1, lineStyle: 3, axisLabelVisible: false, title: `Fib ${label}` });
-        }
-      }
-    }
-
     c.timeScale().fitContent();
+    return () => c.remove();
+  }, [ta, volume]);
 
-    const ro = new ResizeObserver(() => { if (ref.current) c.applyOptions({ width: ref.current.clientWidth }); });
-    ro.observe(ref.current);
-    return () => { ro.disconnect(); c.remove(); };
-  }, [ta, simple, support, resistance]);
+  if (!ta.price_history?.length) return <p className="text-sm text-gray-400">{t("The chart did not load.", "הגרף לא נטען.")}</p>;
 
-  const bars: Bar[] = (ta as any).price_history ?? [];
-  if (!bars.length) return (
-    <div className="h-[340px] flex items-center justify-center text-gray-700 text-xs tracking-widest">
-      NO PRICE DATA — RE-RUN ANALYSIS TO GENERATE CHART
-    </div>
-  );
-
-  return <div ref={ref} />;
-};
-
-// ─── Volume panel ────────────────────────────────────────────────────────────
-
-const VolumePanel: React.FC<{ ta: TechnicalAnalysis }> = ({ ta }) => {
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!ref.current) return;
-    const bars: Bar[] = (ta as any).price_history ?? [];
-    if (!bars.length) return;
-
-    const c = createChart(ref.current, {
-      width: ref.current.clientWidth,
-      height: 80,
-      layout: { background: { color: DARK.surface }, textColor: DARK.text },
-      grid: { vertLines: { color: DARK.grid }, horzLines: { color: DARK.grid } },
-      rightPriceScale: { borderColor: DARK.border, scaleMargins: { top: 0.05, bottom: 0 } },
-      timeScale: { borderColor: DARK.border, visible: false },
-      ...INTERACTION,
-      crosshair: { mode: 0 },
-    });
-
-    const vol = c.addSeries(HistogramSeries, { priceFormat: { type: "volume" }, priceScaleId: "" });
-    vol.priceScale().applyOptions({ scaleMargins: { top: 0.1, bottom: 0 } });
-    vol.setData(bars.map(b => ({
-      time: b.date as any,
-      value: b.volume,
-      color: b.close >= b.open ? "#22c55e40" : "#ef444440",
-    })));
-
-    c.timeScale().fitContent();
-    const ro = new ResizeObserver(() => { if (ref.current) c.applyOptions({ width: ref.current.clientWidth }); });
-    ro.observe(ref.current);
-    return () => { ro.disconnect(); c.remove(); };
-  }, [ta]);
-
-  return <div ref={ref} />;
-};
-
-// ─── RSI panel ───────────────────────────────────────────────────────────────
-
-const RSIPanel: React.FC<{ ta: TechnicalAnalysis }> = ({ ta }) => {
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!ref.current) return;
-    const pts: Point[] = (ta as any).rsi_series ?? [];
-    if (!pts.length) return;
-
-    const c = createChart(ref.current, {
-      width: ref.current.clientWidth,
-      height: 100,
-      layout: { background: { color: DARK.surface }, textColor: DARK.text },
-      grid: { vertLines: { color: DARK.grid }, horzLines: { color: DARK.grid } },
-      rightPriceScale: { borderColor: DARK.border, scaleMargins: { top: 0.1, bottom: 0.1 } },
-      timeScale: { borderColor: DARK.border, visible: false },
-      ...INTERACTION,
-      crosshair: { mode: 0 },
-    });
-
-    const rsiLine = c.addSeries(LineSeries, { color: "#818cf8", lineWidth: 2, priceLineVisible: false, lastValueVisible: true });
-    rsiLine.setData(pts.map(p => ({ time: p.date as any, value: p.value })));
-    rsiLine.createPriceLine({ price: 70, color: "#ef444450", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "OB" });
-    rsiLine.createPriceLine({ price: 30, color: "#22c55e50", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "OS" });
-    rsiLine.applyOptions({ autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }) });
-
-    c.timeScale().fitContent();
-    const ro = new ResizeObserver(() => { if (ref.current) c.applyOptions({ width: ref.current.clientWidth }); });
-    ro.observe(ref.current);
-    return () => { ro.disconnect(); c.remove(); };
-  }, [ta]);
-
-  const pts: Point[] = (ta as any).rsi_series ?? [];
-  if (!pts.length) return null;
-  return <div ref={ref} />;
-};
-
-// ─── MACD panel ──────────────────────────────────────────────────────────────
-
-const MACDPanel: React.FC<{ ta: TechnicalAnalysis }> = ({ ta }) => {
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!ref.current) return;
-    const pts: Point[] = (ta as any).macd_series ?? [];
-    if (!pts.length) return;
-
-    const c = createChart(ref.current, {
-      width: ref.current.clientWidth,
-      height: 90,
-      layout: { background: { color: DARK.surface }, textColor: DARK.text },
-      grid: { vertLines: { color: DARK.grid }, horzLines: { color: DARK.grid } },
-      rightPriceScale: { borderColor: DARK.border, scaleMargins: { top: 0.1, bottom: 0.1 } },
-      timeScale: { borderColor: DARK.border, timeVisible: true, rightOffset: 4 },
-      localization: localization(),
-      ...INTERACTION,
-      crosshair: { mode: 0 },
-    });
-
-    const hist = c.addSeries(HistogramSeries, { priceLineVisible: false, lastValueVisible: false });
-    hist.setData(pts.map(p => ({
-      time: p.date as any,
-      value: p.value,
-      color: p.value >= 0 ? "#22c55e70" : "#ef444470",
-    })));
-    hist.createPriceLine({ price: 0, color: "#4b556360", lineWidth: 1, lineStyle: 0, axisLabelVisible: false, title: "" });
-
-    c.timeScale().fitContent();
-    const ro = new ResizeObserver(() => { if (ref.current) c.applyOptions({ width: ref.current.clientWidth }); });
-    ro.observe(ref.current);
-    return () => { ro.disconnect(); c.remove(); };
-  }, [ta]);
-
-  const pts: Point[] = (ta as any).macd_series ?? [];
-  if (!pts.length) return null;
-  return <div ref={ref} />;
-};
-
-// ─── Legend ──────────────────────────────────────────────────────────────────
-
-const ChartLegend: React.FC<{ ta: TechnicalAnalysis }> = ({ ta }) => (
-  <div className="flex flex-wrap gap-4 px-3 py-2 text-xs font-mono border-b border-gray-800">
-    <span className="text-gray-600 flex items-center gap-1.5"><span className="w-3 h-0.5 bg-blue-400 inline-block" />MA20</span>
-    <span className="text-gray-600 flex items-center gap-1.5"><span className="w-3 h-0.5 bg-amber-400 inline-block" />MA50</span>
-    <span className="text-gray-600 flex items-center gap-1.5"><span className="w-3 h-0.5 bg-violet-400 inline-block" />MA200</span>
-    <span className="text-gray-600 flex items-center gap-1.5"><span className="w-3 h-0.5 bg-violet-900 inline-block" />BB Bands</span>
-    <span className="text-gray-600 flex items-center gap-1.5"><span className="w-2 h-2 rounded-sm bg-green-700 inline-block" />S</span>
-    <span className="text-gray-600 flex items-center gap-1.5"><span className="w-2 h-2 rounded-sm bg-red-700 inline-block" />R</span>
-    {ta.fibonacci_levels && <span className="text-gray-600 flex items-center gap-1.5"><span className="w-3 h-0.5 bg-amber-700 inline-block" />Fib</span>}
-    {ta.rsi_14 != null && <span className="text-gray-600 ml-auto">RSI {ta.rsi_14.toFixed(1)}</span>}
-    {ta.macd_histogram != null && (
-      <span className={ta.macd_histogram >= 0 ? "text-green-600" : "text-red-600"}>
-        MACD {ta.macd_histogram >= 0 ? "▲" : "▼"}
-      </span>
-    )}
-  </div>
-);
-
-// ─── Root export ─────────────────────────────────────────────────────────────
-
-const CandlestickChart: React.FC<Props> = ({ ta, symbol, simple }) => {
-  const t = useT();
-  const bars: Bar[] = (ta as any).price_history ?? [];
-  if (simple) return (
-    <div dir="ltr" className="bg-gray-900 rounded-xl border border-gray-800 overflow-hidden">
-      <PricePanel ta={ta} symbol={symbol} simple />
-      {!!(ta as any).ma200_series?.length && <p className="px-3 py-1.5 text-[11px] text-gray-400 flex items-center gap-1.5" dir="auto">
-        <span className="w-3 h-0.5 bg-violet-400 inline-block" aria-hidden />{t("Average of the last 200 days", "ממוצע 200 הימים האחרונים")}</p>}
-    </div>
-  );
-
+  const average = (n: number) => t("{n}-day average", "ממוצע {n} יום", { n });
+  const names: Record<Id, string> = {
+    "20": average(20), "50": average(50), "200": average(200), bands: t("Bollinger bands", "רצועות בולינגר"),
+    support: t("Support", "תמיכה"), resistance: t("Resistance", "התנגדות"), fibonacci: t("Fibonacci", "פיבונאצ'י"),
+  };
+  const drawn = new Set([...linesOf(ta), ...levelsOf(ta)].map(([id]) => id));
   return (
-    <div className="bg-gray-900 rounded-2xl border border-gray-800 overflow-hidden">
-      <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-800">
-        <p className="text-xs text-gray-500 tracking-widest">
-          PRICE CHART · {symbol} · CANDLESTICK {bars.length > 0 ? `(${bars.length} BARS)` : ""}
-        </p>
-        <div className="flex gap-3 text-xs text-gray-700 font-mono">
-          {ta.bb_squeeze && <span className="text-yellow-500 animate-pulse">◈ BB SQUEEZE</span>}
-          {ta.macd_crossover && ta.macd_crossover !== "NONE" && (
-            <span className={ta.macd_crossover === "BULLISH" ? "text-green-500" : "text-red-500"}>
-              MACD {ta.macd_crossover}
-            </span>
-          )}
-        </div>
+    <div dir={dir} className="bg-gray-900 rounded-2xl border border-gray-800 overflow-hidden">
+      <div className="flex flex-wrap gap-x-4 gap-y-1 px-3 py-2 text-xs text-gray-400 border-b border-gray-800">
+        {(["20", "50", "200", "bands", "support", "resistance", "fibonacci"] as Id[]).filter((id) => drawn.has(id)).map((id) => (
+          <span key={id} className="flex items-center gap-1.5"><span className="w-3 h-0.5" style={{ background: COLOR[id] }} aria-hidden />{names[id]}</span>
+        ))}
       </div>
-
-      <ChartLegend ta={ta} />
-      <PricePanel ta={ta} symbol={symbol} />
-
-      {bars.length > 0 && (
-        <>
-          <div className="border-t border-gray-800/50">
-            <div className="px-3 py-1 text-xs text-gray-700 tracking-widest">VOLUME</div>
-            <VolumePanel ta={ta} />
-          </div>
-          {(ta as any).rsi_series?.length > 0 && (
-            <div className="border-t border-gray-800/50">
-              <div className="px-3 py-1 text-xs text-gray-700 tracking-widest">RSI (14)</div>
-              <RSIPanel ta={ta} />
-            </div>
-          )}
-          {(ta as any).macd_series?.length > 0 && (
-            <div className="border-t border-gray-800/50">
-              <div className="px-3 py-1 text-xs text-gray-700 tracking-widest">MACD HISTOGRAM (12·26·9)</div>
-              <MACDPanel ta={ta} />
-            </div>
-          )}
-        </>
-      )}
+      <div ref={box} dir="ltr" style={{ height: PRICES + VOLUME + DATES + (ta.rsi_series?.length ? INDICATOR : 0) + (ta.macd_series?.length ? INDICATOR : 0) }} />
     </div>
   );
 };

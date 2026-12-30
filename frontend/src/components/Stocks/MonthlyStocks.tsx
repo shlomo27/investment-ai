@@ -13,7 +13,7 @@ import { fetchCurrentUser } from "../../store/slices/authSlice";
 import Paywall from "../Paywall";
 import FollowButton from "../Recommendations/FollowButton";
 import { SituationLine } from "./SituationView";
-import StockDetails from "./StockDetails";
+import { OpenPart, Part, PartButtons } from "./StockParts";
 
 export const warningLabel = (t: TFunction, code: string): string => {
   switch (code) {
@@ -53,7 +53,7 @@ export const monthName = (month: string, locale: string) =>
 
 const Card: React.FC<{ x: MonthlyStock; s?: Situation | null }> = ({ x, s }) => {
   const t = useT();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<Part | null>(null);
   return (
     <div className="bg-gray-900 rounded-2xl border border-gray-800 p-4 md:p-5">
       <div className="flex items-start justify-between gap-3">
@@ -79,15 +79,12 @@ const Card: React.FC<{ x: MonthlyStock; s?: Situation | null }> = ({ x, s }) => 
         </ul>
       )}
       {x.warnings === null && <p className="mt-3 text-xs text-gray-400">{t("We could not check what to watch out for here.", "לא הצלחנו לבדוק אם יש כאן אזהרות.")}</p>}
-      <div className="mt-3 flex items-center gap-2">
-        <SituationLine s={s} className="text-sm flex-1 min-w-0" />
-        <button onClick={() => setOpen(!open)} aria-expanded={open}
-                className={`shrink-0 rounded-lg px-3 py-1.5 text-sm border ${open ? "bg-gray-700 border-gray-600 text-white" : "border-gray-700 text-gray-300 hover:text-white"}`}>
-          {t("Details", "פרטים")} <span aria-hidden className="text-xs">{open ? "▲" : "▼"}</span>
-        </button>
-        <span className="shrink-0"><FollowButton symbol={x.symbol} /></span>
+      <SituationLine s={s} className="block mt-3 text-sm" />
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <PartButtons open={open} onOpen={setOpen} />
+        <span className="ms-auto shrink-0"><FollowButton symbol={x.symbol} /></span>
       </div>
-      {open && <div className="mt-4 pt-4 border-t border-gray-800"><StockDetails symbol={x.symbol} s={s} /></div>}
+      {open && <div className="mt-4 pt-4 border-t border-gray-800"><OpenPart part={open} symbol={x.symbol} s={s} /></div>}
     </div>
   );
 };
