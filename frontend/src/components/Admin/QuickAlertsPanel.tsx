@@ -69,7 +69,7 @@ const QuickAlertsPanel: React.FC = () => {
           <p className="font-semibold">{L("תנועה חריגה במניה", "An unusual move of a stock")} <span className="font-normal text-gray-500">({L("חינם", "free")})</span></p>
           {!last ? <p className="text-gray-300">{L("הבדיקה הראשונה תתחיל בעוד כמה דקות.", "The first look starts in a few minutes.")}</p> : (<>
             <p className={late ? "text-amber-300" : "text-green-400"}>
-              {ago === 0 ? L("נבדק עכשיו", "Checked just now") : L(`נבדק לפני ${ago} דקות`, `Checked ${ago} min ago`)}
+              {ago === 0 ? L("נבדק עכשיו", "Checked just now") : ago === 1 ? L("נבדק לפני דקה", "Checked a minute ago") : L(`נבדק לפני ${ago} דקות`, `Checked ${ago} min ago`)}
               {late ? L(". זה אמור לקרות כל 3 דקות.", ". It should happen every 3 minutes.") : ` · ${L(`${last.stocks} מניות במעקב של לקוחות`, `${last.stocks} stocks customers follow`)}`}
             </p>
             {m?.failed ? <p className="text-red-400"><bdi dir="ltr">{m.failed}</bdi></p>
@@ -93,7 +93,11 @@ const QuickAlertsPanel: React.FC = () => {
             : <p className="text-green-400">{x.last ? L("מחובר ועובד.", "Connected and working.") : L("מחובר. עוד לא נבדק.", "Connected. Not tried yet.")}</p>}
           {x.connected && <p className="text-gray-400">{L("החודש:", "This month:")} <bdi dir="ltr" className="text-gray-200">{usd(x.spent)}</bdi> {L("מתוך", "of")} <bdi dir="ltr">{usd(x.cap)}</bdi>. {L("נקראו היום", "Read today:")} {x.today} {L("פוסטים.", "posts.")}
             {x.left < 10 && ` ${L("הקריאה נעצרה עד מחר, כדי לא לעבור את התקציב.", "Reading stopped until tomorrow, to stay within the budget.")}`}</p>}
-          <div className="text-gray-500">
+          <div className="flex flex-wrap gap-2">
+            {x.connected && <button onClick={checkX} disabled={checking} className={`${btn} bg-gray-800 hover:bg-gray-700`}>{checking ? L("בודק...", "Checking...") : L("בדוק חיבור (12 סנט)", "Test the connection (12 cents)")}</button>}
+            <button onClick={() => setHow(!how)} aria-expanded={how} className={`${btn} ${x.connected ? "bg-gray-800 hover:bg-gray-700" : "bg-blue-600 hover:bg-blue-700"}`}>{x.connected ? L("פרטים", "Details") : L("איך מחברים?", "How to connect")} <span aria-hidden>{how ? "▲" : "▼"}</span></button>
+          </div>
+          {how && x.connected && <div className="text-gray-500">
             <p>{L("החשבונות שנקראים, והפוסט האחרון של כל אחד", "The accounts that are read, and the last post of each")}{x.looked_up && ` (${L("נבדק", "looked up")} ${when(x.looked_up)})`}:</p>
             <ul className="mt-1 space-y-0.5">
               {x.accounts.map((a) => <li key={a}><bdi dir="ltr">@{a}</bdi>{x.posted?.[a] && <> · <bdi dir="ltr">{when(x.posted[a]!)}</bdi></>}</li>)}
@@ -102,12 +106,9 @@ const QuickAlertsPanel: React.FC = () => {
                   : L(`לא פרסם מאז ${when(d.posted)}. החשבון הבא ברשימה נקרא במקומו.`, `nothing since ${when(d.posted)}. The next on the list is read instead.`)}</li>
               ))}
             </ul>
-          </div>
-          <div className="flex flex-wrap gap-2 pt-1">
-            {x.connected && <button onClick={checkX} disabled={checking} className={`${btn} bg-blue-600 hover:bg-blue-700`}>{checking ? L("בודק...", "Checking...") : L("בדוק חיבור (12 סנט)", "Test the connection (12 cents)")}</button>}
-            <button onClick={() => setHow(!how)} aria-expanded={how} className={`${btn} ${x.connected ? "bg-gray-800 hover:bg-gray-700" : "bg-blue-600 hover:bg-blue-700"}`}>{L("איך מחברים?", "How to connect")} <span aria-hidden>{how ? "▲" : "▼"}</span></button>
-          </div>
-          {how && (
+          </div>}
+          {how && (<>
+            {x.connected && <p className="text-gray-400">{L("איך מחברים מחדש, אם צריך:", "How to connect it again, if needed:")}</p>}
             <ol className="list-decimal ps-5 space-y-1.5 text-gray-300 leading-relaxed rounded-xl bg-gray-800/50 p-3">
               <li>{L("נכנסים ל־", "Open ")}<a href="https://console.x.com" target="_blank" rel="noopener noreferrer" className="text-blue-300 underline">console.x.com</a>{L(" ופותחים את האפליקציה שלך. אם אין, יוצרים אחת עם Create App.", " and your app there. If there is none, make one with Create App.")}</li>
               <li>{L("תחת Billing טוענים קרדיט של 5 דולר, וקובעים מגבלת הוצאה חודשית של 10 דולר. לא מפעילים Auto-recharge, כדי שלא יהיו חיובים אוטומטיים.", "Under Billing add $5 of credit, and set a monthly spending limit of $10. Leave auto-recharge off, so that nothing is charged by itself.")}</li>
@@ -115,7 +116,7 @@ const QuickAlertsPanel: React.FC = () => {
               <li>{L("ב־Railway, בשרת, תחת Variables, מוסיפים משתנה בשם", "In Railway, at the server, under Variables, add one called")} <bdi dir="ltr" className="font-mono text-blue-200 break-all">TWITTER_BEARER_TOKEN</bdi> {L("ומדביקים בו את המפתח.", "and paste the key there.")}</li>
               <li>{L("אחרי כמה דקות חוזרים לכאן ולוחצים על בדוק חיבור.", "After a few minutes come back here and test the connection.")}</li>
             </ol>
-          )}
+          </>)}
           {checkFailed && <p className="text-red-400">{L("הבדיקה לא הצליחה. נסה שוב בעוד דקה.", "The test did not work. Try again in a minute.")}</p>}
           {check?.ok && (
             <div className="rounded-xl bg-gray-800/50 p-3 space-y-2">
@@ -135,14 +136,14 @@ const QuickAlertsPanel: React.FC = () => {
           <p className="font-semibold">{L("ההתראות האחרונות שיצאו", "The last alerts that went out")}</p>
           {!data.alerts.length ? <p className="text-gray-400">{L("עוד לא יצאה התראה.", "None went out yet.")}</p> : (<>
             <ul className="space-y-3">
-              {data.alerts.slice(0, all ? undefined : 4).map((a) => (
+              {data.alerts.slice(0, all ? undefined : 3).map((a) => (
                 <li key={a.at + a.symbol + a.kind} className="leading-relaxed">
                   <p className="text-gray-500 text-xs">{when(a.at)} · {a.kind === "x" ? "X" : L("תנועה חריגה", "Unusual move")} · {a.users === 1 ? L("לקוח אחד", "1 customer") : L(`${a.users} לקוחות`, `${a.users} customers`)}</p>
                   <p dir={a.kind === "x" ? "ltr" : "rtl"} className="text-gray-300 whitespace-pre-line text-start">{a.kind === "x" ? `${a.symbol}: ${a.text}` : a.text}</p>
                 </li>
               ))}
             </ul>
-            {data.alerts.length > 4 && <button onClick={() => setAll(!all)} className="text-blue-300">{all ? L("פחות", "Less") : L(`עוד ${data.alerts.length - 4}`, `${data.alerts.length - 4} more`)}</button>}
+            {data.alerts.length > 3 && <button onClick={() => setAll(!all)} className="text-blue-300">{all ? L("פחות", "Less") : L(`עוד ${data.alerts.length - 3}`, `${data.alerts.length - 3} more`)}</button>}
           </>)}
         </div>
       )}

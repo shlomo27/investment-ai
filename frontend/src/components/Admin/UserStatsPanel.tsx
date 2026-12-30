@@ -17,6 +17,7 @@ const UserStatsPanel: React.FC = () => {
   const locale = useLocale();
   const [s, setS] = useState<Stats | null>(null);
   const [failed, setFailed] = useState(false);
+  const [more, setMore] = useState(false);
 
   useEffect(() => {
     authApi.userStats().then(setS).catch(() => setFailed(true));
@@ -39,12 +40,7 @@ const UserStatsPanel: React.FC = () => {
 
   return (
     <div className="bg-gray-900 rounded-2xl p-5 border border-gray-800 space-y-4">
-      <div>
-        <p className="text-sm font-semibold text-gray-200">{t("Users", "משתמשים")}</p>
-        <p className="text-[11px] text-gray-500">
-          {t("Real accounts only: demo and admin accounts are not counted.", "חשבונות אמיתיים בלבד: חשבונות דמו ומנהל לא נספרים.")}
-        </p>
-      </div>
+      <h3 className="font-bold text-base">👥 {t("Users", "משתמשים")}</h3>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <Tile label={t("Total users", "סך הכול משתמשים")} value={s.total} />
@@ -70,6 +66,12 @@ const UserStatsPanel: React.FC = () => {
         </div>
       </div>
 
+      <button onClick={() => setMore(!more)} aria-expanded={more} className="rounded-lg px-4 py-2 text-sm bg-gray-800 hover:bg-gray-700">{t("Details", "פרטים")} <span aria-hidden>{more ? "▲" : "▼"}</span></button>
+
+      {more && (<>
+      <p className="text-[11px] text-gray-500">
+        {t("Real accounts only: demo and admin accounts are not counted.", "חשבונות אמיתיים בלבד: חשבונות דמו ומנהל לא נספרים.")}
+      </p>
       <div>
         <p className="text-[11px] text-gray-400 mb-1">{t("Sign-ups per day, last 30 days", "הרשמות ביום, 30 הימים האחרונים")}</p>
         <div dir="ltr" className="h-28">
@@ -100,6 +102,7 @@ const UserStatsPanel: React.FC = () => {
           ))}
         </div>
       </div>
+      </>)}
     </div>
   );
 };
