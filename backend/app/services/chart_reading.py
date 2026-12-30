@@ -1,7 +1,8 @@
 """
 The chart of one stock with its indicators, for its technical analysis on the
-list and on the watchlist: averages, Bollinger bands, volume, RSI and MACD, by
-the usual formulas, so that the numbers are those of any other site.
+list and on the watchlist: averages, Bollinger bands, Fibonacci levels, volume,
+RSI and MACD, by the usual formulas, so that the numbers are those of any other
+site.
 
 Free: prices and arithmetic. No signal and no score, which eight years of tests
 showed to say nothing about what comes next. The old reading, with a signal, is
@@ -53,6 +54,8 @@ def read(bars: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         "rsi_series": shown(100 * gain / (gain + loss), 1), "macd_series": shown(macd - signal, 4),
     }
 
+    top, bottom = max(float(b["high"]) for b in bars[-SESSIONS:]), min(float(b["low"]) for b in bars[-SESSIONS:])
+
     def last(x: pd.Series, digits: int = 2) -> Optional[float]:
         return round(float(x.iloc[-1]), digits) if pd.notna(x.iloc[-1]) else None
 
@@ -61,6 +64,8 @@ def read(bars: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         "price_history": [{**{k: round(float(b[k]), 2) for k in ("open", "high", "low", "close")}, "date": b["date"], "volume": int(b["volume"])}
                           for b in bars[-SESSIONS:]],
         **lines,
+        # How far back down the price would be from the highest of these days to the lowest.
+        "fibonacci_levels": {f"level_{n}": round(top - n / 1000 * (top - bottom), 2) for n in (236, 382, 500, 618, 786)} if top > bottom else None,
         "rsi_14": lines["rsi_series"][-1]["value"] if lines["rsi_series"] else None,
         "macd": last(macd), "macd_signal": last(signal), "macd_histogram": last(macd - signal, 4),
         "ma_20": last(mean[20]), "ma_50": last(mean[50]), "ma_200": last(mean[200]),
@@ -72,7 +77,7 @@ async def of(symbol: str) -> Optional[Dict[str, Any]]:
     import redis.asyncio as aioredis
     from app.core.config import settings
     from app.services.market_data.alpaca_service import get_alpaca_service
-    key = f"investment_ai:chart_reading:1:{symbol}"
+    key = f"investment_ai:chart_reading:2:{symbol}"
     r = aioredis.from_url(settings.REDIS_URL)
     try:
         async with _reading.setdefault(symbol, asyncio.Lock()):  # many may open one stock at once: one reading serves them

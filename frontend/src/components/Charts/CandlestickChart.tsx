@@ -27,15 +27,15 @@ type Points = Array<{ date: string; value: number }>;
 const linesOf = (ta: ChartReading) => ([
   ["bands", ta.bb_upper_series], ["bands", ta.bb_lower_series], ["20", ta.ma20_series], ["50", ta.ma50_series], ["200", ta.ma200_series],
 ] as Array<[Id, Points | undefined]>).filter((x): x is [Id, Points] => !!x[1]?.length);
+const fibonacciOf = ({ fibonacci_levels: f }: ChartReading): Array<[string, number]> => (f ? [
+  ["23.6%", f.level_236], ["38.2%", f.level_382], ["50%", f.level_500], ["61.8%", f.level_618], ["78.6%", f.level_786],
+] as Array<[string, number]> : []).filter(([, x]) => x > 0);
 /** Drawn across them, at one price. */
-const levelsOf = (ta: ChartReading): Array<[Id, number]> => {
-  const f = ta.fibonacci_levels;
-  return [
-    ...(f ? [f.level_236, f.level_382, f.level_500, f.level_618, f.level_786] : []).filter(Boolean).map((x): [Id, number] => ["fibonacci", x]),
-    ...(ta.resistance_levels ?? []).slice(0, 3).map((x): [Id, number] => ["resistance", x]),
-    ...(ta.support_levels ?? []).slice(0, 3).map((x): [Id, number] => ["support", x]),
-  ];
-};
+const levelsOf = (ta: ChartReading): Array<[Id, number]> => [
+  ...fibonacciOf(ta).map(([, x]): [Id, number] => ["fibonacci", x]),
+  ...(ta.resistance_levels ?? []).slice(0, 3).map((x): [Id, number] => ["resistance", x]),
+  ...(ta.support_levels ?? []).slice(0, 3).map((x): [Id, number] => ["support", x]),
+];
 
 const CandlestickChart: React.FC<{ ta: ChartReading }> = ({ ta }) => {
   const t = useT();
@@ -78,6 +78,22 @@ const CandlestickChart: React.FC<{ ta: ChartReading }> = ({ ta }) => {
     for (const [id, price] of levelsOf(ta)) {
       candles.createPriceLine({ price, color: COLOR[id], lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: id !== "fibonacci", title: "" });
     }
+    // Which Fibonacci level is which, at its beginning. The library writes the
+    // names of lines at their end, over the newest days.
+    candles.attachPrimitive({
+      paneViews: () => [{ zOrder: () => "top", renderer: () => ({ draw: (target) => target.useMediaCoordinateSpace(({ context }) => {
+        context.font = "10px sans-serif";
+        context.textBaseline = "middle";
+        for (const [name, price] of fibonacciOf(ta)) {
+          const y = candles.priceToCoordinate(price);
+          if (y === null) continue;
+          context.fillStyle = "#111827d9";
+          context.fillRect(0, y - 7, context.measureText(name).width + 6, 14);
+          context.fillStyle = QUIET;
+          context.fillText(name, 3, y);
+        }
+      }) }) }],
+    });
     c.panes()[0].setStretchFactor(PRICES);
 
     /** One more under the last, with its name in its corner. */
