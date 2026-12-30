@@ -346,7 +346,7 @@ const Settings: React.FC = () => {
               onClick={() => item.set(!item.val)}
               className={`relative w-11 h-6 rounded-full transition-colors ${item.val ? "bg-blue-600" : "bg-gray-700"}`}
             >
-              <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${item.val ? "translate-x-5" : "translate-x-0.5"}`} />
+              <span className={`absolute left-0 top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${item.val ? "translate-x-5" : "translate-x-0.5"}`} />
             </button>
           </div>
         ))}
@@ -479,7 +479,7 @@ const Settings: React.FC = () => {
             onClick={() => setAllowsVolatile(!allowsVolatile)}
             className={`relative w-11 h-6 rounded-full transition-colors ${allowsVolatile ? "bg-blue-600" : "bg-gray-700"}`}
           >
-            <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${allowsVolatile ? "translate-x-5" : "translate-x-0.5"}`} />
+            <span className={`absolute left-0 top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${allowsVolatile ? "translate-x-5" : "translate-x-0.5"}`} />
           </button>
         </div>
       </div>}
