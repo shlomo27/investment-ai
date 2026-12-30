@@ -8,7 +8,7 @@ import PerformanceComparisonChart from "../components/Charts/PerformanceComparis
 import ListResults from "../components/Stocks/ListResults";
 import { useMonthly, useNewLook } from "../services/monthly";
 
-/** What became of the analyses made before there were stocks of the month. */
+/** What became of the analyses made before there were stocks of the month: for whoever does not have the list yet. */
 const Analyses: React.FC = () => {
   const t = useT();
   const locale = useLocale();
@@ -180,7 +180,6 @@ const Performance: React.FC = () => {
   const dir = useDir();
   const newLook = useNewLook();
   const { list } = useMonthly();
-  const [earlier, setEarlier] = useState(false);
   return (
     <div dir={dir} className="space-y-6">
       <div className="flex items-start justify-between">
@@ -201,13 +200,7 @@ const Performance: React.FC = () => {
         </button>}
       </div>
 
-      {newLook && (<>
-        <div className="bg-gray-900 rounded-2xl p-5 border border-gray-800 text-sm"><ListResults of={list?.month ?? ""} /></div>
-        <button onClick={() => setEarlier(!earlier)} aria-expanded={earlier} className="text-sm text-gray-400 hover:text-white">
-          {t("Earlier analyses, before the list", "הניתוחים הקודמים, לפני הרשימה")} <span aria-hidden className="text-xs">{earlier ? "▲" : "▼"}</span>
-        </button>
-      </>)}
-      {(!newLook || earlier) && <Analyses />}
+      {newLook ? <div className="bg-gray-900 rounded-2xl p-5 border border-gray-800 text-sm"><ListResults of={list?.month ?? ""} /></div> : <Analyses />}
     </div>
   );
 };
