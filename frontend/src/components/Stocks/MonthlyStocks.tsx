@@ -12,8 +12,8 @@ import { useAppDispatch } from "../../store";
 import { fetchCurrentUser } from "../../store/slices/authSlice";
 import Paywall from "../Paywall";
 import FollowButton from "../Recommendations/FollowButton";
-import ExplanationBox from "./ExplanationBox";
-import SituationView, { SituationLine } from "./SituationView";
+import { SituationLine } from "./SituationView";
+import StockDetails from "./StockDetails";
 
 export const warningLabel = (t: TFunction, code: string): string => {
   switch (code) {
@@ -53,13 +53,7 @@ export const monthName = (month: string, locale: string) =>
 
 const Card: React.FC<{ x: MonthlyStock; s?: Situation | null }> = ({ x, s }) => {
   const t = useT();
-  const [open, setOpen] = useState<"why" | "chart" | null>(null);
-  const tab = (name: "why" | "chart", label: string) => (
-    <button onClick={() => setOpen(open === name ? null : name)} aria-expanded={open === name}
-            className={`rounded-lg px-3 py-1.5 text-sm border ${open === name ? "bg-gray-700 border-gray-600 text-white" : "border-gray-700 text-gray-300 hover:text-white"}`}>
-      {label} <span aria-hidden className="text-xs">{open === name ? "▲" : "▼"}</span>
-    </button>
-  );
+  const [open, setOpen] = useState(false);
   return (
     <div className="bg-gray-900 rounded-2xl border border-gray-800 p-4 md:p-5">
       <div className="flex items-start justify-between gap-3">
@@ -85,19 +79,15 @@ const Card: React.FC<{ x: MonthlyStock; s?: Situation | null }> = ({ x, s }) => 
         </ul>
       )}
       {x.warnings === null && <p className="mt-3 text-xs text-gray-400">{t("We could not check what to watch out for here.", "לא הצלחנו לבדוק אם יש כאן אזהרות.")}</p>}
-      <p className="mt-3 text-sm"><SituationLine s={s} /></p>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        {tab("why", t("Explanation", "הסבר"))}
-        {tab("chart", t("On the chart", "על הגרף"))}
-        <span className="ms-auto"><FollowButton symbol={x.symbol} /></span>
+      <div className="mt-3 flex items-center gap-2">
+        <SituationLine s={s} className="text-sm flex-1 min-w-0" />
+        <button onClick={() => setOpen(!open)} aria-expanded={open}
+                className={`shrink-0 rounded-lg px-3 py-1.5 text-sm border ${open ? "bg-gray-700 border-gray-600 text-white" : "border-gray-700 text-gray-300 hover:text-white"}`}>
+          {t("Details", "פרטים")} <span aria-hidden className="text-xs">{open ? "▲" : "▼"}</span>
+        </button>
+        <span className="shrink-0"><FollowButton symbol={x.symbol} /></span>
       </div>
-      {open && (
-        <div className="mt-4 pt-4 border-t border-gray-800">
-          {open === "why" ? <ExplanationBox symbol={x.symbol} />
-            : s ? <SituationView s={s} />
-            : <p className="text-sm text-gray-400">{s === undefined ? t("Loading...", "טוען...") : t("There is no year of prices for this stock.", "אין שנה של מחירים למניה הזאת.")}</p>}
-        </div>
-      )}
+      {open && <div className="mt-4 pt-4 border-t border-gray-800"><StockDetails symbol={x.symbol} s={s} /></div>}
     </div>
   );
 };
@@ -142,13 +132,9 @@ const MonthlyStocks: React.FC = () => {
 
   return (
     <div dir={dir} className="space-y-4">
-      {list.preview && (
-        <p className="rounded-xl border border-blue-800/60 bg-blue-950/40 px-4 py-3 text-sm text-blue-200">
-          {t("Only you see this list. You can open it to customers in the admin dashboard.", "רק אתה רואה את הרשימה הזאת. אפשר לפתוח אותה ללקוחות בלוח הניהול.")}
-        </p>
-      )}
       <div>
-        <h2 className="text-lg font-bold">{monthName(list.month, locale)}</h2>
+        <h2 className="text-lg font-bold flex items-center gap-2">{monthName(list.month, locale)}
+          {list.preview && <span className="text-xs font-normal rounded-full px-2.5 py-1 bg-gray-800 text-gray-300">{t("Only you see it", "רק אתה רואה")}</span>}</h2>
         <p className="text-sm text-gray-300 mt-1">{t("{n} stocks worth a look. This is not a recommendation to buy.", "{n} מניות ששווה לבדוק. זו לא המלצה לקנות.", { n: list.size ?? list.stocks.length })}</p>
         <button onClick={() => setHow(!how)} aria-expanded={how} className="mt-1 text-sm text-blue-400 hover:text-blue-300">
           {t("How are they chosen?", "איך הן נבחרות?")} <span aria-hidden className="text-xs">{how ? "▲" : "▼"}</span>

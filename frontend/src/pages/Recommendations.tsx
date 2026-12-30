@@ -11,7 +11,6 @@ import {
   removeNotification,
   removeReadNotifications,
 } from "../store/slices/notificationsSlice";
-import { fetchPortfolioSummary } from "../store/slices/portfolioSlice";
 import { marketApi, recommendationsApi, watchlistApi } from "../api/client";
 import { Recommendation, RecommendationType, TechnicalAnalysis, WatchlistItem } from "../types";
 import RecommendationCard from "../components/Recommendations/RecommendationCard";
@@ -169,70 +168,35 @@ const Recommendations: React.FC = () => {
   const { notifications, recommendations, isLoading, recsLoaded, hasMoreInbox } = useAppSelector(
     (s) => s.notifications
   );
-  const { summary: portfolioSummary } = useAppSelector((s) => s.portfolio);
   const isHe = user?.preferred_language === "he";
 
   const sigWord = (sig?: string) => (sig ? timingLabel(t, sig) : "");
 
-  const [watch, setWatch] = useState<WatchlistItem[] | null>(null);
-  useEffect(() => {
-    watchlistApi.getWatchlist().then(setWatch).catch(() => setWatch([]));
-  }, []);
-
-  // While new AI analyses are paused the feed holds only older ones; say so
-  // at the top rather than leave it looking frozen.
-  const [analysesPaused, setAnalysesPaused] = useState(false);
-  useEffect(() => {
-    marketApi.getAnalysesStatus().then((s) => setAnalysesPaused(!!s.paused)).catch(() => {});
-  }, []);
-
-  // Signals first: the recommendations are the product, the inbox is a log
-  // of what already happened. Landing on the log made a client read
-  // history before seeing what is being recommended right now.
-  // Whoever has the stocks of the month gets them in the place of the signals;
-  // the old analyses and the scan log stay for the admin.
+  // Whoever has the stocks of the month gets them in the place of the signals.
+  // The page opens on them, not on the inbox: a log of what already happened
+  // is not what a reader comes for.
   const newLook = useNewLook();
-  const old = !newLook || !!user?.is_admin;
-  const [chosenView, setView] = useState<"list" | "inbox" | "signals" | "scanlog" | null>(null);
-  const view = chosenView ?? (newLook ? "list" : "signals");
+  const [inbox, setInbox] = useState(false);
+  const view = inbox ? "inbox" : newLook ? "list" : "signals";
   // The bell and the links to the inbox open it, however often they are tapped.
   const { search, key: visit } = useLocation();
-  useEffect(() => { if (new URLSearchParams(search).get("view") === "inbox") setView("inbox"); }, [search, visit]);
-  const [scanLog, setScanLog] = useState<Awaited<ReturnType<typeof recommendationsApi.getScanActivity>> | null>(null);
-  const [scanLogLoading, setScanLogLoading] = useState(false);
-  const [expandedLog, setExpandedLog] = useState<number | null>(null);
-  // Reasons are written in English and translated when opened.
-  const [reasons, setReasons] = useState<Record<string, string>>({});
-  const openReason = (id: number) => {
-    setExpandedLog(expandedLog === id ? null : id);
-    const key = `${locale}:${id}`;
-    if (expandedLog === id || reasons[key]) return;
-    recommendationsApi.getScanReason(id)
-      .then((text) => setReasons((old) => ({ ...old, [key]: text })))
-      .catch(() => setReasons((old) => ({ ...old, [key]: scanLog?.items.find((i) => i.id === id)?.reason || "" })));
-  };
+  useEffect(() => { if (new URLSearchParams(search).get("view") === "inbox") setInbox(true); }, [search, visit]);
   const [expandedNotif, setExpandedNotif] = useState<number | null>(null);
 
+  // While new AI analyses are paused the signals are only older ones; say so
+  // at the top rather than leave it looking frozen.
+  const [analysesPaused, setAnalysesPaused] = useState(false);
+  const [watch, setWatch] = useState<WatchlistItem[] | null>(null);
   useEffect(() => {
-    if (view !== "scanlog") return;
-    // Refetch on every tab open (and repoll while open) — during an active
-    // quarterly batch new rows land every few minutes and a cached snapshot
-    // made the log look stuck.
-    let cancelled = false;
-    const load = (showSpinner: boolean) => {
-      if (showSpinner) setScanLogLoading(true);
-      recommendationsApi.getScanActivity(7)
-        .then((d) => { if (!cancelled) setScanLog(d); })
-        .catch(() => {})
-        .finally(() => { if (showSpinner && !cancelled) setScanLogLoading(false); });
-    };
-    load(!scanLog);
-    const timer = window.setInterval(() => load(false), 60_000);
-    return () => { cancelled = true; window.clearInterval(timer); };
-  }, [view]);
+    if (newLook) return;
+    dispatch(fetchRecommendations({}));
+    watchlistApi.getWatchlist().then(setWatch).catch(() => setWatch([]));
+    marketApi.getAnalysesStatus().then((s) => setAnalysesPaused(!!s.paused)).catch(() => {});
+  }, [dispatch, newLook]);
+
   // A recommendation excluded by the user's own display preferences simply
-  // vanished from the feed — approved in the scan log, absent here, with no
-  // way to tell a preference from a fault. Count them so the gap is visible.
+  // vanished from the feed, with no way to tell a preference from a fault.
+  // Count them so the gap is visible.
   const [hiddenCount, setHiddenCount] = useState<{
     hidden_total: number;
     hidden_volatile: number;
@@ -297,8 +261,6 @@ const Recommendations: React.FC = () => {
 
   useEffect(() => {
     dispatch(fetchInbox({ unreadOnly: false }));
-    dispatch(fetchRecommendations({}));
-    dispatch(fetchPortfolioSummary()); // needed for suggested investment amounts
   }, [dispatch]);
 
   const handleReadNotification = (id: number) => {
@@ -334,8 +296,8 @@ const Recommendations: React.FC = () => {
   //
   // There used to be a "top 20 BUY / top 10 SELL" slice here. It was the last
   // place the feed was truncated: an approved stock could sit at rank 21, be
-  // announced by an alert, appear in the scan log, and still be absent from
-  // this list with nothing to explain it. Every live recommendation is shown;
+  // announced by an alert and still be absent from this list with nothing to
+  // explain it. Every live recommendation is shown;
   // the search box below is how you get to a specific one.
   const sorted = [...recommendations].sort((a, b) => b.confidence_score - a.confidence_score);
 
@@ -417,57 +379,21 @@ const Recommendations: React.FC = () => {
 
       {/* Main Tabs */}
       <div className="flex bg-gray-900 rounded-xl p-1 w-fit max-w-full tab-strip">
-        {newLook && (
+        {([[false, newLook ? t("The list", "הרשימה") : t("AI Signals", "סיגנלים AI")], [true, t("Inbox", "תיבת דואר")]] as const).map(([isInbox, label]) => (
           <button
-            onClick={() => setView("list")}
-            className={`shrink-0 whitespace-nowrap px-3 md:px-5 py-2 rounded-lg text-sm font-medium transition-colors ${view === "list" ? "bg-blue-600 text-white" : "text-gray-400 hover:text-white"}`}
+            key={String(isInbox)}
+            onClick={() => setInbox(isInbox)}
+            className={`shrink-0 whitespace-nowrap px-3 md:px-5 py-2 rounded-lg text-sm font-medium transition-colors ${inbox === isInbox ? "bg-blue-600 text-white" : "text-gray-400 hover:text-white"}`}
           >
-            {t("The list", "הרשימה")}
-          </button>
-        )}
-        {!newLook && (
-          <button
-            onClick={() => setView("signals")}
-            className={`shrink-0 whitespace-nowrap px-3 md:px-5 py-2 rounded-lg text-sm font-medium transition-colors ${view === "signals" ? "bg-blue-600 text-white" : "text-gray-400 hover:text-white"}`}
-          >
-            {t("AI Signals", "סיגנלים AI")}
-            {topPicks.length > 0 && (
-              <span className="ml-2 bg-gray-700 text-gray-300 text-xs rounded-full px-1.5 py-0.5">
-                {topPicks.length}
-              </span>
+            {label}
+            {!isInbox && !newLook && topPicks.length > 0 && (
+              <span className="ms-2 bg-gray-700 text-gray-300 text-xs rounded-full px-1.5 py-0.5">{topPicks.length}</span>
+            )}
+            {isInbox && unreadCount > 0 && (
+              <span className="ms-2 bg-red-500 text-white text-xs rounded-full px-1.5 py-0.5">{unreadCount}</span>
             )}
           </button>
-        )}
-        <button
-          onClick={() => setView("inbox")}
-          className={`shrink-0 whitespace-nowrap px-3 md:px-5 py-2 rounded-lg text-sm font-medium transition-colors ${view === "inbox" ? "bg-blue-600 text-white" : "text-gray-400 hover:text-white"}`}
-        >
-          {t("Inbox", "תיבת דואר")}
-          {unreadCount > 0 && (
-            <span className="ms-2 bg-red-500 text-white text-xs rounded-full px-1.5 py-0.5">{unreadCount}</span>
-          )}
-        </button>
-        {newLook && old && (
-          <button
-            onClick={() => setView("signals")}
-            className={`shrink-0 whitespace-nowrap px-3 md:px-5 py-2 rounded-lg text-sm font-medium transition-colors ${view === "signals" ? "bg-blue-600 text-white" : "text-gray-400 hover:text-white"}`}
-          >
-            {t("AI Signals", "סיגנלים AI")}
-            {topPicks.length > 0 && (
-              <span className="ml-2 bg-gray-700 text-gray-300 text-xs rounded-full px-1.5 py-0.5">
-                {topPicks.length}
-              </span>
-            )}
-          </button>
-        )}
-        {old && (
-          <button
-            onClick={() => setView("scanlog")}
-            className={`shrink-0 whitespace-nowrap px-3 md:px-5 py-2 rounded-lg text-sm font-medium transition-colors ${view === "scanlog" ? "bg-blue-600 text-white" : "text-gray-400 hover:text-white"}`}
-          >
-            {t("Scan Log", "יומן סריקות")}
-          </button>
-        )}
+        ))}
       </div>
 
       {view === "list" && <MonthlyStocks />}
@@ -477,138 +403,6 @@ const Recommendations: React.FC = () => {
           {[1, 2, 3].map((i) => (
             <div key={i} className="h-24 bg-gray-900 rounded-2xl animate-pulse" />
           ))}
-        </div>
-      )}
-
-      {/* ── Scan Log ── */}
-      {view === "scanlog" && !isLoading && (
-        <div className="space-y-4">
-          <p className="text-sm text-gray-400">
-            {t("Every analysis the system ran in the last 7 days — including stocks that were reviewed and rejected, with the committee's reasoning.", "כל ניתוח שהמערכת הריצה ב-7 הימים האחרונים — כולל מניות שנבדקו ונדחו והנימוק של ועדת ההשקעות.")}
-          </p>
-
-          {scanLogLoading && (
-            <div className="h-24 bg-gray-900 rounded-2xl animate-pulse" />
-          )}
-
-          {!scanLogLoading && scanLog && (
-            <>
-              <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
-                {[
-                  { key: "approved_buy", he: "חיובי", en: "Positive", cls: "text-green-400 border-green-900/50" },
-                  { key: "approved_sell", he: "שלילי", en: "Negative", cls: "text-red-400 border-red-900/50" },
-                  { key: "hold", he: "ניטרלי", en: "Neutral", cls: "text-yellow-400 border-yellow-900/50" },
-                  { key: "rejected", he: "נדחו", en: "Rejected", cls: "text-gray-300 border-gray-700" },
-                  // Counted apart from rejections: these stocks were never
-                  // judged, and folding them in made an outage read as a
-                  // verdict on the company.
-                  { key: "not_analyzed", he: "לא נותחו", en: "Not analysed", cls: "text-orange-400 border-orange-900/50" },
-                  { key: "superseded", he: "הוחלפו", en: "Superseded", cls: "text-gray-500 border-gray-800" },
-                ].map((c) => (
-                  <div key={c.key} className={`bg-gray-900 border rounded-xl p-3 text-center ${c.cls}`}>
-                    <p className="text-2xl font-bold">{scanLog.counts[c.key] || 0}</p>
-                    <p className="text-xs mt-1">{isHe ? c.he : c.en}</p>
-                  </div>
-                ))}
-              </div>
-
-              {scanLog.shown < scanLog.total && (
-                <p className="text-xs text-gray-500">
-                  {t("Showing {shown} of {total} entries in the period. The totals above cover all of them.",
-                      "מוצגות {shown} מתוך {total} הרשומות בתקופה. הסיכומים למעלה מכסים את כולן.",
-                      { shown: scanLog.shown, total: scanLog.total })}
-                </p>
-              )}
-
-              {/* Does the confidence score actually separate anything? It is
-                  shown on every card and alert and the feed is sorted by it,
-                  so a narrow spread means the ranking is close to arbitrary. */}
-              {scanLog.confidence_stats && scanLog.confidence_stats.count >= 5 && (
-                <div className="bg-gray-900 rounded-xl border border-gray-800 p-3 text-xs">
-                  <div className="flex items-center gap-3 flex-wrap text-gray-400">
-                    <span className="text-gray-300">
-                      {t("Confidence spread", "פיזור הביטחון")}
-                    </span>
-                    <span dir="ltr">
-                      {scanLog.confidence_stats.min}%–{scanLog.confidence_stats.max}%
-                    </span>
-                    <span>
-                      {t("median", "חציון")} {scanLog.confidence_stats.median}%
-                    </span>
-                    <span>
-                      {t("stdev", "סטיית תקן")} {scanLog.confidence_stats.stdev}
-                    </span>
-                    <span className="text-gray-600">
-                      ({scanLog.confidence_stats.count} {t("analyses", "ניתוחים")})
-                    </span>
-                  </div>
-                  {scanLog.confidence_stats.spread < 20 && (
-                    <p className="text-yellow-500/80 mt-2">
-                      {t("Every analysis falls within {spread} points — the score barely separates them, so sorting by confidence is close to arbitrary.",
-                          "כל הניתוחים נופלים בטווח של {spread} נקודות — הציון כמעט לא מבדיל ביניהם, והמיון לפי ביטחון כמעט שרירותי.",
-                          { spread: scanLog.confidence_stats.spread })}
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {scanLog.items.length === 0 ? (
-                <div className="bg-gray-900 rounded-2xl p-12 border border-gray-800 text-center text-gray-500">
-                  <p className="text-4xl mb-3">🔍</p>
-                  <p>{t("No analyses in this period", "לא רצו ניתוחים בתקופה זו")}</p>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {scanLog.items.map((item) => {
-                    const badge =
-                      item.bucket === "approved_buy" ? { txt: t("Positive", "חיובי"), cls: "bg-green-900/40 text-green-300" } :
-                      item.bucket === "approved_sell" ? { txt: t("Negative", "שלילי"), cls: "bg-red-900/40 text-red-300" } :
-                      item.bucket === "hold" ? { txt: t("Neutral", "ניטרלי"), cls: "bg-yellow-900/30 text-yellow-300" } :
-                      item.bucket === "superseded" ? { txt: t("Superseded", "הוחלפה"), cls: "bg-gray-800 text-gray-500" } :
-                      item.bucket === "not_analyzed" ? { txt: t("Not analysed", "לא נותחה"), cls: "bg-orange-950/60 text-orange-300 border border-orange-800/50" } :
-                      { txt: t("Rejected", "נדחתה"), cls: "bg-gray-800 text-gray-400 border border-gray-700" };
-                    const canOpenReport = item.bucket !== "rejected" && item.bucket !== "not_analyzed";
-                    return (
-                      <div key={item.id} className="bg-gray-900 rounded-xl border border-gray-800 px-4 py-3">
-                        <div className="flex items-center gap-3">
-                          <span className="font-mono font-bold text-sm w-16">{item.symbol}</span>
-                          <span className={`text-xs rounded-full px-2 py-0.5 ${badge.cls}`}>{badge.txt}</span>
-                          <span className="text-xs text-gray-500">
-                            {item.confidence_score ? `${Math.round(item.confidence_score)}%` : ""}
-                          </span>
-                          <div className="flex-1" />
-                          <span className="text-xs text-gray-600">
-                            {item.created_at ? new Date(item.created_at).toLocaleDateString(locale) : ""}
-                          </span>
-                          {item.reason && (
-                            <button
-                              onClick={() => openReason(item.id)}
-                              className="text-xs text-gray-400 hover:text-white border border-gray-700 rounded-lg px-2 py-1"
-                            >
-                              {expandedLog === item.id ? (t("Hide", "הסתר")) : (t("Why", "נימוק"))}
-                            </button>
-                          )}
-                          {canOpenReport && (
-                            <Link
-                              to={`/research/${item.id}`}
-                              className="text-xs text-yellow-400 hover:text-yellow-300 border border-yellow-800/50 rounded-lg px-2 py-1"
-                            >
-                              {t("Report", "דוח")}
-                            </Link>
-                          )}
-                        </div>
-                        {expandedLog === item.id && item.reason && (
-                          <p dir="auto" className="text-xs text-gray-400 mt-2 pt-2 border-t border-gray-800 leading-relaxed">
-                            {reasons[`${locale}:${item.id}`] ?? t("Loading...", "טוען...")}
-                          </p>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </>
-          )}
         </div>
       )}
 
@@ -1003,12 +797,7 @@ const Recommendations: React.FC = () => {
             <div className="bg-gray-900 rounded-2xl p-12 border border-gray-800 text-center text-gray-500">
               <p className="text-4xl mb-3">🤖</p>
               {_q ? (
-                <>
-                  <p>{t("No current analysis of \"{symbol}\"", "אין ניתוח עדכני של \"{symbol}\"", { symbol: symbolQuery })}</p>
-                  <p className="text-sm mt-1">
-                    {t("Check the scan log — the analysis may have been rejected or superseded", "בדוק ביומן סריקה — ייתכן שהניתוח נדחה או הוחלף")}
-                  </p>
-                </>
+                <p>{t("No current analysis of \"{symbol}\"", "אין ניתוח עדכני של \"{symbol}\"", { symbol: symbolQuery })}</p>
               ) : dirFilter === "ENTRY" ? (
                 <>
                   <p>{t("No stock is positive on both the analysis and the technical reading right now", "כרגע אין מניה שגם הניתוח וגם המצב הטכני שלה חיוביים")}</p>

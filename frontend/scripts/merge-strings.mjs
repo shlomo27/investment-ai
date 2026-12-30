@@ -9,6 +9,11 @@
  *
  * Keys not currently used by any t() call are dropped, so the bundle does
  * not grow a tail of strings from deleted screens.
+ *
+ *   node scripts/merge-strings.mjs --prune
+ *
+ * takes the entries of deleted screens out of the table itself: the ones
+ * whose English text is no longer written anywhere in the source.
  */
 import { readFileSync, writeFileSync, readdirSync, statSync } from "fs";
 import { join } from "path";
@@ -73,7 +78,7 @@ for (const line of src.slice(start).split("\n")) {
 }
 
 let added = 0, skipped = 0, stale = 0;
-for (const arg of process.argv.slice(2)) {
+for (const arg of process.argv.slice(2).filter((a) => a !== "--prune")) {
   const [lang, path] = arg.split("=");
   if (!lang || !path) throw new Error(`expected lang=file.json, got: ${arg}`);
   const incoming = JSON.parse(readFileSync(path, "utf8"));
@@ -84,6 +89,20 @@ for (const arg of process.argv.slice(2)) {
     table[lang][key] = value;
     added++;
   }
+}
+
+if (process.argv.includes("--prune")) {
+  // Wider than `live` on purpose: some keys reach t() through a list, and a
+  // text that is still written somewhere may be one of them.
+  const all = walk(SRC).filter((f) => f !== STRINGS).map((f) => readFileSync(f, "utf8")).join("\n");
+  const gone = new Set();
+  for (const entries of Object.values(table)) for (const key of Object.keys(entries)) {
+    const written = [key, JSON.stringify(key).slice(1, -1), key.replace(/'/g, "\\'")];
+    if (live.has(key) || written.some((k) => all.includes(k))) continue;
+    delete entries[key];
+    gone.add(key);
+  }
+  console.log(`took out ${gone.size} texts that no screen has`);
 }
 
 const body = Object.entries(table)

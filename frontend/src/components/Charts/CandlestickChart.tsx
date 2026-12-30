@@ -7,6 +7,7 @@ import {
   IChartApi,
   IPriceLine,
 } from "lightweight-charts";
+import { useT } from "../../i18n/t";
 import { TechnicalAnalysis } from "../../types";
 
 interface Bar { date: string; open: number; high: number; low: number; close: number; volume: number }
@@ -15,6 +16,8 @@ interface Point { date: string; value: number }
 interface Props {
   ta: TechnicalAnalysis;
   symbol: string;
+  /** Prices, the 200-day average, support and resistance; nothing else. */
+  simple?: boolean;
 }
 
 const DARK = {
@@ -77,7 +80,9 @@ function makeChart(el: HTMLDivElement, height: number) {
 
 // ─── Main price chart ────────────────────────────────────────────────────────
 
-const PricePanel: React.FC<{ ta: TechnicalAnalysis; symbol: string }> = ({ ta, symbol }) => {
+const PricePanel: React.FC<Props> = ({ ta, simple }) => {
+  const t = useT();
+  const support = t("Support", "תמיכה"), resistance = t("Resistance", "התנגדות");
   const ref = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
 
@@ -86,7 +91,7 @@ const PricePanel: React.FC<{ ta: TechnicalAnalysis; symbol: string }> = ({ ta, s
     const bars: Bar[] = (ta as any).price_history ?? [];
     if (!bars.length) return;
 
-    const c = makeChart(ref.current, 340);
+    const c = makeChart(ref.current, simple ? 240 : 340);
     chart.current = c;
 
     // Candlesticks
@@ -100,6 +105,7 @@ const PricePanel: React.FC<{ ta: TechnicalAnalysis; symbol: string }> = ({ ta, s
     // MA lines
     const maColors: Record<string, string> = { ma20_series: "#60a5fa", ma50_series: "#f59e0b", ma200_series: "#a78bfa" };
     for (const [key, color] of Object.entries(maColors)) {
+      if (simple && key !== "ma200_series") continue;
       const pts: Point[] = (ta as any)[key] ?? [];
       if (pts.length) {
         const s = c.addSeries(LineSeries, { color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
@@ -108,8 +114,8 @@ const PricePanel: React.FC<{ ta: TechnicalAnalysis; symbol: string }> = ({ ta, s
     }
 
     // Bollinger Bands (upper + lower as area)
-    const bbUpper: Point[] = (ta as any).bb_upper_series ?? [];
-    const bbLower: Point[] = (ta as any).bb_lower_series ?? [];
+    const bbUpper: Point[] = (!simple && (ta as any).bb_upper_series) || [];
+    const bbLower: Point[] = (!simple && (ta as any).bb_lower_series) || [];
     if (bbUpper.length) {
       const upper = c.addSeries(LineSeries, { color: "#7c3aed30", lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
       upper.setData(bbUpper.map(p => ({ time: p.date as any, value: p.value })));
@@ -121,15 +127,15 @@ const PricePanel: React.FC<{ ta: TechnicalAnalysis; symbol: string }> = ({ ta, s
 
     // Support / Resistance horizontal lines
     for (const lvl of (ta.resistance_levels ?? []).slice(0, 3)) {
-      candles.createPriceLine({ price: lvl, color: "#ef444460", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "R" });
+      candles.createPriceLine({ price: lvl, color: "#ef444460", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: simple ? resistance : "R" });
     }
     for (const lvl of (ta.support_levels ?? []).slice(0, 3)) {
-      candles.createPriceLine({ price: lvl, color: "#22c55e60", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "S" });
+      candles.createPriceLine({ price: lvl, color: "#22c55e60", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: simple ? support : "S" });
     }
 
     // Fibonacci horizontal lines
     const fib = ta.fibonacci_levels;
-    if (fib) {
+    if (fib && !simple) {
       const fibLevels: [number, string][] = [
         [fib.level_236, "23.6%"], [fib.level_382, "38.2%"],
         [fib.level_500, "50.0%"], [fib.level_618, "61.8%"], [fib.level_786, "78.6%"],
@@ -146,7 +152,7 @@ const PricePanel: React.FC<{ ta: TechnicalAnalysis; symbol: string }> = ({ ta, s
     const ro = new ResizeObserver(() => { if (ref.current) c.applyOptions({ width: ref.current.clientWidth }); });
     ro.observe(ref.current);
     return () => { ro.disconnect(); c.remove(); };
-  }, [ta]);
+  }, [ta, simple, support, resistance]);
 
   const bars: Bar[] = (ta as any).price_history ?? [];
   if (!bars.length) return (
@@ -297,8 +303,16 @@ const ChartLegend: React.FC<{ ta: TechnicalAnalysis }> = ({ ta }) => (
 
 // ─── Root export ─────────────────────────────────────────────────────────────
 
-const CandlestickChart: React.FC<Props> = ({ ta, symbol }) => {
+const CandlestickChart: React.FC<Props> = ({ ta, symbol, simple }) => {
+  const t = useT();
   const bars: Bar[] = (ta as any).price_history ?? [];
+  if (simple) return (
+    <div dir="ltr" className="bg-gray-900 rounded-xl border border-gray-800 overflow-hidden">
+      <PricePanel ta={ta} symbol={symbol} simple />
+      {!!(ta as any).ma200_series?.length && <p className="px-3 py-1.5 text-[11px] text-gray-400 flex items-center gap-1.5" dir="auto">
+        <span className="w-3 h-0.5 bg-violet-400 inline-block" aria-hidden />{t("Average of the last 200 days", "ממוצע 200 הימים האחרונים")}</p>}
+    </div>
+  );
 
   return (
     <div className="bg-gray-900 rounded-2xl border border-gray-800 overflow-hidden">

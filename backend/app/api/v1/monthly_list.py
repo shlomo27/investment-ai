@@ -1,7 +1,7 @@
 """
 The stocks of the month, and where stocks stand on their charts.
-GET /monthly-list/, GET /monthly-list/situations, and for the admin
-GET /monthly-list/admin, GET /monthly-list/results, POST /monthly-list/make, POST /monthly-list/open
+GET /monthly-list/, GET /monthly-list/situations, GET /monthly-list/results, and
+for the admin GET /monthly-list/admin, POST /monthly-list/make, POST /monthly-list/open
 """
 import re
 from datetime import datetime, timezone
@@ -57,13 +57,16 @@ async def overview(admin: User = Depends(_admin), db: AsyncSession = Depends(get
 
 
 @router.get("/results")
-async def results(admin: User = Depends(_admin), db: AsyncSession = Depends(get_db)) -> Dict[str, Any]:
-    """Every list so far against the S&P 500."""
+async def results(user: User = Depends(get_current_active_user), db: AsyncSession = Depends(get_db)) -> Dict[str, Any]:
+    """Every list so far against the S&P 500, for whoever has the list."""
     from app.services.duel import NoPrices
     try:
-        return await monthly_list.results(db)
+        got = await monthly_list.results_for(db, user)
     except NoPrices as exc:
         raise HTTPException(status_code=503, detail=str(exc))
+    if got is None:
+        raise HTTPException(status_code=404, detail="no list yet")
+    return got
 
 
 @router.post("/make")

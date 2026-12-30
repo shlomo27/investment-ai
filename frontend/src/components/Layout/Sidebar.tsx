@@ -19,7 +19,7 @@ const CLIENT_ITEMS: NavItem[] = [
   { to: "/recommendations", icon: "🤖", label_he: "סיגנלים AI", label_en: "AI Signals" },
   { to: "/dashboard", icon: "🏠", label_he: "סקירה כללית", label_en: "Overview" },
   { to: "/market", icon: "🌡️", label_he: "שוק", label_en: "Market" },
-  { to: "/performance", icon: "📈", label_he: "ביצועי AI", label_en: "AI Performance" },
+  { to: "/performance", icon: "📈", label_he: "ביצועים", label_en: "Results" },
   { to: "/watchlist", icon: "👁", label_he: "מעקב", label_en: "Watchlist" },
 ];
 

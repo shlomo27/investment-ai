@@ -580,6 +580,10 @@ async def job_run_prescreener():
     run publishes the same status the dashboard polls — a scheduled failure
     is then visible instead of only landing in the logs.
     """
+    from app.core.config import settings
+    if not settings.SCAN_MARKET_FOR_BUYS:
+        logger.info("[scheduler] pre_screener off — it picks what the full scan reads, and that is off")
+        return
     from app.workers.pre_screener import run_pre_screener_background
     logger.info("[scheduler] pre_screener started")
     await run_pre_screener_background()
@@ -1002,7 +1006,8 @@ async def job_engine_health_check():
         return "ok"
 
     async def _ping_gemini() -> str | None:
-        if not (settings.GEMINI_API_KEY or "").strip():
+        # The committee's macro reader and nothing else.
+        if not settings.SCAN_MARKET_FOR_BUYS or not (settings.GEMINI_API_KEY or "").strip():
             return None
         from langchain_google_genai import ChatGoogleGenerativeAI
         llm = ChatGoogleGenerativeAI(model=settings.GEMINI_MODEL, google_api_key=settings.GEMINI_API_KEY,
@@ -1065,8 +1070,8 @@ async def job_engine_health_check():
         return "❓ שגיאה לא מזוהה — ראה את הפירוט הטכני למעלה"
 
     ENGINES = {
-        "Claude (ניתוח והחלטה)": _ping_claude,
-        "GPT (חדשות)": _ping_gpt,
+        "Claude (הסברים וחדשות)": _ping_claude,
+        "GPT (תרגום)": _ping_gpt,
         "Gemini (מאקרו)": _ping_gemini,
         "Grok (סנטימנט X)": _ping_grok,
     }
@@ -1093,8 +1098,7 @@ async def job_engine_health_check():
                     f"🔴 <b>מנוע AI נפל: {name}</b>\n\n"
                     f"שגיאה: <code>{err}</code>\n\n"
                     f"<b>אבחון:</b> {_diagnose(err)}\n\n"
-                    f"המערכת ממשיכה לעבוד עם שאר המנועים, אבל איכות הניתוח נפגעת "
-                    f"עד שהמנוע יחזור."
+                    f"כל השאר ממשיך לעבוד. מה שתלוי במנוע הזה ימתין עד שיחזור."
                 )
                 logger.warning(f"[engine_health] {name} DOWN: {err}")
             elif state == "up" and prev == "down":
@@ -1221,6 +1225,8 @@ async def check_recommendation_levels() -> dict:
     LONG = (RecommendationType.BUY, RecommendationType.STRONG_BUY)
     SHORT = (RecommendationType.SELL, RecommendationType.STRONG_SELL)
     now = datetime.now(timezone.utc)
+    # Promised only while the committee does analyse stocks again.
+    again = " המניה תנותח שוב." if settings.SCAN_MARKET_FOR_BUYS else ""
     # The TA scan refreshes Asset.last_price every 30 minutes for every symbol
     # with a live recommendation. A price older than this is not "the close".
     fresh_after = now - timedelta(hours=3)
@@ -1271,18 +1277,17 @@ async def check_recommendation_levels() -> dict:
                 if kind == "STOP" and long:
                     title = (f"🛑 {rec.symbol}{name_str}: נסגרה מתחת לסטופ לוס ${rec.stop_loss:.2f} "
                              f"— מחיר סגירה ${price:.2f}. הניתוח החיובי (מ-{since}{entry_str}) כבר אינו בתוקף. "
-                             f"אם אתה מחזיק, זה הזמן לבחון מחדש את הפוזיציה. המניה תנותח שוב.")
+                             f"אם אתה מחזיק, זה הזמן לבחון מחדש את הפוזיציה.{again}")
                 elif kind == "STOP":
                     title = (f"🛑 {rec.symbol}{name_str}: נסגרה מעל הסטופ ${rec.stop_loss:.2f} של הניתוח השלילי "
-                             f"— מחיר סגירה ${price:.2f}. הניתוח (מ-{since}) כבר אינו בתוקף. "
-                             f"המניה תנותח מחדש.")
+                             f"— מחיר סגירה ${price:.2f}. הניתוח (מ-{since}) כבר אינו בתוקף.{again}")
                 elif long:
                     title = (f"🎯 {rec.symbol}{name_str}: הגיעה ליעד ${rec.target_price:.2f} "
                              f"— מחיר סגירה ${price:.2f}. העלייה שהניתוח צפה כבר קרתה. "
-                             f"אם אתה מחזיק, כדאי לבחון מחדש את היעד ואת הסטופ. המניה תנותח שוב.")
+                             f"אם אתה מחזיק, כדאי לבחון מחדש את היעד ואת הסטופ.{again}")
                 else:
                     title = (f"🎯 {rec.symbol}{name_str}: ירדה ליעד ${rec.target_price:.2f} של הניתוח השלילי "
-                             f"— מחיר סגירה ${price:.2f}. המניה תנותח מחדש.")
+                             f"— מחיר סגירה ${price:.2f}.{again}")
 
                 from app.services.market_regime import context_line
                 title += await context_line(r)

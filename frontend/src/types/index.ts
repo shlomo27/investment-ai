@@ -12,14 +12,6 @@ export enum OrderType {
   SELL = "SELL",
 }
 
-export enum OrderStatus {
-  PENDING = "PENDING",
-  EXECUTED = "EXECUTED",
-  CANCELLED = "CANCELLED",
-  REJECTED = "REJECTED",
-  PARTIALLY_FILLED = "PARTIALLY_FILLED",
-}
-
 export enum RecommendationType {
   BUY = "BUY",
   SELL = "SELL",
@@ -45,29 +37,11 @@ export enum NotificationType {
   PRICE_TARGET = "PRICE_TARGET",
 }
 
-export enum Exchange {
-  NASDAQ = "NASDAQ",
-  NYSE = "NYSE",
-  TASE = "TASE",
-  AMEX = "AMEX",
-  LSE = "LSE",
-  EURONEXT = "EURONEXT",
-  OTHER = "OTHER",
-}
-
 export enum RiskLevel {
   LOW = "LOW",
   MEDIUM = "MEDIUM",
   HIGH = "HIGH",
   VERY_HIGH = "VERY_HIGH",
-}
-
-export enum AssetType {
-  STOCK = "STOCK",
-  ETF = "ETF",
-  BOND = "BOND",
-  CRYPTO = "CRYPTO",
-  COMMODITY = "COMMODITY",
 }
 
 export enum TechnicalSignal {
@@ -130,69 +104,6 @@ export interface Token {
 export interface AuthResponse {
   user: User;
   tokens: Token;
-}
-
-export interface PortfolioPosition {
-  id: number;
-  symbol: string;
-  quantity: number;
-  avg_buy_price: number;
-  current_price: number;
-  current_value: number;
-  pnl: number;
-  pnl_percentage: number;
-  exposure_percentage: number;
-  asset_name?: string;
-  sector?: string;
-  risk_level?: RiskLevel;
-  updated_at: string;
-}
-
-export interface PortfolioSummary {
-  total_value: number;
-  cash_balance: number;
-  total_market_value: number;
-  total_cost_basis: number;
-  total_pnl: number;
-  total_pnl_pct: number;
-  position_count: number;
-  risk_score?: number;
-  risk_level?: string;
-  positions: PortfolioPosition[];
-}
-
-export interface Asset {
-  id: number;
-  symbol: string;
-  name: string;
-  exchange: Exchange;
-  asset_type: AssetType;
-  risk_level: RiskLevel;
-  sector?: string;
-  country: string;
-  last_price?: number;
-  market_cap?: number;
-  pe_ratio?: number;
-  sentiment_score: number;
-  fundamental_score: number;
-  is_active_in_pool: boolean;
-}
-
-export interface Order {
-  id: number;
-  symbol: string;
-  order_type: OrderType;
-  status: OrderStatus;
-  quantity: number;
-  price_at_order: number;
-  executed_price?: number;
-  total_amount: number;
-  executed_total?: number;
-  notes?: string;
-  rejection_reason?: string;
-  created_at: string;
-  executed_at?: string;
-  cancelled_at?: string;
 }
 
 export interface QuantDCFYear {
@@ -547,67 +458,6 @@ export interface Recommendation {
   presented_at?: string;
 }
 
-export interface PoolStock {
-  symbol: string;
-  name: string;
-  score: number;
-  last_analyzed_at?: string | null;
-  analysis: {
-    recommendation_id: number;
-    recommendation_type: string;
-    status: string;
-    confidence: number;
-    created_at?: string | null;
-  } | null;
-}
-
-export interface UniversePool {
-  count: number;
-  analyzed: number;
-  stocks: PoolStock[];
-}
-
-export interface ScreenerStatus {
-  running: boolean;
-  phase?: string | null;
-  started_at?: string | null;
-  finished_at?: string | null;
-  error?: string | null;
-  downloaded?: number | null;
-  universe_size?: number | null;
-  result?: {
-    universe_size?: number;
-    data_fetched?: number;
-    passed_filter?: number;
-    selected?: number;
-    entered?: number;
-    exited?: number;
-    held_sticky?: number;
-    pool_size?: number;
-  } | null;
-}
-
-export interface UniverseStats {
-  universe_total: number;
-  seeded_pool: number;
-  active_pool: number;
-  beta_measured?: number;
-  top_candidates: Array<{ symbol: string; score: number }>;
-  pool_changes?: {
-    ran_at?: string | null;
-    entered: string[];
-    exited: string[];
-    held_sticky: number;
-    universe_size?: number | null;
-    data_fetched?: number | null;
-    passed_filter?: number | null;
-    aborted?: boolean;
-    abort_reason?: string | null;
-    no_data_count?: number | null;
-    no_data_sample?: string[];
-  };
-}
-
 export interface Notification {
   id: number;
   recommendation_id?: number;
@@ -656,110 +506,4 @@ export interface WatchlistItem {
   alert_price_above?: number | null;
   alert_price_below?: number | null;
   alert_triggered_at?: string | null;
-}
-
-export interface RiskMetrics {
-  user_id: number;
-  risk_score: number;
-  risk_level: "LOW" | "MEDIUM" | "HIGH";
-  total_value: number;
-  total_market_value: number;
-  cash_balance: number;
-  cash_pct: number;
-  total_positions: number;
-  herfindahl_index: number;
-  diversification_score: number;
-  high_risk_exposure_pct: number;
-  medium_risk_exposure_pct: number;
-  overconcentrated_positions: string[];
-  risk_breakdown: Array<{
-    symbol: string;
-    exposure_pct: number;
-    risk_level: string;
-    pnl_pct: number;
-    current_value: number;
-  }>;
-  user_risk_profile: RiskProfile;
-  user_risk_score: number;
-  max_single_asset_pct: number;
-  calculated_at: string;
-}
-
-export interface RebalancingSuggestion {
-  type: "REDUCE_POSITION" | "INCREASE_CASH" | "DIVERSIFY";
-  priority: "HIGH" | "MEDIUM" | "LOW";
-  symbol?: string;
-  current_exposure_pct?: number;
-  target_exposure_pct?: number;
-  excess_pct?: number;
-  current_cash_pct?: number;
-  target_cash_pct?: number;
-  message: string;
-  action: "BUY" | "SELL";
-}
-
-export interface ExposureCheck {
-  allowed: boolean;
-  warning: boolean;
-  blocked: boolean;
-  current_exposure_pct: number;
-  max_allowed_pct: number;
-  message: string;
-}
-
-// ─── API Pagination ─────────────────────────────────────────────────────────
-
-export interface PaginatedResponse<T> {
-  items: T[];
-  total: number;
-  page: number;
-  size: number;
-  pages: number;
-}
-
-// ─── Onboarding ─────────────────────────────────────────────────────────────
-
-export interface OnboardingData {
-  full_name: string;
-  email: string;
-  password: string;
-  phone?: string;
-  risk_answers: Record<string, number>;
-  risk_profile: RiskProfile;
-  risk_score: number;
-  initial_deposit: number;
-  notification_email: boolean;
-  notification_sms: boolean;
-  notification_push: boolean;
-  /** A language code from src/i18n/languages.ts — ten of them, not two. */
-  preferred_language: string;
-}
-
-export interface RiskQuestion {
-  id: string;
-  question_he: string;
-  question_en: string;
-  options: Array<{
-    value: number;
-    label_he: string;
-    label_en: string;
-  }>;
-  weight: number;
-}
-
-// ─── WebSocket Messages ─────────────────────────────────────────────────────
-
-export type WSMessageType =
-  | "connected"
-  | "heartbeat"
-  | "pong"
-  | "new_recommendation"
-  | "order_executed"
-  | "price_update"
-  | "risk_alert";
-
-export interface WSMessage {
-  type: WSMessageType;
-  timestamp: string;
-  data?: any;
 }

@@ -17,11 +17,9 @@ import Onboarding from "./pages/Onboarding";
 import AcceptTerms from "./pages/AcceptTerms";
 import Dashboard from "./pages/Dashboard";
 import FundDashboard from "./pages/FundDashboard";
-import Portfolio from "./pages/Portfolio";
 import Recommendations from "./pages/Recommendations";
 import ResearchReport from "./pages/ResearchReport";
 import TechnicalAnalysisPage from "./pages/TechnicalAnalysisPage";
-import Orders from "./pages/Orders";
 import Watchlist from "./pages/Watchlist";
 import Settings from "./pages/Settings";
 import Performance from "./pages/Performance";
@@ -256,18 +254,6 @@ const App: React.FC = () => {
           }
         />
         <Route
-          path="/portfolio"
-          element={
-            // Admin only: these pages show simulated trades, and the app
-            // does not execute trades — the store listings say so.
-            <AdminRoute>
-              <AppLayout>
-                <Portfolio />
-              </AppLayout>
-            </AdminRoute>
-          }
-        />
-        <Route
           path="/recommendations"
           element={
             <ProtectedRoute>
@@ -275,18 +261,6 @@ const App: React.FC = () => {
                 <Recommendations />
               </AppLayout>
             </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/orders"
-          element={
-            // Admin only: these pages show simulated trades, and the app
-            // does not execute trades — the store listings say so.
-            <AdminRoute>
-              <AppLayout>
-                <Orders />
-              </AppLayout>
-            </AdminRoute>
           }
         />
         <Route

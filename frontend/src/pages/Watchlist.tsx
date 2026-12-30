@@ -3,17 +3,15 @@ import { useT, useDir } from "../i18n/t";
 import { Link } from "react-router-dom";
 import { useAppSelector } from "../store";
 import { watchlistApi, marketApi } from "../api/client";
-import { WatchlistItem, TechnicalAnalysis } from "../types";
-import PriceChart from "../components/Charts/PriceChart";
+import { WatchlistItem } from "../types";
 import Paywall from "../components/Paywall";
 import { fetchCurrentUser } from "../store/slices/authSlice";
 import { useAppDispatch } from "../store";
 import { setFollowed } from "../services/followed";
 import { gateText, stateLabel } from "../i18n/labels";
 import { useNewLook, useSituations } from "../services/monthly";
-import SituationView, { SituationLine, withLevels } from "../components/Stocks/SituationView";
-import ExplanationBox from "../components/Stocks/ExplanationBox";
-import CandlestickChart from "../components/Charts/CandlestickChart";
+import { SituationLine } from "../components/Stocks/SituationView";
+import StockDetails from "../components/Stocks/StockDetails";
 
 const Watchlist: React.FC = () => {
   const t = useT();
@@ -36,7 +34,6 @@ const Watchlist: React.FC = () => {
   const [paywallOpen, setPaywallOpen] = useState(false);
   const newLook = useNewLook();
   const situations = useSituations(items.map((i) => i.symbol).filter((s) => !s.endsWith(".TA")), newLook);
-  const [explained, setExplained] = useState<number | null>(null);
 
   useEffect(() => {
     fetchWatchlist();
@@ -136,20 +133,23 @@ const Watchlist: React.FC = () => {
     }
   };
 
-  const handleRunTechnical = async (id: number) => {
+  /** One tap opens and closes. The scan keeps the readings fresh; a stock
+   *  added since the last one has none yet, and gets it now. */
+  const [readingFailed, setReadingFailed] = useState<number | null>(null);
+  const read = async (id: number) => {
     setTechnicalLoading(id);
+    setReadingFailed(null);
     try {
-      const result = await watchlistApi.runTechnicalAnalysis(id);
-      setItems(items.map((item) =>
-        item.id === id
-          ? { ...item, last_technical_analysis: result.technical_analysis, technical_signal: result.technical_analysis?.timing_signal as any }
-          : item
-      ));
-      setExpandedItem(id);
-    } catch (e: any) {
-      alert(e.response?.data?.detail || "Analysis failed");
-    }
+      const ta = (await watchlistApi.runTechnicalAnalysis(id)).technical_analysis;
+      if (!ta) throw new Error("no reading");
+      setItems((all) => all.map((x) => (x.id === id ? { ...x, last_technical_analysis: ta, technical_signal: ta.timing_signal as any } : x)));
+    } catch { setReadingFailed(id); }
     setTechnicalLoading(null);
+  };
+  const toggle = (item: WatchlistItem) => {
+    setExpandedItem(expandedItem === item.id ? null : item.id);
+    const ta = item.last_technical_analysis;
+    if (expandedItem !== item.id && technicalLoading === null && !(newLook ? ta?.price_history?.length : ta)) read(item.id);
   };
 
   const handleSaveAlert = async (itemId: number) => {
@@ -279,6 +279,7 @@ const Watchlist: React.FC = () => {
           {items.map((item) => {
             const tech = item.last_technical_analysis;
             const isExpanded = expandedItem === item.id;
+            const plain = newLook && !item.symbol.endsWith(".TA");
 
             return (
               <div key={item.id} className="bg-gray-900 rounded-2xl border border-gray-800 overflow-hidden">
@@ -300,7 +301,7 @@ const Watchlist: React.FC = () => {
                           </span>
                         )}
                       </div>
-                      {newLook ? !item.symbol.endsWith(".TA") && (
+                      {plain ? (
                         <SituationLine s={situations[item.symbol]} className="text-sm text-end shrink-0 max-w-[60%]" />
                       ) : tech?.timing_signal && (
                         <span className={`text-sm font-bold text-end shrink-0 max-w-[55%] ${signalColor(tech.timing_signal)}`}>
@@ -321,30 +322,12 @@ const Watchlist: React.FC = () => {
                       >
                         🔔
                       </button>
-                      {newLook && !item.symbol.endsWith(".TA") && (
-                        <button
-                          onClick={() => setExplained(explained === item.id ? null : item.id)}
-                          aria-expanded={explained === item.id}
-                          className="text-xs bg-blue-600/20 border border-blue-600/50 text-blue-400 px-3 py-1.5 rounded-lg hover:bg-blue-600/30"
-                        >
-                          {t("Explanation", "הסבר")}
-                        </button>
-                      )}
                       <button
-                        onClick={() => handleRunTechnical(item.id)}
-                        disabled={technicalLoading === item.id}
-                        className="text-xs bg-blue-600/20 border border-blue-600/50 text-blue-400 px-3 py-1.5 rounded-lg hover:bg-blue-600/30 disabled:opacity-50"
+                        onClick={() => toggle(item)}
+                        aria-expanded={isExpanded}
+                        className="text-xs bg-blue-600/20 border border-blue-600/50 text-blue-400 px-3 py-1.5 rounded-lg hover:bg-blue-600/30"
                       >
-                        {technicalLoading === item.id
-                          ? (t("Analyzing...", "מנתח..."))
-                          : (t("Technical", "ניתוח טכני"))}
-                      </button>
-                      <button
-                        onClick={() => tech && setExpandedItem(isExpanded ? null : item.id)}
-                        className={`text-gray-400 hover:text-white ${!tech && "opacity-30 cursor-not-allowed"}`}
-                        disabled={!tech}
-                      >
-                        {isExpanded ? "▲" : "▼"}
+                        {plain ? t("Details", "פרטים") : t("Technical", "ניתוח טכני")} <span aria-hidden>{isExpanded ? "▲" : "▼"}</span>
                       </button>
                       {confirmRemove === item.id ? (
                         <span className="flex items-center gap-1">
@@ -422,15 +405,21 @@ const Watchlist: React.FC = () => {
                   </div>
                 )}
 
-                {explained === item.id && (
-                  <div className="border-t border-gray-800 p-5 bg-gray-800/30"><ExplanationBox symbol={item.symbol} /></div>
+                {isExpanded && plain && (
+                  <div className="border-t border-gray-800 p-5 bg-gray-800/30"><StockDetails symbol={item.symbol} s={situations[item.symbol]} ta={tech} /></div>
                 )}
 
-                {/* Technical Details */}
-                {isExpanded && tech && (
+                {isExpanded && !plain && !tech && (
+                  <p className="border-t border-gray-800 p-5 bg-gray-800/30 text-sm text-gray-400">
+                    {readingFailed === item.id ? <>{t("Failed to load data", "שגיאה בטעינת נתונים")}{" "}
+                      <button onClick={() => read(item.id)} className="underline">{t("Try again", "נסה שוב")}</button></>
+                      : t("Analyzing...", "מנתח...")}
+                  </p>
+                )}
+
+                {/* Technical details: the look before, and Israeli stocks. */}
+                {isExpanded && !plain && tech && (
                   <div className="border-t border-gray-800 p-5 bg-gray-800/30">
-                    {newLook && situations[item.symbol] && <div className="mb-5"><SituationView s={situations[item.symbol]!} /></div>}
-                    {newLook && !!tech.price_history?.length && <div className="mb-4 -mx-2"><CandlestickChart ta={withLevels(tech, situations[item.symbol])} symbol={item.symbol} /></div>}
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
                       {[
                         { label: "RSI (14)", value: tech.rsi_14?.toFixed(1) || "N/A", signal: tech.rsi_signal },
@@ -446,7 +435,7 @@ const Watchlist: React.FC = () => {
                       ))}
                     </div>
 
-                    {(!newLook || item.symbol.endsWith(".TA")) && <div className="space-y-2">
+                    <div className="space-y-2">
                       <div className="flex justify-between text-sm">
                         <span className="text-gray-400">{t("Technical Score", "ציון טכני")}</span>
                         <span className="font-bold">{tech.technical_score}/100</span>
@@ -484,7 +473,7 @@ const Watchlist: React.FC = () => {
                           {tech.resistance_levels.map((r) => `${cur(item.symbol)}${r.toFixed(2)}`).join(", ")}
                         </div>
                       )}
-                    </div>}
+                    </div>
                   </div>
                 )}
               </div>

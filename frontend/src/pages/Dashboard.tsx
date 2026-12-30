@@ -3,8 +3,8 @@ import { useT, useDir, useLocale } from "../i18n/t";
 import MarketRegimeCard from "../components/Market/MarketRegimeCard";
 import { Link } from "react-router-dom";
 import { useAppDispatch, useAppSelector } from "../store";
-import { fetchInbox, fetchUnreadCount, fetchRecommendations } from "../store/slices/notificationsSlice";
-import { performanceApi, watchlistApi } from "../api/client";
+import { fetchInbox, fetchRecommendations } from "../store/slices/notificationsSlice";
+import { watchlistApi } from "../api/client";
 import { WatchlistItem, Recommendation } from "../types";
 import OutdatedBadge from "../components/OutdatedBadge";
 import { useMonthly, useNewLook, useSituations } from "../services/monthly";
@@ -21,10 +21,9 @@ const Dashboard: React.FC = () => {
   const dir = useDir();
   const locale = useLocale();
 
-  useEffect(() => {
-    dispatch(fetchInbox({ unreadOnly: false }));
-    dispatch(fetchRecommendations({}));
-  }, [dispatch]);
+  const newLook = useNewLook();
+  useEffect(() => { dispatch(fetchInbox({ unreadOnly: false })); }, [dispatch]);
+  useEffect(() => { if (!newLook) dispatch(fetchRecommendations({})); }, [dispatch, newLook]);
 
   const getTriggerBadge = (notif: any) => {
     const trigger = notif.internal_detail?.trigger_type;
@@ -33,11 +32,6 @@ const Dashboard: React.FC = () => {
     if (trigger === "EARNINGS") return { label: t("Earnings", "דוח רבעוני"), color: "bg-blue-900/50 text-blue-300" };
     return null;
   };
-
-  const [perfSummary, setPerfSummary] = useState<any>(null);
-  useEffect(() => {
-    performanceApi.getSummary().then(setPerfSummary).catch(() => {});
-  }, []);
 
   // The overview is built around what the reader follows. It used to be
   // built around a portfolio — value, cash, holdings — and with nothing in
@@ -71,11 +65,12 @@ const Dashboard: React.FC = () => {
   };
 
   // Near the stop on today's price — not the price at recommendation, which
-  // is what the old warning measured and could be weeks out of date.
+  // is what the old warning measured and could be weeks out of date. The stop
+  // of an archived analysis is no longer shown on its card, nor here.
   const stopStatus = (w: WatchlistItem): { kind: "broken" | "near"; pct: number; stop: number } | null => {
     const r = recBySymbol.get(w.symbol);
     const px = typeof r?.current_price === "number" ? r.current_price : w.current_price;
-    if (!r?.stop_loss || !px) return null;
+    if (newLook || !r?.stop_loss || r.archived || !px) return null;
     const short = r.recommendation_type.includes("SELL");
     const pct = short ? ((r.stop_loss - px) / px) * 100 : ((px - r.stop_loss) / px) * 100;
     if (r.level_hit === "STOP" || pct < 0) return { kind: "broken", pct, stop: r.stop_loss };
@@ -84,7 +79,6 @@ const Dashboard: React.FC = () => {
   };
 
   const watched = watch ?? [];
-  const newLook = useNewLook();
   const { list } = useMonthly();
   const situations = useSituations(watched.slice(0, 6).map((w) => w.symbol).filter((x) => !x.endsWith(".TA")), newLook);
   const entryCount = watched.filter(isEntry).length;
@@ -116,19 +110,10 @@ const Dashboard: React.FC = () => {
         {loadFailed && (
           <div className="order-last w-full bg-amber-950/30 border border-amber-800/40 rounded-xl px-4 py-2.5 text-sm text-amber-300 flex items-center justify-between gap-3">
             <span>{t("Some of this page could not be loaded.", "חלק מהנתונים בעמוד לא נטענו.")}</span>
-            <button onClick={() => { loadWatch(); dispatch(fetchRecommendations({})); }} className="underline shrink-0">
+            <button onClick={() => { loadWatch(); if (!newLook) dispatch(fetchRecommendations({})); }} className="underline shrink-0">
               {t("Try again", "נסה שוב")}
             </button>
           </div>
-        )}
-        {unreadCount > 0 && (
-          <Link
-            to="/recommendations?view=inbox"
-            className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-xl text-sm font-medium"
-          >
-            <span className="bg-red-500 text-white text-xs rounded-full px-1.5 py-0.5">{unreadCount}</span>
-            {t("New Updates", "הודעות חדשות")}
-          </Link>
         )}
       </div>
 
@@ -270,61 +255,6 @@ const Dashboard: React.FC = () => {
             </div>
           )}
         </div>
-      </div>
-
-      {/* AI Performance Summary */}
-      {perfSummary && perfSummary.total_tracked > 0 && (
-        <div className="bg-gray-900 rounded-2xl p-5 border border-gray-800">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-bold text-sm">{t("AI Performance Tracker", "ביצועי הניתוחים")}</h2>
-            <Link to="/performance" className="text-xs text-blue-400 hover:text-blue-300">
-              {t("Details →", "פרטים ←")}
-            </Link>
-          </div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            {[
-              { label: t("Win Rate", "אחוז הצלחה"), value: `${perfSummary.win_rate_pct}%`, color: "text-green-400" },
-              { label: t("Avg Return", "תשואה ממוצעת"), value: `${perfSummary.avg_return_pct > 0 ? "+" : ""}${perfSummary.avg_return_pct}%`, color: perfSummary.avg_return_pct >= 0 ? "text-green-400" : "text-red-400" },
-              { label: t("vs S&P 500", "מול S&P 500"), value: `${perfSummary.avg_vs_market_pct > 0 ? "+" : ""}${perfSummary.avg_vs_market_pct}%`, color: perfSummary.avg_vs_market_pct >= 0 ? "text-green-400" : "text-red-400" },
-              { label: t("Tracked", "סה\"כ במעקב"), value: perfSummary.total_tracked, color: "text-white" },
-            ].map(kpi => (
-              <div key={kpi.label} className="bg-gray-800 rounded-xl p-3 text-center">
-                <p className="text-xs text-gray-500 mb-1">{kpi.label}</p>
-                <p className={`text-lg font-bold ${kpi.color}`}><bdi dir="ltr">{kpi.value}</bdi></p>
-              </div>
-            ))}
-          </div>
-          <div className="mt-3 flex gap-3">
-            {/* Win bar */}
-            <div className="flex-1">
-              <div className="flex justify-between text-xs text-gray-500 mb-1">
-                <span>{t("Wins", "ניצחונות")} ({perfSummary.win_count})</span>
-                <span>{t("Losses", "הפסדים")} ({perfSummary.loss_count})</span>
-              </div>
-              <div className="w-full bg-red-900/40 rounded-full h-2 overflow-hidden">
-                <div className="bg-green-500 h-2 rounded-full" style={{ width: `${perfSummary.win_rate_pct}%` }} />
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Quick Actions */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        {[
-          newLook ? { to: "/recommendations", icon: "⭐", label: t("Stocks of the month", "מניות החודש") }
-            : { to: "/recommendations", icon: "💡", label: t("AI analyses", "ניתוחי AI") },
-          { to: "/watchlist", icon: "👁", label: t("Watchlist", "רשימת מעקב") },
-        ].map((action) => (
-          <Link
-            key={action.to}
-            to={action.to}
-            className="bg-gray-900 hover:bg-gray-800 border border-gray-800 rounded-2xl p-4 flex items-center gap-3 transition-colors"
-          >
-            <span className="text-2xl">{action.icon}</span>
-            <span className="text-sm font-medium">{action.label}</span>
-          </Link>
-        ))}
       </div>
     </div>
   );

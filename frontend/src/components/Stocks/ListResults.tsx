@@ -69,7 +69,7 @@ const ListResults: React.FC<{ brief?: boolean; of?: string }> = ({ brief = false
         <table className="w-full text-xs">
           <thead><tr className="text-gray-500">
             <th className="text-start font-normal py-1">{t("Month", "חודש")}</th><th className="text-end font-normal">{t("The list", "הרשימה")}</th>
-            <th className="text-end font-normal">{t("Market", "השוק")}</th><th className="text-end font-normal">{t("Changed", "התחלפו")}</th>
+            <th className="text-end font-normal">{t("Market", "השוק")}</th>
           </tr></thead>
           <tbody>{[...res.months].reverse().map((m) => (
             <React.Fragment key={m.month}>
@@ -80,10 +80,9 @@ const ListResults: React.FC<{ brief?: boolean; of?: string }> = ({ brief = false
                   {!m.closed && <span className="text-gray-500"> {t("(so far)", "(עד עכשיו)")}</span>}</td>
                 <td className={`text-end ${tone(m.ours)}`}><bdi dir="ltr">{pct(m.ours)}</bdi></td>
                 <td className={`text-end ${tone(m.index)}`}><bdi dir="ltr">{pct(m.index)}</bdi></td>
-                <td className="text-end text-gray-400">{m.changes}</td>
               </tr>
               {shown === m.month && (
-                <tr><td colSpan={4} className="pb-3">
+                <tr><td colSpan={3} className="pb-3">
                   <ul className="flex flex-wrap gap-x-4 gap-y-1" dir="ltr">
                     {m.stocks.map((x) => <li key={x.symbol} className="text-gray-300">{x.symbol} <span className={tone(x.ours)}>{pct(x.ours)}</span></li>)}
                   </ul>

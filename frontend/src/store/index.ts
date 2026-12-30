@@ -1,13 +1,11 @@
 import { configureStore } from "@reduxjs/toolkit";
 import { TypedUseSelectorHook, useDispatch, useSelector } from "react-redux";
 import authReducer from "./slices/authSlice";
-import portfolioReducer from "./slices/portfolioSlice";
 import notificationsReducer from "./slices/notificationsSlice";
 
 export const store = configureStore({
   reducer: {
     auth: authReducer,
-    portfolio: portfolioReducer,
     notifications: notificationsReducer,
   },
   middleware: (getDefaultMiddleware) =>

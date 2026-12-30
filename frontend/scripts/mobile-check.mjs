@@ -86,6 +86,11 @@ const results = { ours: -11.5, index: -3.8, won: 1, closed: 2, worst: { month: '
   months: ['2026-10', '2026-11'].map((month, i) => ({ month, from: `${month}-02`, to: `${month}-28`, closed: i === 0, ours: -7.3 + i * 3, index: -2.3 + i, changes: i ? 5 : 20, unpriced: i,
     stocks: ['ATI', 'ROIV', 'GKOS', 'MRNA', 'TGT', 'WDC'].map((symbol, k) => ({ symbol, ours: 25.8 - k * 9, warnings: k % 2 ? ['wild'] : [] })) })) };
 
+const days = Array.from({ length: 120 }, (_, i) => new Date(Date.UTC(2026, 6, 14) + i * 86400000 * 1.4).toISOString().slice(0, 10));
+const line = (from) => days.map((date, i) => ({ date, value: from + i / 3 }));
+const reading = { timing_signal: 'STRONG_BUY', technical_score: 74, ma200_series: line(170),
+  price_history: days.map((date, i) => { const c = 180 + i / 3 + 8 * Math.sin(i / 7); return { date, open: c - 1, high: c + 3, low: c - 4, close: c, volume: 1e6 }; }) };
+
 const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/opt/pw-browsers/chromium' });
@@ -98,9 +103,7 @@ await ctx.route('**/api/v1/**', async (route) => {
     return route.fulfill(json({ hidden_total: 0, hidden_short: 0, hidden_volatile: 0, locked_by_tier: 23, tier: 'FREE', recommendation_limit: 5 }));
   if (url.includes('/recommendations/unread-count')) return route.fulfill(json({ count: 9 }));
   if (url.includes('/recommendations/inbox')) return route.fulfill(json([]));
-  if (url.includes('/recommendations/scan-activity')) return route.fulfill(json({ items: [], totals: {} }));
   if (url.match(/\/recommendations\/?(\?|$)/)) return route.fulfill(json(recs));
-  if (url.includes('/performance/signal-backtest')) return route.fulfill(json({ status: { state: 'done' }, result: {meta:{years:5,symbols:['NVDA','AMZN','BMRN','CB','GOOGL','MRVL'],skipped:[],from:'2021-12-20',to:'2026-11-14',finished_at:'2026-12-17',entry:'next',horizons:[5,20,60]},baseline:{n:7400,h20_avg:1.4,h20_up_pct:56.2,h20_vs_spy:0.3},buy:{all:{n:412,h20:{n:405,hit_pct:58.4,avg:2.1,median:1.6,avg_vs_spy:0.9,beat_spy_pct:53.1},drawdown20:{fell_5:41.2,fell_8:24.5,fell_10:16.8,fell_15:6.1},stopped_then_recovered:{stop_5:38.4,stop_8:27.0,stop_10:19.2,stop_15:9.5}},by_strength:{STRONG:{n:60,h20:{n:60,hit_pct:63.3,avg:3.2,median:3.2,avg_vs_spy:1.8,beat_spy_pct:57.0}},MODERATE:{n:345,h20:{n:345,hit_pct:57.5,avg:1.9,median:1.9,avg_vs_spy:0.7,beat_spy_pct:52.4}}},by_trend:{with_trend:{n:250,h20:{n:250,hit_pct:60.1,avg:2.5,median:2.5,avg_vs_spy:1.2,beat_spy_pct:55.0}},against_trend:{n:155,h20:{n:155,hit_pct:55.6,avg:1.4,median:1.4,avg_vs_spy:0.4,beat_spy_pct:50.1}}},by_market:{spy_above_200:{n:300,h20:{n:300,hit_pct:61.0,avg:2.6,median:2.6,avg_vs_spy:1.1,beat_spy_pct:54.2}},spy_below_200:{n:105,h20:{n:105,hit_pct:50.5,avg:0.6,median:0.6,avg_vs_spy:-0.3,beat_spy_pct:48.0}}},by_year:{'2022':{n:130,h20:{n:130,hit_pct:52.0,avg:-1.2,median:-1.2,avg_vs_spy:-0.8,beat_spy_pct:45.1}},'2023':{n:140,h20:{n:140,hit_pct:61.2,avg:3.4,median:3.4,avg_vs_spy:1.9,beat_spy_pct:58.3}},'2024':{n:142,h20:{n:142,hit_pct:59.0,avg:2.0,median:2.0,avg_vs_spy:1.0,beat_spy_pct:54.0}}}},sell:{all:{n:210,h20:{n:210,hit_pct:46.2,avg:0.4,median:0.4,avg_vs_spy:-0.6,beat_spy_pct:52.1}},by_strength:{STRONG:{n:40,h20:{n:40,hit_pct:51.0,avg:-0.8,median:-0.8,avg_vs_spy:-1.4,beat_spy_pct:55.0}},MODERATE:{n:170,h20:{n:170,hit_pct:45.1,avg:0.7,median:0.7,avg_vs_spy:-0.4,beat_spy_pct:51.3}}},by_trend:{with_trend:{n:120,h20:{n:120,hit_pct:49.0,avg:-0.2,median:-0.2,avg_vs_spy:-0.9,beat_spy_pct:54.0}},against_trend:{n:90,h20:{n:90,hit_pct:42.0,avg:1.2,median:1.2,avg_vs_spy:0.1,beat_spy_pct:49.0}}},by_market:{},by_year:{}},buy_by_symbol:{best:[],worst:[]}} }));
   if (url.includes('/auth/admin/user-stats')) return route.fulfill(json({
     total: 37, pro: 3, following: 21, telegram: 6, push: 18,
     signups: { today: 2, week: 11, month: 37 }, active: { today: 9, week: 19, month: 30 },
@@ -116,7 +119,7 @@ await ctx.route('**/api/v1/**', async (route) => {
   if (url.includes('/watchlist/explanations/')) return route.fulfill(json(explained));
   if (url.includes('/watchlist')) return route.fulfill(json(newcomer ? [] : [
     { id: 7, symbol: 'NVDA', asset_name: 'NVIDIA Corporation', current_price: 216.0, technical_signal: 'STRONG_BUY',
-      last_technical_analysis: { timing_signal: 'STRONG_BUY', technical_score: 74 }, alert_on_technical_signal: true },
+      last_technical_analysis: reading, alert_on_technical_signal: true },
   ]));
   if (url.includes('/market/regime/detail')) {
     const days = Array.from({ length: 252 }, (_, i) => new Date(Date.UTC(2025, 10, 10) + i * 86400000 * 1.45).toISOString().slice(0, 10));
@@ -160,7 +163,6 @@ await ctx.route('**/api/v1/**', async (route) => {
       { layer: 'stress', points: 2, en: '', he: '', code: 'hy_stress', vars: { v: 7.2 } },
       { layer: 'stress', points: 1, en: '', he: '', code: 'vix_elevated', vars: { v: 29 } },
     ] } }));
-  if (url.includes('/portfolio')) return route.fulfill(json([]));
   if (url.includes('/billing/status'))
     return route.fulfill(json({ tier: 'FREE', is_pro: false, expires_at: null, source: null, watchlist_limit: 2, recommendation_limit: 5, full_research: false }));
   return route.fulfill(json([]));
@@ -229,7 +231,7 @@ console.log(metrics.offscreenCount === 0
 
 await page.screenshot({ path: `${OUT}/m-signals.png` });
 
-// The More sheet — the only route to Portfolio/Orders/Settings on a phone.
+// The More sheet — the only route to the results and the settings on a phone.
 await page.click('nav button:has-text("עוד")');
 await page.waitForTimeout(400);
 await page.screenshot({ path: `${OUT}/m-more.png` });
@@ -240,8 +242,6 @@ await page.keyboard.press('Escape');
 const ROUTES = [
   ['/fund', 'm-fund'],
   ['/watchlist', 'm-watchlist'],
-  ['/portfolio', 'm-portfolio'],
-  ['/orders', 'm-orders'],
   ['/performance', 'm-performance'],
   ['/dashboard', 'm-dashboard'],
   ['/market', 'm-market'],
@@ -251,10 +251,15 @@ const ROUTES = [
 const unfold = {
   '/recommendations': async () => {
     await page.click('text=איך הן נבחרות?');
-    for (const [i, label] of [[0, 'הסבר'], [1, 'על הגרף'], [2, 'על הגרף']]) await page.locator(`button:has-text("${label}")`).nth(i).click();
+    for (const i of [0, 1, 2]) await page.locator('button:has-text("פרטים")').nth(i).click();
   },
-  '/watchlist': async () => { await page.locator('button:has-text("הסבר")').first().click(); await page.locator('button:has-text("▼")').first().click(); },
-  '/fund': async () => { await page.locator('table button[aria-expanded]').first().click(); await page.click('text=פתח ללקוחות'); },
+  '/watchlist': async () => { await page.locator('button:has-text("פרטים")').first().click(); await page.waitForSelector('canvas'); },
+  '/performance': async () => { await page.locator('table button[aria-expanded]').first().click(); await page.click('text=הניתוחים הקודמים'); },
+  '/fund': async () => {
+    const closed = page.locator('main button[aria-expanded="false"]');
+    for (let left = 12; left && await closed.count(); left--) await closed.first().click();
+    await page.click('text=פתח ללקוחות');
+  },
 };
 const rounds = [...ROUTES.map((r) => [...r, false]), ['/recommendations', 'm-newcomer', true, true], ['/watchlist', 'm-newcomer-watchlist', true, true], ['/recommendations', 'm-monthly', true], ...ROUTES.map(([r, n]) => [r, `${n}-new`, true])];
 let failures = metrics.offscreenCount ? 1 : 0;

@@ -9,6 +9,7 @@ import { isNative } from "../platform";
 import { LANGUAGES, applyDocumentLanguage } from "../i18n/languages";
 import Paywall from "../components/Paywall";
 import { SMS_ENABLED } from "../features";
+import { useNewLook } from "../services/monthly";
 
 
 const Settings: React.FC = () => {
@@ -18,6 +19,7 @@ const Settings: React.FC = () => {
   const dispatch = useAppDispatch();
   const { user, isLoading } = useAppSelector((s) => s.auth);
   const isHe = user?.preferred_language === "he";
+  const newLook = useNewLook();
 
   const [name, setName] = useState(user?.full_name ?? "");
   const [phone, setPhone] = useState(user?.phone ?? "");
@@ -406,7 +408,7 @@ const Settings: React.FC = () => {
                 <span className="text-xs text-gray-500">
                   {tgLinked
                     ? (t("Linked — personal alerts go to your private chat", "מחובר — התראות אישיות נשלחות לצ'אט הפרטי שלך"))
-                    : (t("Personal portfolio alerts, straight to Telegram", "התראות אישיות על התיק שלך, ישירות לטלגרם"))}
+                    : (t("Alerts on the stocks you follow, straight to Telegram", "התראות על המניות שבמעקב שלך, ישירות לטלגרם"))}
                 </span>
               </div>
             </div>
@@ -460,31 +462,27 @@ const Settings: React.FC = () => {
         </div>
       </div>
 
-      {/* ── Content Preferences ──────────────────────────────────────────── */}
-      <div className="bg-gray-900 rounded-2xl p-5 border border-gray-800 space-y-3">
+      {/* ── Content Preferences: about the old analyses alone ────────────── */}
+      {!newLook && <div className="bg-gray-900 rounded-2xl p-5 border border-gray-800 space-y-3">
         <h2 className="font-semibold text-sm text-gray-400 uppercase tracking-wider">
           {t("Content Preferences", "העדפות תוכן")}
         </h2>
         <p className="text-xs text-gray-500">
           {t("Choose what appears in your list of analyses", "בחר מה יופיע ברשימת הניתוחים שלך")}
         </p>
-        {[
-          { icon: "⚡", label: t("Show high-volatility stocks", "הצג מניות בתנודתיות גבוהה"), val: allowsVolatile, set: setAllowsVolatile },
-        ].map((item) => (
-          <div key={item.icon} className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <span>{item.icon}</span>
-              <span className="text-sm text-gray-300">{item.label}</span>
-            </div>
-            <button
-              onClick={() => item.set(!item.val)}
-              className={`relative w-11 h-6 rounded-full transition-colors ${item.val ? "bg-blue-600" : "bg-gray-700"}`}
-            >
-              <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${item.val ? "translate-x-5" : "translate-x-0.5"}`} />
-            </button>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <span>⚡</span>
+            <span className="text-sm text-gray-300">{t("Show high-volatility stocks", "הצג מניות בתנודתיות גבוהה")}</span>
           </div>
-        ))}
-      </div>
+          <button
+            onClick={() => setAllowsVolatile(!allowsVolatile)}
+            className={`relative w-11 h-6 rounded-full transition-colors ${allowsVolatile ? "bg-blue-600" : "bg-gray-700"}`}
+          >
+            <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${allowsVolatile ? "translate-x-5" : "translate-x-0.5"}`} />
+          </button>
+        </div>
+      </div>}
 
       {/* ── Two-Factor Authentication ────────────────────────────────────── */}
       <div className="bg-gray-900 rounded-2xl p-5 border border-gray-800 space-y-4">

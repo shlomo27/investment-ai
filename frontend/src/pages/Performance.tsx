@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from "react";
-import { useLocale, useT } from "../i18n/t";
+import { useDir, useLocale, useT } from "../i18n/t";
 import { monthLabel } from "../i18n/labels";
 import { isNative } from "../platform";
 import { useAppSelector } from "../store";
 import { performanceApi } from "../api/client";
 import PerformanceComparisonChart from "../components/Charts/PerformanceComparisonChart";
-import PerformanceTimelineChart from "../components/Charts/PerformanceTimelineChart";
-import BacktestChart from "../components/Charts/BacktestChart";
+import ListResults from "../components/Stocks/ListResults";
+import { useMonthly, useNewLook } from "../services/monthly";
 
-const Performance: React.FC = () => {
+/** What became of the analyses made before there were stocks of the month. */
+const Analyses: React.FC = () => {
   const t = useT();
   const locale = useLocale();
   const { user } = useAppSelector((s) => s.auth);
@@ -17,15 +18,13 @@ const Performance: React.FC = () => {
   const [summary, setSummary] = useState<any>(null);
   const [history, setHistory] = useState<any[]>([]);
   const [loadingSummary, setLoadingSummary] = useState(true);
-  const [loadingHistory, setLoadingHistory] = useState(true);
 
   useEffect(() => {
     performanceApi.getSummary()
       .then(setSummary)
+      .catch(() => {})
       .finally(() => setLoadingSummary(false));
-    performanceApi.getHistory(20, true)
-      .then(setHistory)
-      .finally(() => setLoadingHistory(false));
+    performanceApi.getHistory(20, true).then(setHistory).catch(() => {});
   }, []);
 
   const resultColor = (r: string) =>
@@ -39,27 +38,7 @@ const Performance: React.FC = () => {
       : (t("NEUTRAL", "ניטרלי"));
 
   return (
-    <div dir={isHe ? "rtl" : "ltr"} className="space-y-6">
-      {/* Header */}
-      <div className="flex items-start justify-between">
-        <div>
-          <h1 className="text-2xl font-bold print-header">
-            {t("AI Performance Analytics", "ביצועי מערכת AI")}
-          </h1>
-          <p className="text-gray-400 text-sm mt-1">
-            {t("What happened after each positive analysis, against the S&P 500", "מה קרה אחרי הניתוחים, מול S&P 500")}
-          </p>
-        </div>
-        {/* Browser printing; the phone apps have no print dialog to open. */}
-        {!isNative() && <button
-          onClick={() => window.print()}
-          className="no-print flex items-center gap-2 text-sm bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 hover:text-white rounded-xl px-4 py-2 transition-colors"
-        >
-          <span>📄</span>
-          {t("Export PDF", "ייצוא PDF")}
-        </button>}
-      </div>
-
+    <div className="space-y-6">
       {/* KPI Summary */}
       {loadingSummary ? (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -142,39 +121,6 @@ const Performance: React.FC = () => {
       {/* S&P 500 Comparison Chart */}
       <PerformanceComparisonChart isHe={isHe} />
 
-      {/* Monthly Timeline */}
-      <PerformanceTimelineChart isHe={isHe} />
-
-      {/* Backtest Simulation */}
-      <BacktestChart isHe={isHe} />
-
-
-      {/* Best / Worst Trade */}
-      {summary?.best_trade && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {[
-            { label: t("Best Trade", "העסקה הטובה ביותר"), trade: summary.best_trade, color: "green" },
-            { label: t("Worst Trade", "העסקה הגרועה ביותר"), trade: summary.worst_trade, color: "red" },
-          ].map((item) => (
-            <div key={item.label} className={`bg-gray-900 rounded-2xl p-5 border border-${item.color}-900/40`}>
-              <p className="text-xs text-gray-500 mb-2">{item.label}</p>
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="font-bold text-lg">{item.trade.symbol}</p>
-                  <p className="text-xs text-gray-400">{item.trade.type}</p>
-                  <p className="text-xs text-gray-500 mt-1">
-                    {item.trade.date ? new Date(item.trade.date).toLocaleDateString(locale) : ""}
-                  </p>
-                </div>
-                <p className={`text-2xl font-bold text-${item.color}-400`}>
-                  <bdi dir="ltr">{item.trade.return_pct > 0 ? "+" : ""}{item.trade.return_pct?.toFixed(2)}%</bdi>
-                </p>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
       {/* Recent Outcomes Table */}
       {history.length > 0 && (
         <div className="bg-gray-900 rounded-2xl border border-gray-800 overflow-hidden">
@@ -225,6 +171,43 @@ const Performance: React.FC = () => {
           </div>
         </div>
       )}
+    </div>
+  );
+};
+
+const Performance: React.FC = () => {
+  const t = useT();
+  const dir = useDir();
+  const newLook = useNewLook();
+  const { list } = useMonthly();
+  const [earlier, setEarlier] = useState(false);
+  return (
+    <div dir={dir} className="space-y-6">
+      <div className="flex items-start justify-between">
+        <div>
+          <h1 className="text-2xl font-bold print-header">{t("Results", "ביצועים")}</h1>
+          <p className="text-gray-400 text-sm mt-1">
+            {newLook ? t("The stocks of the month against the S&P 500", "מניות החודש מול S&P 500")
+              : t("What happened after each positive analysis, against the S&P 500", "מה קרה אחרי הניתוחים, מול S&P 500")}
+          </p>
+        </div>
+        {/* Browser printing; the phone apps have no print dialog to open. */}
+        {!isNative() && <button
+          onClick={() => window.print()}
+          className="no-print flex items-center gap-2 text-sm bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 hover:text-white rounded-xl px-4 py-2 transition-colors"
+        >
+          <span>📄</span>
+          {t("Export PDF", "ייצוא PDF")}
+        </button>}
+      </div>
+
+      {newLook && (<>
+        <div className="bg-gray-900 rounded-2xl p-5 border border-gray-800 text-sm"><ListResults of={list?.month ?? ""} /></div>
+        <button onClick={() => setEarlier(!earlier)} aria-expanded={earlier} className="text-sm text-gray-400 hover:text-white">
+          {t("Earlier analyses, before the list", "הניתוחים הקודמים, לפני הרשימה")} <span aria-hidden className="text-xs">{earlier ? "▲" : "▼"}</span>
+        </button>
+      </>)}
+      {(!newLook || earlier) && <Analyses />}
     </div>
   );
 };

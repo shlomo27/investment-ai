@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import html
+import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -447,11 +448,29 @@ def last_missed(created: datetime) -> date:
     return ny.date() if (ny.hour, ny.minute) >= (9, 30) else ny.date() - timedelta(days=1)
 
 
+#: The last answer of results(), what it was made of, and when. Every reader
+#: gets the same numbers, and the prices behind them change slowly.
+_kept: Dict[str, Any] = {}
+KEEP_SECONDS = 600
+_counting = asyncio.Lock()
+
+
 async def results(db) -> Dict[str, Any]:
     from sqlalchemy import select
     from app.db.models.monthly_list import MonthlyList as M
-    from app.services.duel import load_prices
     rows = (await db.execute(select(M).where(M.rule == RULE).order_by(M.month))).scalars().all()
+    # Gives the connection back: the prices can take a while to load.
+    await db.commit()
+    of = [(x.month, x.created_at) for x in rows]
+    async with _counting:   # many may ask at once, and one count serves them all
+        if _kept.get("of") != of or time.monotonic() - _kept["at"] >= KEEP_SECONDS:
+            answer = await _count(rows)
+            _kept.update(of=of, at=time.monotonic(), answer=answer)
+        return _kept["answer"]
+
+
+async def _count(rows) -> Dict[str, Any]:
+    from app.services.duel import load_prices
     lists = [{"month": x.month, "chosen_on": max(x.chosen_on, last_missed(x.created_at)).isoformat(), "stocks": x.stocks} for x in rows]
     if not lists:
         return month_by_month([], {"SPY": _Nothing})
@@ -467,6 +486,18 @@ async def results(db) -> Dict[str, Any]:
         except Exception as exc:  # shown as stocks without a price
             logger.info("[monthly list] no prices under the old names", symbols=list(gone), error=str(exc)[:120])
     return month_by_month(lists, bars)
+
+
+async def results_for(db, user) -> Optional[Dict[str, Any]]:
+    """The results for someone who has the list; None for one who has not. A
+    free account is not told which stocks: it sees five of them."""
+    from app.core.entitlements import entitlements_for
+    if await latest(db, published=not user.is_admin) is None:
+        return None
+    got = await results(db)
+    if entitlements_for(user).recommendation_limit is None:
+        return got
+    return {**got, "months": [{**m, "stocks": []} for m in got["months"]]}
 
 
 class _Nothing:

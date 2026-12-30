@@ -1,24 +1,12 @@
-import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse } from "axios";
+import axios, { AxiosInstance, AxiosRequestConfig } from "axios";
 import {
   AuthResponse,
   User,
-  Token,
-  PortfolioPosition,
-  PortfolioSummary,
-  Order,
-  OrderType,
   Recommendation,
   Notification,
   WatchlistItem,
-  RiskMetrics,
-  RebalancingSuggestion,
-  ExposureCheck,
-  Asset,
   RiskProfile,
   TechnicalAnalysis,
-  UniverseStats,
-  UniversePool,
-  ScreenerStatus,
 } from "../types";
 import { isNative } from "../platform";
 
@@ -394,94 +382,6 @@ export const authApi = {
   },
 };
 
-// ─── Portfolio API ────────────────────────────────────────────────────────────
-
-export const portfolioApi = {
-  getPortfolio: async (): Promise<PortfolioPosition[]> => {
-    const response = await api.get<PortfolioPosition[]>("/portfolio/");
-    return response.data;
-  },
-
-  removePosition: async (symbol: string): Promise<{ removed: boolean; symbol: string }> => {
-    const response = await api.delete(`/portfolio/${symbol}`);
-    return response.data;
-  },
-
-  getSummary: async (): Promise<PortfolioSummary> => {
-    const response = await api.get<PortfolioSummary>("/portfolio/summary");
-    return response.data;
-  },
-
-  getRisk: async (): Promise<RiskMetrics> => {
-    const response = await api.get<RiskMetrics>("/portfolio/risk");
-    return response.data;
-  },
-
-  getRebalancingSuggestions: async (): Promise<RebalancingSuggestion[]> => {
-    const response = await api.get<RebalancingSuggestion[]>("/portfolio/rebalancing");
-    return response.data;
-  },
-
-  updateSettings: async (maxExposurePct: number): Promise<void> => {
-    await api.post("/portfolio/settings", {
-      max_single_asset_exposure_pct: maxExposurePct,
-    });
-  },
-
-  getAssetPosition: async (symbol: string): Promise<PortfolioPosition> => {
-    const response = await api.get<PortfolioPosition>(`/portfolio/${symbol}`);
-    return response.data;
-  },
-};
-
-// ─── Orders API ──────────────────────────────────────────────────────────────
-
-export const ordersApi = {
-  createOrder: async (data: {
-    symbol: string;
-    order_type: OrderType;
-    quantity: number;
-    price: number;
-    recommendation_id?: number;
-    notes?: string;
-  }): Promise<Order> => {
-    const response = await api.post<Order>("/orders/", data);
-    return response.data;
-  },
-
-  getOrders: async (
-    statusFilter?: string,
-    limit = 50,
-    offset = 0
-  ): Promise<Order[]> => {
-    const response = await api.get<Order[]>("/orders/", {
-      params: { status_filter: statusFilter, limit, offset },
-    });
-    return response.data;
-  },
-
-  getOrder: async (orderId: number): Promise<Order> => {
-    const response = await api.get<Order>(`/orders/${orderId}`);
-    return response.data;
-  },
-
-  cancelOrder: async (orderId: number): Promise<void> => {
-    await api.delete(`/orders/${orderId}`);
-  },
-
-  confirmOrder: async (orderId: number): Promise<Order> => {
-    const response = await api.post<Order>(`/orders/${orderId}/confirm`);
-    return response.data;
-  },
-
-  checkExposure: async (symbol: string, amount: number): Promise<ExposureCheck> => {
-    const response = await api.get<ExposureCheck>("/orders/exposure-check", {
-      params: { symbol, amount },
-    });
-    return response.data;
-  },
-};
-
 // ─── Recommendations API ─────────────────────────────────────────────────────
 
 export const recommendationsApi = {
@@ -550,41 +450,6 @@ export const recommendationsApi = {
   markNotificationRead: async (notificationId: number): Promise<void> => {
     await api.post(`/recommendations/inbox/${notificationId}/read`);
   },
-
-  getScanActivity: async (days = 7): Promise<{
-    days: number;
-    total: number;
-    shown: number;
-    counts: Record<string, number>;
-    confidence_stats: {
-      count: number;
-      min: number;
-      max: number;
-      median: number;
-      mean: number;
-      spread: number;
-      stdev: number;
-      buckets: Record<string, number>;
-    } | null;
-    items: Array<{
-      id: number;
-      symbol: string;
-      recommendation_type: string;
-      status: string;
-      bucket: string;
-      abort_reason: string | null;
-      confidence_score: number;
-      created_at: string | null;
-      reason: string;
-      trigger_type: string | null;
-    }>;
-  }> => {
-    const response = await api.get("/recommendations/scan-activity", { params: { days } });
-    return response.data;
-  },
-
-  getScanReason: async (id: number): Promise<string> =>
-    (await api.get(`/recommendations/scan-activity/${id}/reason`)).data.reason,
 
   requestTechnicalAnalysis: async (
     recommendationId: number
@@ -676,107 +541,8 @@ export const marketApi = {
     return response.data;
   },
 
-  getAssetPool: async (params?: {
-    activeOnly?: boolean;
-    exchange?: string;
-    riskLevel?: string;
-    sector?: string;
-  }): Promise<Asset[]> => {
-    const response = await api.get<Asset[]>("/market/pool", {
-      params: {
-        active_only: params?.activeOnly ?? true,
-        exchange: params?.exchange,
-        risk_level: params?.riskLevel,
-        sector: params?.sector,
-      },
-    });
-    return response.data;
-  },
-
-  getAssetData: async (
-    symbol: string,
-    includeTechnical = false
-  ): Promise<any> => {
-    const response = await api.get(`/market/asset/${symbol}`, {
-      params: { include_technical: includeTechnical },
-    });
-    return response.data;
-  },
-
-  addToPool: async (symbol: string, exchange: string): Promise<void> => {
-    await api.post("/market/pool/add", null, {
-      params: { symbol, exchange },
-    });
-  },
-
-  getUniverseStats: async (): Promise<UniverseStats> => {
-    const response = await api.get<UniverseStats>("/market/universe/stats");
-    return response.data;
-  },
-
-  // Every stock in the scan pool with whatever analysis it already has.
-  getUniversePool: async (): Promise<UniversePool> => {
-    const response = await api.get<UniversePool>("/market/universe/pool");
-    return response.data;
-  },
-
-  runScreener: async (): Promise<any> => {
-    const response = await api.post("/market/universe/screen");
-    return response.data;
-  },
-
-  getScreenerStatus: async (): Promise<ScreenerStatus> => {
-    const response = await api.get<ScreenerStatus>("/market/universe/screen-status");
-    return response.data;
-  },
-
-  loadUniverse: async (): Promise<any> => {
-    const response = await api.post("/market/universe/load");
-    return response.data;
-  },
-
-  scanPoolNow: async (): Promise<any> => {
-    const response = await api.post("/market/pool/scan-now");
-    return response.data;
-  },
-
-  getScanStatus: async (): Promise<any> => {
-    const response = await api.get("/market/pool/scan-status");
-    return response.data;
-  },
-
-  getEarningsStatus: async (): Promise<any> => {
-    const response = await api.get("/market/earnings/status");
-    return response.data;
-  },
-
-  checkEarningsNow: async (): Promise<any> => {
-    const response = await api.post("/market/earnings/check-now");
-    return response.data;
-  },
-
-  resetEarnings: async (): Promise<any> => {
-    const response = await api.post("/market/earnings/reset");
-    return response.data;
-  },
-
   simulateMorningBrief: async (): Promise<any> => {
     const response = await api.post("/market/simulate/morning-brief");
-    return response.data;
-  },
-
-  simulateDailyStatus: async (): Promise<any> => {
-    const response = await api.post("/market/simulate/daily-status");
-    return response.data;
-  },
-
-  simulateTaScan: async (): Promise<any> => {
-    const response = await api.post("/market/simulate/ta-scan-now");
-    return response.data;
-  },
-
-  runQuarterlyBatch: async (): Promise<any> => {
-    const response = await api.post("/market/quarterly/run-batch");
     return response.data;
   },
 
@@ -786,39 +552,12 @@ export const marketApi = {
     return response.data;
   },
 
-  /** How often each kind of alert was right, a week and a month later. */
-  getAlertOutcomes: async (): Promise<any> => {
-    const response = await api.get("/market/diagnostics/alert-outcomes");
-    return response.data;
-  },
-
-  getTelegramDiagnostics: async (): Promise<any> => {
-    const response = await api.get("/market/diagnostics/telegram");
-    return response.data;
-  },
-
   explanations: async (): Promise<ExplanationsOverview> => (await api.get("/market/explanations", { timeout: 60000 })).data,
 
   runExplanations: async (): Promise<{ started: boolean }> => (await api.post("/market/explanations/run")).data,
 
   explanation: async (symbol: string): Promise<StockExplanation> =>
     (await api.get(`/market/explanations/${encodeURIComponent(symbol)}`, { timeout: 60000 })).data,
-
-  /** Admin: the evidence analyses of these stocks would stand on. No AI. */
-  evidence: async (symbols: string): Promise<EvidenceReport> => {
-    const response = await api.get("/market/diagnostics/evidence", { params: { symbols }, timeout: 240000 });
-    return response.data;
-  },
-
-  coverage: async (): Promise<{ status: any; result: { text: string; finished_at: string } | null }> => {
-    const response = await api.get("/market/diagnostics/coverage");
-    return response.data;
-  },
-
-  runCoverage: async (): Promise<any> => {
-    const response = await api.post("/market/diagnostics/coverage/run");
-    return response.data;
-  },
 
   getSignalState: async (symbol: string): Promise<any> => {
     const response = await api.get(`/market/diagnostics/signal-state/${symbol}`);
@@ -853,16 +592,6 @@ export const marketApi = {
     return response.data;
   },
 
-  getAnalysesPause: async (): Promise<{
-    paused: boolean;
-    until?: string;
-    reason?: string;
-    seconds_left?: number | null;
-  }> => {
-    const response = await api.get("/market/analyses/pause");
-    return response.data;
-  },
-
   pauseAnalyses: async (hours: number, reason = ""): Promise<any> => {
     const response = await api.post("/market/analyses/pause", null, { params: { hours, reason } });
     return response.data;
@@ -873,81 +602,9 @@ export const marketApi = {
     return response.data;
   },
 
-  /** Fetch SEC issuer ids now. Returns coverage, not just a count. */
-  backfillCiks: async (): Promise<any> => {
-    const response = await api.post("/market/share-classes/backfill-cik");
-    return response.data;
-  },
-
-  /** Why a symbol does or does not show a sibling listing. */
-  diagnoseShareClasses: async (symbol: string): Promise<any> => {
-    const response = await api.get("/market/share-classes/diagnose", {
-      params: { symbol },
-    });
-    return response.data;
-  },
-
-  retireStaleRecommendations: async (): Promise<any> => {
-    const response = await api.post("/market/recommendations/retire-stale");
-    return response.data;
-  },
-
-  getQuarterlyStatus: async (): Promise<{
-    active: boolean;
-    quarter: string;
-    total: number;
-    done: number;
-    remaining: number;
-    progress_pct: number;
-    batch_running: boolean;
-  }> => {
-    const response = await api.get("/market/quarterly/status");
-    return response.data;
-  },
-
-  requeueReporters: async (): Promise<any> => {
-    const response = await api.post("/market/quarterly/requeue-reporters");
-    return response.data;
-  },
-
-  backfillBeta: async (): Promise<any> => {
-    const response = await api.post("/market/universe/backfill-beta");
-    return response.data;
-  },
-
-  getBackfillBetaStatus: async (): Promise<{
-    running: boolean;
-    done?: number;
-    total?: number;
-  }> => {
-    const response = await api.get("/market/universe/backfill-beta/status");
-    return response.data;
-  },
-
   simulateTestNotification: async (): Promise<any> => {
     const response = await api.post("/market/simulate/test-notification");
     return response.data;
-  },
-
-  simulateTestAdminAlert: async (): Promise<any> => {
-    const response = await api.post("/market/simulate/test-admin-alert");
-    return response.data;
-  },
-
-  // Full real one-stock analysis to verify all 3 AI engines fire (1-3 min).
-  // Runs in the background on the server and polls for the result, so it
-  // survives mobile connections that can't hold a long request open.
-  simulateAiEnginesCheck: async (symbol: string): Promise<any> => {
-    await api.post("/market/simulate/ai-engines-check", null, { params: { symbol } });
-    const deadline = Date.now() + 5 * 60 * 1000; // 5-min safety cap
-    // small helper — avoids pulling in extra deps
-    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    while (Date.now() < deadline) {
-      await wait(5000);
-      const { data } = await api.get("/market/simulate/ai-engines-status");
-      if (data && data.running === false) return data;
-    }
-    throw new Error("AI engines check timed out (still running after 5 min)");
   },
 
   // Downloads a full data backup (one CSV per table, zipped). Railway keeps
@@ -967,18 +624,6 @@ export const marketApi = {
     return { downloaded: true, size_mb: mb };
   },
 
-  getBackupStatus: async (): Promise<any> => {
-    const response = await api.get("/backup/status");
-    return response.data;
-  },
-
-  // What every earnings calendar says about one symbol, plus the verdict the
-  // watcher reaches — explains a row that looks stuck.
-  checkEarningsForSymbol: async (symbol: string): Promise<any> => {
-    const response = await api.get(`/market/diagnostics/earnings/${symbol}`);
-    return response.data;
-  },
-
   // Probes each price provider individually — free, no AI, answers "is it one
   // provider blocking us or are we down to nothing?"
   checkPriceSources: async (symbol: string): Promise<any> => {
@@ -987,23 +632,6 @@ export const marketApi = {
     });
     return response.data;
   },
-
-  simulateCreatePosition: async (symbol: string, quantity = 10, price = 100): Promise<any> => {
-    const response = await api.post("/market/simulate/create-test-position", null, {
-      params: { symbol, quantity, price },
-    });
-    return response.data;
-  },
-
-  simulateRemovePosition: async (symbol: string): Promise<any> => {
-    const response = await api.delete("/market/simulate/remove-test-position", {
-      params: { symbol },
-    });
-    return response.data;
-  },
-
-
-
 };
 
 // ─── Watchlist API ────────────────────────────────────────────────────────────
@@ -1033,16 +661,6 @@ export const watchlistApi = {
   ): Promise<{ technical_analysis: TechnicalAnalysis; workflow_status: string }> => {
     const response = await api.post(`/watchlist/${id}/technical-analysis`);
     return response.data;
-  },
-
-  updateSettings: async (
-    id: number,
-    alertOnSignal: boolean,
-    notes?: string
-  ): Promise<void> => {
-    await api.put(`/watchlist/${id}/settings`, null, {
-      params: { alert_on_technical_signal: alertOnSignal, notes },
-    });
   },
 
   setPriceAlert: async (
@@ -1143,120 +761,7 @@ export type ExplanationsOverview = {
     written_at: string | null; cost_usd: number | null }>;
 };
 
-export type EvidenceReport = {
-  required_pct: number;
-  stocks: { symbol: string; pct: number; missing: string[]; sector?: string | null; errors: string[]; text: string;
-    target?: number | null; target_pct?: number | null; view?: string | null; results_on?: string | null; ruled_out?: string[] }[];
-};
-
-export type QualityRow = {
-  key?: string; he?: string; en?: string; section?: string;
-  n: number; avg: number | null; low: number | null; high: number | null; beat_pct: number | null; clear: boolean;
-  /** Against the stocks refused in the same weeks, and after 90 days. */
-  same_week?: QualityRow; day90?: QualityRow; before?: QualityRow; after?: QualityRow;
-};
-type DuelAverage = { ours: number; index: number; calls: number };
-/** The system's own buy calls against the S&P 500, in percent, to today. */
-export type Duel = {
-  first_call: string | null;
-  result: null | (DuelAverage & {
-    won: number; gap: { avg: number | null; low: number | null; high: number | null; clear: boolean };
-    line: Array<{ day: string; ours: number; index: number }>; months: Array<DuelAverage & { month: string }>;
-  });
-  calls: Array<{ symbol: string; day: string; ours: number; index: number }>;
-  published: number; states: Partial<Record<"counted" | "repeat" | "starting_list" | "fund" | "manual" | "unpriced" | "tel_aviv", number>>;
-  with_repeats: DuelAverage | null; with_not_chosen: DuelAverage | null;
-  wrong_prices: Array<{ symbol: string; day: string; stored: number; low: number; high: number }>;
-};
-type Measured = { avg: number | null; low: number | null; high: number | null; months: number };
-type Figure = Measured & { key: string; he: string; en: string; early: number | null; late: number | null; holds: boolean };
-export type EvidenceTest = {
-  status: null | { state: "running" | "done" | "failed"; done: number; total: number; step?: string; error?: string; at: string };
-  result: null | { months: number; from: string; to: string; stocks: number; dear_pct: number | null; finished_at: string;
-    left: number; left_found: number; covered_pct: number | null;
-    figures: Figure[]; together?: Figure[];
-    rules: Array<Measured & { rule: string; stocks: number }> };
-};
-type ReplayWorth = { calls: number; ours: number | null; index: number | null; won: number };
-type ReplayLevel = ReplayWorth & { month: ReplayWorth };
-export type ReplayPart = {
-  levels: Record<"ranking" | "rules" | "approved" | "refused", ReplayLevel>;
-  /** What to show like the published calls: the approved ones, or all that could be. */
-  view: { of: "approved" | "rules"; result: Duel["result"]; calls?: Duel["calls"] };
-  open: number; judged: number; skipped: number; targets: number;
-  calls?: Array<{ id: number; symbol: string; day: string; score: number | null; approved: boolean; ours: number | null; index: number | null }>;
-};
-/** The new system on past days. `current`: judged by today's rules. */
-export type ReplayReport = {
-  status: null | { job: "look" | "committee"; state: "running" | "done" | "failed"; done: number; total: number; error?: string; at: string };
-  cost_each_usd: number; ready: boolean; days: string[]; current: boolean; learn: ReplayPart | null; exam: ReplayPart | null;
-};
-type ExperimentResult = {
-  weeks: number; stocks: number; positive: number; link: number | null; positive_vs_rest: number | null;
-  spread: { avg: number | null; low: number | null; high: number | null };
-  verdict: "waiting" | "works" | "no_edge" | "unclear";
-};
-export type ExperimentReport = {
-  plan: { weeks: number; per_week: number; cost_usd: number; cost_week_usd: number; wanted_pct: number; cost_pct: number };
-  experiment: null | { started_at: string; stopped: boolean; running: boolean; week: number; weeks: number; analysed: number;
-    skipped: number; planned: number; positive: number; spent_usd: number; versions: number };
-  day30?: ExperimentResult; day60?: ExperimentResult;
-};
-export type QualityReport = {
-  calls: { calls: number; kinds: QualityRow[]; verdicts: QualityRow[]; sectors: QualityRow[]; horizons: (QualityRow & { days: number })[] };
-  pool: null | { months: number; from: string; to: string; stocks: number; left_market: number; cost_pct: number; winner: string | null; live?: Array<{ month: string; ours: number; index: number }>;
-    rules: (QualityRow & { early: number | null; late: number | null; turnover_pct: number | null;
-      years: Record<string, number | null> })[] };
-  pool_error?: string; finished_at: string;
-};
-
-/** One month of the track-record check. "assumed" counts results whose stored
- *  market figure is the 10%-a-year stand-in; "_30" is the close of day 30. */
-export interface OutcomeAudit {
-  month: string; calls: number; stocks: number; sells: number;
-  days_min: number; days_median: number; days_max: number;
-  win_rate: number | null; avg_return: number | null; avg_market: number | null;
-  real_market: number | null; assumed_market: number;
-  win_rate_30: number | null; avg_return_30: number | null; avg_market_30: number | null; measured_30: number;
-  /** What the results page shows: each stock once per 30 days, at day 30. */
-  once_n: number; once_win_rate: number | null; once_return: number | null; once_market: number | null;
-}
-
-export type BacktestStat = { n: number; hit_pct: number; avg: number; median: number;
-  avg_vs_spy: number | null; beat_spy_pct: number | null };
-export type BacktestBlock = { n: number; h5?: BacktestStat; h20?: BacktestStat; h60?: BacktestStat;
-  drawdown20?: Record<string, number>; stopped_then_recovered?: Record<string, number> };
-export type BacktestSide = { all: BacktestBlock; by_strength: Record<string, BacktestBlock>;
-  by_trend: Record<string, BacktestBlock>; by_market: Record<string, BacktestBlock>;
-  by_year: Record<string, BacktestBlock> };
-export type BacktestReport = {
-  meta: { years: number; symbols: string[]; skipped: string[]; from: string | null; to: string | null;
-    finished_at: string; entry: string; horizons: number[] };
-  baseline: { n: number; h20_avg: number | null; h20_up_pct: number | null; h20_vs_spy: number | null };
-  buy: BacktestSide; sell: BacktestSide;
-  buy_by_symbol: { best: { symbol: string; n: number; avg_vs_spy_20d: number }[];
-    worst: { symbol: string; n: number; avg_vs_spy_20d: number }[] };
-};
-
-/** Today's rules beside the same rules with the missing indicators added. */
-export type BacktestCompare = {
-  meta: BacktestReport["meta"]; baseline: BacktestReport["baseline"];
-  current: BacktestCompareSide; full: BacktestCompareSide;
-  days: number; differ_pct: number | null; opposite_pct: number | null;
-};
-type BacktestCompareSide = Record<"buy" | "sell", { all: BacktestBlock; by_year: Record<string, BacktestBlock> }>;
-
 export const performanceApi = {
-  signalBacktest: async (): Promise<{ status: any; result: BacktestReport | null; compare?: BacktestCompare | null }> => {
-    const response = await api.get("/performance/signal-backtest");
-    return response.data;
-  },
-
-  runSignalBacktest: async (body: { years?: number; max_symbols?: number; symbols?: string[]; compare?: boolean }): Promise<any> => {
-    const response = await api.post("/performance/signal-backtest/run", body);
-    return response.data;
-  },
-
   getSummary: async (): Promise<any> => {
     const response = await api.get("/performance/summary");
     return response.data;
@@ -1269,110 +774,8 @@ export const performanceApi = {
     return response.data;
   },
 
-  duel: async (start?: string, end?: string): Promise<Duel> =>
-    (await api.get("/performance/duel", { params: { start, end }, timeout: 120000 })).data,
-
-  evidenceTest: async (): Promise<EvidenceTest> => (await api.get("/performance/evidence-test")).data,
-
-  runEvidenceTest: async (): Promise<any> => (await api.post("/performance/evidence-test/run")).data,
-
-  replay: async (): Promise<ReplayReport> => (await api.get("/performance/replay", { timeout: 120000 })).data,
-
-  lookReplay: async (): Promise<any> => (await api.post("/performance/replay/look")).data,
-
-  runReplay: async (count: number): Promise<any> =>
-    (await api.post("/performance/replay/run", null, { params: { count } })).data,
-
-  replayReason: async (id: number): Promise<{ why?: string; against?: string; thesis?: string }> =>
-    (await api.get(`/performance/replay/${id}`, { timeout: 60000 })).data,
-
-  experiment: async (): Promise<ExperimentReport> => {
-    const response = await api.get("/performance/experiment", { timeout: 90000 });
-    return response.data;
-  },
-
-  startExperiment: async (): Promise<any> => (await api.post("/performance/experiment/start")).data,
-
-  stopExperiment: async (): Promise<any> => (await api.post("/performance/experiment/stop")).data,
-
-  qualityTests: async (): Promise<{ status: any; result: QualityReport | null }> => {
-    const response = await api.get("/performance/quality-tests");
-    return response.data;
-  },
-
-  runQualityTests: async (): Promise<any> => {
-    const response = await api.post("/performance/quality-tests/run");
-    return response.data;
-  },
-
-  /** Admin: how the track record was measured. Reads many price histories. */
-  audit: async (): Promise<{ months: OutcomeAudit[]; total: OutcomeAudit | null }> => {
-    const response = await api.get("/performance/audit", { timeout: 90000 });
-    return response.data;
-  },
-
   getComparison: async (): Promise<any> => {
     const response = await api.get("/performance/comparison");
-    return response.data;
-  },
-
-  getTimeline: async (): Promise<any[]> => {
-    const response = await api.get("/performance/timeline");
-    return response.data;
-  },
-
-  getPortfolioHistory: async (days = 90): Promise<any[]> => {
-    const response = await api.get("/performance/portfolio-history", {
-      params: { days },
-    });
-    return response.data;
-  },
-
-  snapshotNow: async (): Promise<any> => {
-    const response = await api.post("/performance/snapshot-now");
-    return response.data;
-  },
-
-  trackNow: async (): Promise<any> => {
-    const response = await api.post("/performance/track-now");
-    return response.data;
-  },
-
-  getBacktest: async (initialCapital = 100000): Promise<any> => {
-    const response = await api.get("/performance/backtest", {
-      params: { initial_capital: initialCapital },
-    });
-    return response.data;
-  },
-};
-
-// ─── Enhanced Market API additions ───────────────────────────────────────────
-
-export const marketExtApi = {
-  getEarningsCalendar: async (symbols?: string, daysAhead = 14): Promise<any[]> => {
-    const response = await api.get("/market/earnings-calendar", {
-      params: { symbols, days_ahead: daysAhead },
-    });
-    return response.data;
-  },
-
-  getSectors: async (): Promise<any> => {
-    const response = await api.get("/market/sectors");
-    return response.data;
-  },
-
-  compareStocks: async (symbols: string[], exchange = "NASDAQ"): Promise<any> => {
-    const response = await api.post("/market/compare", { symbols, exchange });
-    return response.data;
-  },
-
-  getInsiderActivity: async (symbol: string): Promise<any> => {
-    const response = await api.get(`/market/insider/${symbol}`);
-    return response.data;
-  },
-
-  getSecFilings: async (symbol: string): Promise<any> => {
-    const response = await api.get(`/market/sec-filings/${symbol}`);
     return response.data;
   },
 };
