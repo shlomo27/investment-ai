@@ -3,7 +3,7 @@ Universe Loader
 Fetches S&P 500 + S&P 400 from Wikipedia and TA-125 from Wikipedia (with
 hardcoded fallback) and seeds them into the assets table with
 in_universe=True, is_active_in_pool=False.
-Run as a Celery task (weekly) or call load_universe() directly.
+Run by the scheduler every Sunday.
 """
 import asyncio
 import logging
@@ -17,7 +17,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import AsyncSessionLocal
 from app.db.models.asset import Asset, Exchange, AssetType, RiskLevel
-from app.workers.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
 
@@ -374,22 +373,3 @@ async def load_universe(db: AsyncSession) -> dict:
         "deactivated": deactivated,
         "total":    len(all_symbols),
     }
-
-
-@celery_app.task(name="load_universe", bind=True, max_retries=2)
-def load_universe_task(self):
-    """Weekly Celery task to refresh the stock universe from index lists."""
-    import asyncio
-
-    async def _run():
-        async with AsyncSessionLocal() as db:
-            async with db.begin():
-                return await load_universe(db)
-
-    try:
-        result = asyncio.run(_run())
-        logger.info(f"Universe loader task complete: {result}")
-        return result
-    except Exception as exc:
-        logger.error(f"Universe loader task failed: {exc}")
-        raise self.retry(exc=exc, countdown=300)

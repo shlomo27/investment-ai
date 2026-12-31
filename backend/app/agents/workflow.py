@@ -1031,7 +1031,7 @@ async def run_investment_workflow(
 ) -> AgentWorkflowState:
     """
     Entry point for the main investment analysis workflow.
-    Called by Celery workers for scheduled scanning or event-triggered scans.
+    Called by the scans, which settings.SCAN_MARKET_FOR_BUYS keeps off.
     """
     workflow = get_main_workflow()
 

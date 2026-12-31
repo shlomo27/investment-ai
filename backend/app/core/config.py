@@ -221,10 +221,6 @@ class Settings(BaseSettings):
     # Websocket
     WS_HEARTBEAT_INTERVAL: int = 30
 
-    # Celery
-    CELERY_BROKER_URL: str = "redis://localhost:6379/1"
-    CELERY_RESULT_BACKEND: str = "redis://localhost:6379/2"
-
     # Notification message (Hebrew - generic external)
     NOTIFICATION_EXTERNAL_MESSAGE: str = "יש לך עדכון השקעות חדש. אנא היכנס למערכת לצפייה בפרטים."
     NOTIFICATION_EXTERNAL_MESSAGE_EN: str = "You have a new investment update. Please log in to view details."

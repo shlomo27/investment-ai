@@ -1,5 +1,5 @@
 """
-In-process APScheduler — replaces Celery Beat for Railway deployments.
+In-process APScheduler: everything that runs by itself runs here.
 
 Runs inside the uvicorn process. Only ONE of the 4 uvicorn workers starts the
 scheduler — the worker that wins a PostgreSQL advisory lock in main.py's
@@ -452,7 +452,7 @@ async def job_daily_ta_scan():
                             w.last_technical_analysis = ta
 
                         # And the stored price. Asset.last_price is written
-                        # only by the Celery tasks this scheduler replaced, so
+                        # only by the worker this scheduler replaced, so
                         # nothing has updated it since each asset was created:
                         # the watchlist showed BMRN at $56.50 on a day its own
                         # research page said $64.84. Every screen reading that
@@ -545,7 +545,11 @@ async def job_backfill_beta():
 
 
 async def job_experiment():
-    """Monday to Wednesday 10:23 IL. See app/services/experiment.py."""
+    """Monday to Wednesday 10:23 IL. See app/services/experiment.py. It pays
+    for full analyses, so it stops with the scans that do."""
+    from app.core.config import settings
+    if not settings.SCAN_MARKET_FOR_BUYS:
+        return
     from app.services.experiment import run_week
     try:
         await run_week()

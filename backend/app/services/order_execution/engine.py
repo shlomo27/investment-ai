@@ -445,39 +445,6 @@ class OrderExecutionEngine:
             )
         await db.flush()
 
-    async def update_portfolio_prices(
-        self, user_id: int, prices: Dict[str, float], db: AsyncSession
-    ) -> None:
-        """Update current prices and recalculate P&L for all positions."""
-        portfolio_result = await db.execute(
-            select(Portfolio).where(Portfolio.user_id == user_id, Portfolio.quantity > 0)
-        )
-        positions = portfolio_result.scalars().all()
-
-        total_market_value = 0.0
-        for pos in positions:
-            if pos.symbol in prices:
-                pos.current_price = prices[pos.symbol]
-                pos.current_value = pos.quantity * pos.current_price
-                pos.pnl = pos.current_value - (pos.quantity * pos.avg_buy_price)
-                pos.pnl_percentage = (
-                    ((pos.current_price - pos.avg_buy_price) / pos.avg_buy_price * 100)
-                    if pos.avg_buy_price > 0 else 0.0
-                )
-            total_market_value += pos.current_value
-
-        user_result = await db.execute(select(User).where(User.id == user_id))
-        user = user_result.scalar_one_or_none()
-        total_value = total_market_value + (user.cash_balance if user else 0)
-
-        # Update exposure percentages
-        for pos in positions:
-            pos.exposure_percentage = (
-                (pos.current_value / total_value * 100) if total_value > 0 else 0.0
-            )
-
-        await db.flush()
-
 
 # Singleton
 _engine: Optional[OrderExecutionEngine] = None

@@ -136,7 +136,7 @@ async def lifespan(app: FastAPI):
         claude_model=settings.CLAUDE_MODEL,
     )
 
-    # ── In-process scheduler (replaces Celery Beat on Railway) ──────────────
+    # ── In-process scheduler ──────────────
     # uvicorn runs 4 workers and lifespan executes in EACH of them, but only
     # ONE worker may run the scheduler: APScheduler 3.x has no cross-process
     # coordination, so multiple schedulers sharing the same job store would
@@ -558,7 +558,6 @@ app = FastAPI(
     - Social sentiment analysis (Twitter/X + Reddit)
     - Smart multi-channel notifications
     - Internal broker with risk management
-    - 24/7 Celery worker scanning
     """,
     version=settings.APP_VERSION,
     lifespan=lifespan,

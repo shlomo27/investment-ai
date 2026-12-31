@@ -52,8 +52,6 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-investment_ai}
       REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
-      CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/1
-      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD:-}@redis:6379/2
       SECRET_KEY: ${SECRET_KEY:-dev-secret-key-change-in-production}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       TWITTER_BEARER_TOKEN: ${TWITTER_BEARER_TOKEN:-}
@@ -87,62 +85,6 @@ services:
       timeout: 10s
       retries: 5
       start_period: 40s
-    restart: unless-stopped
-    networks:
-      - investment_ai_net
-
-  # ─── Celery Workers ─────────────────────────────────────────────────────────
-
-  celery-worker:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    container_name: investment_ai_celery_worker
-    command: celery -A app.workers.celery_app worker --loglevel=info --queues=default,scanning --concurrency=4
-    environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-investment_ai}
-      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
-      CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/1
-      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD:-}@redis:6379/2
-      SECRET_KEY: ${SECRET_KEY:-dev-secret-key-change-in-production}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      TWITTER_BEARER_TOKEN: ${TWITTER_BEARER_TOKEN:-}
-      REDDIT_CLIENT_ID: ${REDDIT_CLIENT_ID:-}
-      REDDIT_CLIENT_SECRET: ${REDDIT_CLIENT_SECRET:-}
-      NEWSAPI_KEY: ${NEWSAPI_KEY:-}
-      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
-      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
-      SENDGRID_API_KEY: ${SENDGRID_API_KEY:-}
-    volumes:
-      - ./backend:/app
-      - ./secrets:/app/secrets:ro
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    restart: unless-stopped
-    networks:
-      - investment_ai_net
-
-  celery-beat:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    container_name: investment_ai_celery_beat
-    command: celery -A app.workers.celery_app beat --loglevel=info --scheduler celery.beat:PersistentScheduler
-    environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-investment_ai}
-      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
-      CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/1
-      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD:-}@redis:6379/2
-      SECRET_KEY: ${SECRET_KEY:-dev-secret-key-change-in-production}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-    volumes:
-      - ./backend:/app
-    depends_on:
-      - redis
-      - celery-worker
     restart: unless-stopped
     networks:
       - investment_ai_net

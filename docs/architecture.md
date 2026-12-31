@@ -9,7 +9,6 @@ The Investment AI Platform is an AI-powered investment advisory and trading syst
 - **LangGraph** agent orchestration for multi-agent AI workflows
 - **FastAPI** async backend with PostgreSQL + Redis + TimescaleDB
 - **Internal broker engine** for simulated order execution
-- **24/7 Celery scanning** of asset pools
 - **Multi-channel notifications** (Push/SMS/Email)
 - **TASE (Israel) + Global markets** support
 
@@ -141,23 +140,11 @@ recommendations ─┬── notifications
 
 ---
 
-## Worker Architecture / ארכיטקטורת העובדים
+## Scheduled Jobs / עבודות מתוזמנות
 
-```
-Celery Beat (Scheduler)
-    │
-    ├── scan_asset_pool (every 5 min, 24/7)
-    │       └── Runs 3-agent pipeline on all active pool assets
-    │
-    ├── scan_user_portfolios (every 5 min)
-    │       └── Checks existing holdings for sell signals
-    │
-    ├── update_portfolio_prices (every 2 min)
-    │       └── Keeps P&L calculations current
-    │
-    └── cleanup_old_data (daily 2 AM IL)
-            └── Removes old notifications and cancelled orders
-```
+Everything that runs by itself runs inside the API process, in one of its four
+workers: `backend/app/workers/in_process_scheduler.py`. There is no separate
+worker service.
 
 ---
 
@@ -170,7 +157,7 @@ Celery Beat (Scheduler)
 | AI Models | Anthropic Claude (claude-sonnet-4-6) |
 | Primary DB | PostgreSQL 15 (TimescaleDB) |
 | Cache/Queue | Redis 7 |
-| Task Queue | Celery + Celery Beat |
+| Scheduler | APScheduler, in the API process |
 | Market Data | yfinance, TASE API |
 | Sentiment | tweepy (Twitter), PRAW (Reddit) |
 | News | NewsAPI, Israeli RSS feeds |

@@ -451,17 +451,3 @@ async def job_watch_news():
         logger.info(f"[scheduler] news_watcher done: {result}")
     except Exception as exc:
         logger.error(f"[scheduler] news_watcher failed: {exc}")
-
-
-try:
-    from app.workers.celery_app import celery_app
-    @celery_app.task(name="watch_master_list_news", bind=True, max_retries=1)
-    def watch_master_list_news_task(self):
-        import asyncio
-        try:
-            return asyncio.run(_run_news_watch())
-        except Exception as exc:
-            logger.error(f"watch_master_list_news_task failed: {exc}")
-            raise self.retry(exc=exc, countdown=300)
-except Exception:
-    pass
