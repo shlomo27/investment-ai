@@ -70,13 +70,15 @@ let newLook = false;
 let newcomer = false;
 const situation = (symbol, event) => ({ as_of: '2026-12-28', price: 232.42, zone: event === 'enters_bear' ? 'bear' : 'bull', average: { price: 194.81, away_pct: -16.2 },
   support: { price: 184.44, away_pct: -20.6 }, resistance: event === 'breaks_resistance' ? null : { price: 282.5, away_pct: 20.3 },
-  event, event_day: event ? '2026-12-22' : null, event_level: event ? 225 : null, past: { rose: event ? 66 : 56, any: 57, cases: 1218 } });
+  event, event_day: event ? '2026-12-22' : null, event_level: event ? 225 : null, past: { rose: event ? 66 : 56, any: 57, cases: 1218 },
+  falls: symbol === 'SNDK' ? [{ day: '2027-01-12', pct: -14.2 }] : [] });
 const EVENTS = { MRNA: 'back_above_support', SNDK: 'back_below_resistance', NVDA: 'breaks_resistance' };
 const monthly = { open: false, preview: true, month: '2027-01', chosen_on: '2027-01-04', size: 20, of: 892, more: 15,
   left: ['LITE', 'DOCN', 'VICR', 'ILMN', 'HAE', 'DAR', 'ATI', 'MOG-A', 'ANF', 'EAT'].map((symbol) => ({ symbol, name: symbol })),
   stocks: [['MRNA', 'Moderna Inc.', 'Health Care', 574.3, ['burns_cash', 'loss', 'wild', 'dividend', 'pinned']], ['SNDK', 'Sandisk', 'Information Technology', 1135.5, ['fell', 'debt']],
     ['BTSG', 'BrightSpring Health Services Holdings', 'Communication Services', 70.2, []], ['HOG', 'Harley-Davidson', 'Consumer Discretionary', 63.6, null]]
-    .map(([symbol, name, sector, rise, warnings], i) => ({ symbol, name, sector, place: i + 1, rise, price: 100, since: '2027-01', new: i > 0, grade: [99, 55, 12, null][i], warnings })) };
+    .map(([symbol, name, sector, rise, warnings], i) => ({ symbol, name, sector, place: i + 1, rise, price: 100, since: '2027-01', new: i > 0, grade: [99, 55, 12, null][i], warnings,
+      weaker: i === 1 ? { day: '2027-01-28', was: 89, now: 55 } : null })) };
 const explained = { status: 'ready', symbol: 'MRNA', name: 'Moderna Inc.', written_at: '2027-01-05T07:10:00Z', price: 234.82, business: 'החברה מפתחת תרופות וחיסונים.',
   summary: 'המניה עלתה מאוד בשנה האחרונה, אבל החברה עדיין מפסידה כסף ותלויה באישור של תרופות חדשות.', price_view: 'המחיר רחוק מעל הממוצע של 200 הימים האחרונים.',
   strengths: ['המכירות ברבעון האחרון גדלו לעומת השנה שעברה.'], risks: ['החברה מפסידה כסף כבר כמה רבעונים.'], watch: [{ text: 'הדוח הרבעוני הבא.', date: '2027-02-12' }],
@@ -259,7 +261,7 @@ const unfold = {
     for (const i of [1, 2]) await page.locator('button:has-text("הסבר")').nth(i).click();
   },
   '/watchlist': async () => { await page.locator('button:has-text("ניתוח טכני")').first().click(); await page.waitForSelector('canvas'); },
-  '/performance': async () => { await page.locator('table button[aria-expanded]').first().click(); await page.click('text=הניתוחים הקודמים'); },
+  '/performance': async () => { await page.locator('table button[aria-expanded]').first().click(); },
   '/fund': async () => {
     const closed = page.locator('main button[aria-expanded="false"]');
     for (let left = 12; left && await closed.count(); left--) await closed.first().click();
