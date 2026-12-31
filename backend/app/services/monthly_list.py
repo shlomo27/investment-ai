@@ -18,6 +18,7 @@ Whether the list is worth anything is counted from there on.
   rank, blend, choose    the rule. No network.
   make        the list of the month, once
   dangers     what to know about a stock before going further
+  follow_up   what its stocks have filed since, and what that did to the grade
   for_reader  what a customer sees
   results     every list of this rule against the S&P 500, month by month
   announce    tells each customer once that a new list is out
@@ -46,6 +47,7 @@ MIN_PRICED = 0.95
 MIN_GRADED = 0.85
 FREE = 5                        # how many of them a free account sees
 COST = 0.002                    # of the sum, for each purchase and each sale
+WEAKER = 20                     # points off the grade by new filings that are worth a mark
 _LOCK = "investment_ai:monthly_list:lock"
 
 
@@ -158,7 +160,7 @@ async def make(now: Optional[datetime] = None) -> Optional[str]:
     from app.core.config import settings
     from app.core.database import AsyncSessionLocal
     from app.db.models.asset import Asset, AssetType
-    from app.db.models.monthly_list import MonthlyList
+    from app.db.models.monthly_list import MonthlyGrades, MonthlyList
     from app.services import economy
     from app.services.market_data.alpaca_service import get_alpaca_service
     from app.services.situation import session_day
@@ -238,6 +240,13 @@ async def make(now: Optional[datetime] = None) -> Optional[str]:
                                published_at=datetime.now(timezone.utc) if seen else None))
             await db.commit()
         logger.info("[monthly list] chosen", month=month, by=days[-1], ranked=len(ranked), new=len(set(got) - set(before)), wrong_prices=wrong)
+        try:  # for follow_up. The list stands without it.
+            async with AsyncSessionLocal() as db:
+                await db.merge(MonthlyGrades(month=month, companies={s: {**f, "worth": value.get(s)} for s, f in known.items() if f},
+                                             filed={}, looked_on=None))
+                await db.commit()
+        except Exception as exc:
+            logger.warning("[monthly list] the grades were not kept", month=month, error=str(exc)[:160])
         return month
     finally:
         await r.delete(_LOCK)
@@ -328,6 +337,58 @@ async def ask_again(now: Optional[datetime] = None) -> int:
     return len(found)
 
 
+async def follow_up(now: Optional[datetime] = None) -> int:
+    """After every session: the stocks of the newest list that have filed since
+    it was chosen, graded again. Only what this one company filed is new; the
+    other companies and all the prices are those of the day of the choice, so
+    that nothing but the filings moves the grade. The list stays as it is.
+    Returns how many have filed. Free."""
+    import redis.asyncio as aioredis
+    from app.core.config import settings
+    from app.core.database import AsyncSessionLocal
+    from app.db.models.monthly_list import MonthlyGrades
+    from app.services import economy
+    from app.services.market_data import company_facts as cf
+    from app.services.situation import session_day
+    day = session_day(now)
+    async with AsyncSessionLocal() as db:
+        row = await latest(db)
+        kept = await db.get(MonthlyGrades, row.month) if row else None
+        if kept is None or kept.looked_on == day:
+            return 0
+        month, companies, filed = row.month, kept.companies, dict(kept.filed)
+        names = [x["symbol"] for x in row.stocks if x["symbol"] in companies]
+    worth = {s: f["worth"] for s, f in companies.items()}
+    found: Dict[str, Dict[str, Any]] = {}
+    failed: List[str] = []
+    r = aioredis.from_url(settings.REDIS_URL)
+    try:
+        async with cf.client() as client:
+            for s in names:
+                try:
+                    facts = await cf.fetch(client, r, s)
+                    new = await asyncio.to_thread(economy.figures, facts) if facts else None
+                except Exception as exc:
+                    failed.append(s)
+                    logger.info("[monthly list] filings not read", symbol=s, error=str(exc)[:120])
+                    continue
+                last = (filed.get(s) or {}).get("day") or companies[s]["filed"] or ""
+                if new and (new["filed"] or "") > last:
+                    found[s] = {"day": new["filed"], "grade": round(economy.grades({**companies, s: new}, worth)[s] * 100)}
+                    # So that the explanation is written again this morning too.
+                    await r.delete(cf.CACHE_KEY.format(symbol=cf._norm(s)))
+                await asyncio.sleep(0.15)  # the SEC allows ten requests a second
+    finally:
+        await r.aclose()
+    async with AsyncSessionLocal() as db:
+        kept = await db.get(MonthlyGrades, month)
+        kept.filed = {**filed, **found}
+        kept.looked_on = None if failed else day  # those are asked for again next hour
+        await db.commit()
+    logger.info("[monthly list] followed up", month=month, filed=found, failed=failed)
+    return len(found)
+
+
 # ── reading it ───────────────────────────────────────────────────────────────
 
 async def for_reader(db, user) -> Dict[str, Any]:
@@ -335,7 +396,7 @@ async def for_reader(db, user) -> Dict[str, Any]:
     to customers; a free account sees the first five of it."""
     from sqlalchemy import select
     from app.core.entitlements import entitlements_for
-    from app.db.models.monthly_list import MonthlyList as M
+    from app.db.models.monthly_list import MonthlyGrades, MonthlyList as M
     row = await latest(db, published=not user.is_admin)
     if row is None:
         return {"open": False, "preview": bool(user.is_admin), "month": None, "stocks": [], "left": [], "more": 0}
@@ -345,10 +406,18 @@ async def for_reader(db, user) -> Dict[str, Any]:
     # What a customer never saw did not leave.
     seen = old.stocks if old and (user.is_admin or old.published_at) else []
     here = {x["symbol"] for x in row.stocks}
+    filed = (await db.execute(select(MonthlyGrades.filed).where(MonthlyGrades.month == row.month))).scalar_one_or_none() or {}
+
+    def today(x: Dict[str, Any]) -> Dict[str, Any]:
+        """The grade by what the company has filed since, marked if it is much weaker."""
+        f, was = filed.get(x["symbol"]), x.get("grade")
+        if not f or was is None:
+            return x
+        return {**x, "grade": f["grade"], "weaker": {"day": f["day"], "was": was, "now": f["grade"]} if was - f["grade"] >= WEAKER else None}
     return {
         "open": row.published_at is not None, "preview": row.published_at is None, "month": row.month,
         "chosen_on": row.chosen_on.isoformat(), "size": len(row.stocks), "of": row.ranked,
-        "stocks": [{**x, "new": bool(seen) and x["since"] == row.month} for x in shown], "more": len(row.stocks) - len(shown),
+        "stocks": [{**today(x), "new": bool(seen) and x["since"] == row.month} for x in shown], "more": len(row.stocks) - len(shown),
         "left": [{"symbol": x["symbol"], "name": x["name"]} for x in (seen if whole else seen[:FREE]) if x["symbol"] not in here],
     }
 
@@ -601,8 +670,8 @@ async def announce(now: Optional[datetime] = None) -> int:
 # ── jobs ─────────────────────────────────────────────────────────────────────
 
 async def job_monthly_list() -> None:
-    """Every morning after a session. Does nothing once the month has its list.
-    A new list is explained right away."""
+    """Every morning after a session. A new list is explained right away; once
+    the month has its list, its stocks are followed up."""
     import redis.asyncio as aioredis
     from app.core.config import settings
     from app.services.explanations import job_explanations
@@ -624,10 +693,11 @@ async def job_monthly_list() -> None:
     if month:
         await job_explanations()
         return
-    try:
-        await ask_again()
-    except Exception as exc:
-        logger.warning("[monthly list] could not ask again", error=str(exc)[:160])
+    for step in (ask_again, follow_up):
+        try:
+            await step()
+        except Exception as exc:
+            logger.warning("[monthly list] a morning's look failed", step=step.__name__, error=str(exc)[:160])
 
 
 async def job_announce() -> None:

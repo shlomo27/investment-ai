@@ -691,10 +691,12 @@ export type Situation = {
   event: SituationEvent | null; event_day: string | null; event_level: number | null;
   /** Of 100 stocks in this situation since 2019, how many were higher three months later. */
   past: { rose: number; any: number; cases: number } | null;
+  /** The days of the last month on which it closed 10% or more lower, dividends counted. */ falls?: Array<{ day: string; pct: number }>;
 };
 export type MonthlyStock = { symbol: string; name: string; sector: string; place: number; rise: number; price: number; since: string; new: boolean;
   /** How sound the company is by its filings, against the others: 100 is the soundest. Missing on lists of the first rule. */ grade?: number | null;
-  /** null: the filings could not be read. */ warnings: string[] | null };
+  /** null: the filings could not be read. */ warnings: string[] | null;
+  /** Filed since the list was chosen, and much weaker by it. `grade` is then the new one. */ weaker?: { day: string; was: number; now: number } | null };
 /** The newest list this reader may see: backend services/monthly_list.py. */
 export type MonthlyList = { open: boolean; preview: boolean; month: string | null; chosen_on?: string; size?: number; of?: number;
   stocks: MonthlyStock[]; left: Array<{ symbol: string; name: string }>; more: number };

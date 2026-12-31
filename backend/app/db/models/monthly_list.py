@@ -26,3 +26,17 @@ class MonthlyList(Base):
     stocks: Mapped[List[dict]] = mapped_column(JSON, nullable=False)
     #: Since when customers see it. None: only the admin does.
     published_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class MonthlyGrades(Base):
+    """What the companies were graded by when a list was chosen, and what its
+    stocks have filed since. Beside the list, which is never changed."""
+    __tablename__ = "monthly_grades"
+
+    month: Mapped[str] = mapped_column(String(7), primary_key=True)
+    #: {symbol: its figures (services/economy.py) and its worth that day}, of every company ranked.
+    companies: Mapped[dict] = mapped_column(JSON, nullable=False)
+    #: {symbol: {day, grade}} of the stocks on the list that have filed since.
+    filed: Mapped[dict] = mapped_column(JSON, nullable=False)
+    #: The session after which they were last looked at.
+    looked_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)

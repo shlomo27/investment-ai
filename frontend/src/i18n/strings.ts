@@ -917,6 +917,9 @@ export const UI_STRINGS: StringTable = {
     "Price at the close of {day}:": "Cours à la clôture du {day} :",
     "Counted from the opening of trading on {day}, after a cost of 0.2% for each purchase and sale.": "Compté depuis l'ouverture du {day}, après des frais de 0,2 % par achat et par vente.",
     "Mark all as read": "Tout marquer comme lu",
+    "Fell {n}% in one day ({day})": "A perdu {n} % en une journée ({day})",
+    "New reports ({day}): the company's score fell from {a} to {b}": "Nouveaux rapports ({day}) : la note de l'entreprise est passée de {a} à {b}",
+    "A stock is marked when it falls 10% or more in one day, or when new reports lower the company's score by 20 points or more. It stays on the list until the next choice.": "Une action est signalée quand elle perd 10 % ou plus en une journée, ou quand de nouveaux rapports font baisser la note de l'entreprise de 20 points ou plus. Elle reste dans la liste jusqu'au prochain choix.",
   },
   "es": {
     "Signals": "Señales",
@@ -1810,6 +1813,9 @@ export const UI_STRINGS: StringTable = {
     "Price at the close of {day}:": "Precio al cierre del {day}:",
     "Counted from the opening of trading on {day}, after a cost of 0.2% for each purchase and sale.": "Se cuenta desde la apertura del {day}, tras un coste del 0,2 % por cada compra y cada venta.",
     "Mark all as read": "Marcar todo como leído",
+    "Fell {n}% in one day ({day})": "Cayó un {n}% en un día ({day})",
+    "New reports ({day}): the company's score fell from {a} to {b}": "Nuevos informes ({day}): la nota de la empresa bajó de {a} a {b}",
+    "A stock is marked when it falls 10% or more in one day, or when new reports lower the company's score by 20 points or more. It stays on the list until the next choice.": "Una acción se marca cuando cae un 10% o más en un día, o cuando nuevos informes bajan la nota de la empresa 20 puntos o más. Sigue en la lista hasta la próxima selección.",
   },
   "de": {
     "Signals": "Signale",
@@ -2703,6 +2709,9 @@ export const UI_STRINGS: StringTable = {
     "Price at the close of {day}:": "Kurs zum Handelsschluss am {day}:",
     "Counted from the opening of trading on {day}, after a cost of 0.2% for each purchase and sale.": "Gezählt ab Handelsbeginn am {day}, nach Kosten von 0,2 % für jeden Kauf und jeden Verkauf.",
     "Mark all as read": "Alle als gelesen markieren",
+    "Fell {n}% in one day ({day})": "An einem Tag um {n} % gefallen ({day})",
+    "New reports ({day}): the company's score fell from {a} to {b}": "Neue Berichte ({day}): Die Note des Unternehmens fiel von {a} auf {b}",
+    "A stock is marked when it falls 10% or more in one day, or when new reports lower the company's score by 20 points or more. It stays on the list until the next choice.": "Eine Aktie wird markiert, wenn sie an einem Tag um 10 % oder mehr fällt oder wenn neue Berichte die Note des Unternehmens um 20 Punkte oder mehr senken. Sie bleibt bis zur nächsten Auswahl auf der Liste.",
   },
   "it": {
     "Loading...": "Caricamento…",
@@ -3593,6 +3602,9 @@ export const UI_STRINGS: StringTable = {
     "Price at the close of {day}:": "Prezzo alla chiusura del {day}:",
     "Counted from the opening of trading on {day}, after a cost of 0.2% for each purchase and sale.": "Conteggiato dall'apertura del {day}, dopo un costo dello 0,2% per ogni acquisto e ogni vendita.",
     "Mark all as read": "Segna tutto come letto",
+    "Fell {n}% in one day ({day})": "Scesa del {n}% in un giorno ({day})",
+    "New reports ({day}): the company's score fell from {a} to {b}": "Nuovi bilanci ({day}): il punteggio della società è sceso da {a} a {b}",
+    "A stock is marked when it falls 10% or more in one day, or when new reports lower the company's score by 20 points or more. It stays on the list until the next choice.": "Un titolo viene segnalato quando scende del 10% o più in un giorno, o quando nuovi bilanci abbassano il punteggio della società di 20 punti o più. Resta nella lista fino alla prossima scelta.",
   },
   "pt-BR": {
     "Log out": "Sair",
@@ -4483,6 +4495,9 @@ export const UI_STRINGS: StringTable = {
     "Price at the close of {day}:": "Preço no fechamento de {day}:",
     "Counted from the opening of trading on {day}, after a cost of 0.2% for each purchase and sale.": "Contado desde a abertura de {day}, após um custo de 0,2% por compra e por venda.",
     "Mark all as read": "Marcar tudo como lido",
+    "Fell {n}% in one day ({day})": "Caiu {n}% em um dia ({day})",
+    "New reports ({day}): the company's score fell from {a} to {b}": "Novos balanços ({day}): a nota da empresa caiu de {a} para {b}",
+    "A stock is marked when it falls 10% or more in one day, or when new reports lower the company's score by 20 points or more. It stays on the list until the next choice.": "Uma ação é marcada quando cai 10% ou mais em um dia, ou quando novos balanços reduzem a nota da empresa em 20 pontos ou mais. Ela continua na lista até a próxima escolha.",
   },
   "ar": {
     "Log out": "تسجيل الخروج",
@@ -5373,6 +5388,9 @@ export const UI_STRINGS: StringTable = {
     "Price at the close of {day}:": "السعر عند إغلاق {day}:",
     "Counted from the opening of trading on {day}, after a cost of 0.2% for each purchase and sale.": "يبدأ الحساب من افتتاح التداول في {day}، بعد احتساب تكلفة 0.2% لكل عملية شراء وبيع.",
     "Mark all as read": "تحديد الكل كمقروء",
+    "Fell {n}% in one day ({day})": "هبط {n}% في يوم واحد ({day})",
+    "New reports ({day}): the company's score fell from {a} to {b}": "تقارير جديدة ({day}): انخفضت درجة الشركة من {a} إلى {b}",
+    "A stock is marked when it falls 10% or more in one day, or when new reports lower the company's score by 20 points or more. It stays on the list until the next choice.": "تُوضع علامة على السهم عندما يهبط 10% أو أكثر في يوم واحد، أو عندما تخفض تقارير جديدة درجة الشركة 20 نقطة أو أكثر. ويبقى في القائمة حتى الاختيار التالي.",
   },
   "ko": {
     "Log out": "로그아웃",
@@ -6263,6 +6281,9 @@ export const UI_STRINGS: StringTable = {
     "Price at the close of {day}:": "{day} 종가:",
     "Counted from the opening of trading on {day}, after a cost of 0.2% for each purchase and sale.": "{day} 개장 시점부터 계산하며, 매수와 매도마다 0.2%의 비용을 반영한 수치입니다.",
     "Mark all as read": "모두 읽음으로 표시",
+    "Fell {n}% in one day ({day})": "하루에 {n}% 하락 ({day})",
+    "New reports ({day}): the company's score fell from {a} to {b}": "새 실적 보고서({day}): 회사 점수가 {a}점에서 {b}점으로 하락",
+    "A stock is marked when it falls 10% or more in one day, or when new reports lower the company's score by 20 points or more. It stays on the list until the next choice.": "하루에 10% 이상 하락하거나 새 실적 보고서로 회사 점수가 20점 이상 내려가면 종목에 표시가 붙습니다. 다음 선정 때까지는 목록에 남습니다.",
   },
   "ja": {
     "Log out": "ログアウト",
@@ -7153,5 +7174,8 @@ export const UI_STRINGS: StringTable = {
     "Price at the close of {day}:": "{day}の終値:",
     "Counted from the opening of trading on {day}, after a cost of 0.2% for each purchase and sale.": "{day}の取引開始時点から計算。売買ごとに0.2%のコストを差し引いた数値です。",
     "Mark all as read": "すべて既読にする",
+    "Fell {n}% in one day ({day})": "1日で{n}%下落（{day}）",
+    "New reports ({day}): the company's score fell from {a} to {b}": "新しい決算（{day}）：企業の点数が{a}から{b}に低下",
+    "A stock is marked when it falls 10% or more in one day, or when new reports lower the company's score by 20 points or more. It stays on the list until the next choice.": "1日で10%以上下落した銘柄、または新しい決算で企業の点数が20点以上下がった銘柄には印が付きます。次の選定まではリストに残ります。",
   },
 };

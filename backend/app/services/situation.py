@@ -7,6 +7,7 @@ on, the nearest support and resistance, what it has just done there, and how
 many of 100 stocks that did the same were higher three months later.
 
   read     one stock, from its daily bars. No network, no model.
+  falls    the days of the last month on which it fell hard. No network.
   of       many stocks, by the last close, kept until the next one
 """
 from __future__ import annotations
@@ -26,6 +27,9 @@ WINDOW, SKIP = 60, 6    # a level is the low or high of 60 sessions, not countin
 NEAR, BEYOND = 0.01, 0.01
 RECENT = 10             # an event is told for this many sessions
 MIN_BARS = 260
+#: A fall in one day that is worth a mark, and for how many sessions back: as
+#: long as a list of the month lasts.
+FALL, FALL_DAYS = 0.10, 23
 
 #: Of 100 stocks in the same situation, how many were higher three months
 #: later. Every Friday from January 2019 to September 2026, all the S&P 500 and
@@ -123,6 +127,13 @@ def read(bars: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     }
 
 
+def falls(bars: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The days on which it closed 10% or more below the close before."""
+    last = bars[-FALL_DAYS - 1:]
+    return [{"day": str(b["date"]), "pct": round((b["close"] / a["close"] - 1) * 100, 1)}
+            for a, b in zip(last, last[1:]) if a["close"] and b["close"] / a["close"] - 1 <= -FALL]
+
+
 # ── many stocks, once per session ────────────────────────────────────────────
 
 def session_day(now: Optional[datetime] = None) -> date:
@@ -148,18 +159,29 @@ async def of(symbols: Iterable[str]) -> Dict[str, Dict[str, Any]]:
     out: Dict[str, Dict[str, Any]] = {}
     r = aioredis.from_url(settings.REDIS_URL)
     try:
-        key = f"investment_ai:situation:1:{day}:"
+        key = f"investment_ai:situation:2:{day}:"
         for s, raw in zip(names, await r.mget([key + s for s in names])):
             if raw:
                 out[s] = json.loads(raw)
         missing = [s for s in names if s not in out]
         if missing:
-            got = await get_alpaca_service().get_bars_multi(missing, days=400)
+            feed = get_alpaca_service()
+
+            async def until(names: List[str], days: int, adjustment: str) -> Dict[str, List[Dict[str, Any]]]:
+                got = await feed.get_bars_multi(names, days=days, adjustment=adjustment)
+                return {s: [b for b in got.get(s) or [] if b["date"] <= day.isoformat()] for s in names}
+            bars = await until(missing, 400, "split")
+            # A large dividend, or a part of the company given to its owners,
+            # also takes 10% off a price, and no one has lost anything by it.
+            doubtful = [s for s in missing if falls(bars[s])]
+            whole = await until(doubtful, 60, "all") if doubtful else {}
             for s in missing:
-                bars = [b for b in got.get(s) or [] if b["date"] <= day.isoformat()]
+                out[s] = (read(bars[s]) if bars[s] else None) or {}
+                if out[s]:
+                    out[s]["falls"] = falls(whole.get(s) or [])
                 # Nothing at all is a feed that did not answer: asked again soon.
-                out[s] = (read(bars) if bars else None) or {}
-                await r.set(key + s, json.dumps(out[s]), ex=4 * 86400 if bars else 600)
+                answered = bool(bars[s]) and (s not in whole or bool(whole[s]))
+                await r.set(key + s, json.dumps(out[s]), ex=4 * 86400 if answered else 600)
     finally:
         await r.aclose()
     return {s: x for s, x in out.items() if x}

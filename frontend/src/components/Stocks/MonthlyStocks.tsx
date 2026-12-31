@@ -12,7 +12,7 @@ import { useAppDispatch } from "../../store";
 import { fetchCurrentUser } from "../../store/slices/authSlice";
 import Paywall from "../Paywall";
 import FollowButton from "../Recommendations/FollowButton";
-import { SituationLine } from "./SituationView";
+import { SituationLine, dayLabel } from "./SituationView";
 import { OpenPart, Part, PartButtons } from "./StockParts";
 
 export const warningLabel = (t: TFunction, code: string): string => {
@@ -51,7 +51,23 @@ export const sectorLabel = (t: TFunction, sector: string): string => {
 export const monthName = (month: string, locale: string) =>
   new Date(Number(month.slice(0, 4)), Number(month.slice(5)) - 1, 1).toLocaleDateString(locale, { month: "long", year: "numeric" });
 
-const Card: React.FC<{ x: MonthlyStock; s?: Situation | null }> = ({ x, s }) => {
+/** What has happened to a stock since the list was chosen. It stays on the list. */
+const Since: React.FC<{ x: MonthlyStock; s?: Situation | null; chosenOn?: string }> = ({ x, s, chosenOn = "" }) => {
+  const t = useT();
+  const locale = useLocale();
+  const fall = (s?.falls ?? []).filter((f) => f.day > chosenOn).sort((a, b) => a.pct - b.pct)[0];
+  if (!fall && !x.weaker) return null;
+  const mark = "text-xs rounded-lg px-2 py-1 bg-rose-950/50 text-rose-200 border border-rose-800/60";
+  return (
+    <ul className="mt-3 flex flex-wrap gap-1.5">
+      {fall && <li className={mark}>📉 {t("Fell {n}% in one day ({day})", "ירדה {n}% ביום אחד ({day})", { n: Math.round(-fall.pct), day: dayLabel(locale, fall.day) })}</li>}
+      {x.weaker && <li className={mark}>📄 {t("New reports ({day}): the company's score fell from {a} to {b}", "דוחות חדשים ({day}): ציון החברה ירד מ־{a} ל־{b}",
+        { day: dayLabel(locale, x.weaker.day), a: x.weaker.was, b: x.weaker.now })}</li>}
+    </ul>
+  );
+};
+
+const Card: React.FC<{ x: MonthlyStock; s?: Situation | null; chosenOn?: string }> = ({ x, s, chosenOn }) => {
   const t = useT();
   const [open, setOpen] = useState<Part | null>(null);
   return (
@@ -73,6 +89,7 @@ const Card: React.FC<{ x: MonthlyStock; s?: Situation | null }> = ({ x, s }) => 
           <p className="text-[11px] text-gray-500">{t("in a year, to a month ago", "בשנה, עד לפני חודש")}</p>
         </div>
       </div>
+      <Since x={x} s={s} chosenOn={chosenOn} />
       {!!x.warnings?.length && (
         <ul className="mt-3 flex flex-wrap gap-1.5">
           {x.warnings.map((w) => <li key={w} className="text-xs rounded-lg px-2 py-1 bg-amber-950/50 text-amber-200 border border-amber-800/50">⚠️ {warningLabel(t, w)}</li>)}
@@ -142,6 +159,8 @@ const MonthlyStocks: React.FC = () => {
             <li>{t("The other half: how sound the company is by its reports. Profit, growth, cash and debt, and the price next to them.", "החצי השני: כמה החברה חזקה לפי הדוחות שלה. רווח, צמיחה, מזומן וחוב, והמחיר ביחס אליהם.")}</li>
             <li>{t("The 20 highest scores are on the list, up to 4 of a sector.", "20 הציונים הגבוהים נכנסים לרשימה, עד 4 מאותו ענף.")}</li>
             <li>{t("The list is renewed at the start of every month. A stock stays on it while its score is among the 40 highest.", "הרשימה מתחדשת בתחילת כל חודש. מניה נשארת בה כל עוד הציון שלה בין 40 הגבוהים.")}</li>
+            <li>{t("A stock is marked when it falls 10% or more in one day, or when new reports lower the company's score by 20 points or more. It stays on the list until the next choice.",
+              "מניה מסומנת כשהיא יורדת 10% ומעלה ביום אחד, או כשדוחות חדשים מורידים את ציון החברה ב־20 נקודות ומעלה. היא נשארת ברשימה עד הבחירה הבאה.")}</li>
             <li>{t("Such stocks move more than the market, up and down. The whole list can fall 30% or more.", "מניות כאלה זזות יותר מהשוק, למעלה ולמטה. הרשימה כולה יכולה לרדת 30% ויותר.")}</li>
             <li>{t("⚠️ does not mean that a stock will fall. It means that its swings are larger, so there is more to lose.", "⚠️ לא אומר שהמניה תרד. הוא אומר שהתנודות בה חזקות יותר, ולכן אפשר להפסיד בה יותר.")}</li>
           </ul>
@@ -150,7 +169,7 @@ const MonthlyStocks: React.FC = () => {
 
       {followsNone && <NextSteps />}
 
-      <div className="space-y-3">{list.stocks.map((x) => <Card key={x.symbol} x={x} s={situations[x.symbol]} />)}</div>
+      <div className="space-y-3">{list.stocks.map((x) => <Card key={x.symbol} x={x} s={situations[x.symbol]} chosenOn={list.chosen_on} />)}</div>
 
       {list.more > 0 && (
         <div className="rounded-2xl border border-gray-700 bg-gray-900 p-5 text-center space-y-3">
