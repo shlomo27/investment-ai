@@ -326,6 +326,7 @@ async def add_to_pool(
         name=info.get("name", symbol),
         exchange=exchange_enum,
         asset_type=AssetType.STOCK,
+        in_universe=False,  # added by hand: not a member of the indexes, see watchlist.py
         is_active_in_pool=True,
         risk_level=RiskLevel.MEDIUM,
         sector=info.get("sector"),
