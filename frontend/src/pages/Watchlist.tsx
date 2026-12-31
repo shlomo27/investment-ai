@@ -298,7 +298,7 @@ const Watchlist: React.FC = () => {
                         </div>
                         {item.current_price && (
                           <span className="text-sm text-gray-400">
-                            {cur(item.symbol)}{item.current_price.toLocaleString("en", { minimumFractionDigits: 2 })}
+                            {cur(item.symbol)}{item.current_price.toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </span>
                         )}
                       </div>

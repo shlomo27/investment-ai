@@ -138,6 +138,11 @@ const notificationsSlice = createSlice({
       state.notifications = state.notifications.filter((n) => n.id !== action.payload);
       if (gone && !gone.is_read && state.unreadCount > 0) state.unreadCount -= 1;
     },
+    allRead: (state) => {
+      const now = new Date().toISOString();
+      state.notifications.forEach((n) => { if (!n.is_read) { n.is_read = true; n.read_at = now; } });
+      state.unreadCount = 0;
+    },
     removeReadNotifications: (state) => {
       state.notifications = state.notifications.filter((n) => !n.is_read);
     },
@@ -220,6 +225,7 @@ const notificationsSlice = createSlice({
 
 export const {
   clearError,
+  allRead,
   removeNotification,
   removeReadNotifications,
   addRealtimeNotification,

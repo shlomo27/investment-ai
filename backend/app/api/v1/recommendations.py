@@ -120,8 +120,8 @@ class NotificationInboxResponse(BaseModel):
     # since left the feed — and the reader searches for it and finds nothing.
     recommendation_live: Optional[bool] = None
     recommendation_current_type: Optional[str] = None
-    #: No longer the state of things: a day old, or the stock's technical
-    #: reading has changed since. `signal_now` is that reading, when it differs.
+    #: No longer the state of things: a day old, or an alert on a technical
+    #: reading that has turned since. `signal_now` is that reading, then.
     outdated: bool = False
     signal_now: Optional[str] = None
 
@@ -152,12 +152,15 @@ async def _signals_now(symbols: set) -> Dict[str, str]:
 
 
 def _mark_age(item: NotificationInboxResponse, signals: Dict[str, str], now: datetime) -> None:
+    """News is past only once it is a day old: what happened did happen. The
+    technical reading it carries has often turned by the evening, and used to
+    mark the news of the same morning as "past, not current"."""
     if item.notification_type == NotificationType.SYSTEM:
         return
     sent = item.sent_at if item.sent_at.tzinfo else item.sent_at.replace(tzinfo=timezone.utc)
     item.outdated = now - sent > timedelta(days=1)
     d = item.internal_detail if isinstance(item.internal_detail, dict) else {}
-    told = d.get("ta_signal") or (d.get("signal") if d.get("trigger") in ("TA_SCAN", "FOLLOW_ENTRY_CHECK") else None)
+    told = d.get("signal") if d.get("trigger") in ("TA_SCAN", "FOLLOW_ENTRY_CHECK") else None
     current = signals.get(d.get("symbol") or "")
     if told and current and _signal_side(told) != _signal_side(current):
         item.outdated, item.signal_now = True, current
@@ -1221,6 +1224,22 @@ async def mark_notification_read(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notification not found")
 
     return {"message": "Marked as read", "id": notification_id}
+
+
+@router.post("/inbox/read-all")
+async def mark_all_notifications_read(
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Mark every message of this reader as read. Nothing is deleted."""
+    from sqlalchemy import update
+    result = await db.execute(
+        update(Notification)
+        .where(Notification.user_id == current_user.id, Notification.is_read == False)  # noqa: E712
+        .values(is_read=True, read_at=datetime.now(timezone.utc))
+    )
+    await db.flush()
+    return {"read": result.rowcount or 0}
 
 
 @router.delete("/inbox/{notification_id}")

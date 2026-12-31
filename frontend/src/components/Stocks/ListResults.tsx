@@ -43,7 +43,7 @@ const ListResults: React.FC<{ brief?: boolean; of?: string }> = ({ brief = false
         ))}
       </div>
       <p className="text-gray-400 leading-relaxed">
-        {t("Since {day}, after a cost of 0.2% for each purchase and sale.", "מאז {day}, אחרי עלות של 0.2% לכל קנייה ומכירה.", { day: day(res.months[0].from) })}{" "}
+        {t("Counted from the opening of trading on {day}, after a cost of 0.2% for each purchase and sale.", "נספר מפתיחת המסחר ב־{day}, אחרי עלות של 0.2% לכל קנייה ומכירה.", { day: day(res.months[0].from) })}{" "}
         {res.closed < 12 ? t("Too early to judge: it takes a year at least.", "מוקדם לשפוט: צריך לפחות שנה.")
           : t("Ahead of the market in {won} of {closed} months.", "ניצחה את השוק ב־{won} מתוך {closed} חודשים.", { won: res.won, closed: res.closed })}
       </p>

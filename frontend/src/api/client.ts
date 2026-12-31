@@ -432,6 +432,9 @@ export const recommendationsApi = {
     return response.data.deleted;
   },
 
+  markAllNotificationsRead: async (): Promise<number> =>
+    (await api.post<{ read: number }>("/recommendations/inbox/read-all")).data.read,
+
   getUnreadCount: async (): Promise<number> => {
     const response = await api.get<{ unread_count: number }>(
       "/recommendations/unread-count"

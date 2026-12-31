@@ -25,11 +25,17 @@ SESSIONS = 90  # on the chart
 _reading: Dict[str, asyncio.Lock] = {}
 
 
-def read(bars: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+def read(bars: List[Dict[str, Any]], until: str = "9999") -> Optional[Dict[str, Any]]:
     """`bars`: daily, oldest first, adjusted for splits. An indicator that needs
-    more days than there are is left out."""
+    more days than there are is left out.
+
+    The lines go on to the last of the bars, which may be a session that is
+    still open. The single numbers are of the last close up to `until`, the one
+    that the words beside the chart speak of (situation.py): on one screen, one
+    price and one average."""
     if len(bars) < 5:
         return None
+    at = max((i for i, b in enumerate(bars) if b["date"] <= until), default=len(bars) - 1)
     close = pd.Series([float(b["close"]) for b in bars])
 
     def ema(x: pd.Series, n: int) -> pd.Series:
@@ -46,27 +52,28 @@ def read(bars: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     band = 2 * close.rolling(20).std(ddof=0)
     move = close.diff()
     gain, loss = wilder(move.clip(lower=0)), wilder(-move.clip(upper=0))
+    rsi = 100 * gain / (gain + loss)
     macd = ema(close, 12) - ema(close, 26)
     signal = ema(macd, 9)
     lines = {
         "ma20_series": shown(mean[20]), "ma50_series": shown(mean[50]), "ma200_series": shown(mean[200]),
         "bb_upper_series": shown(mean[20] + band), "bb_lower_series": shown(mean[20] - band),
-        "rsi_series": shown(100 * gain / (gain + loss), 1), "macd_series": shown(macd - signal, 4),
+        "rsi_series": shown(rsi, 1), "macd_series": shown(macd - signal, 4),
     }
 
     top, bottom = max(float(b["high"]) for b in bars[-SESSIONS:]), min(float(b["low"]) for b in bars[-SESSIONS:])
 
     def last(x: pd.Series, digits: int = 2) -> Optional[float]:
-        return round(float(x.iloc[-1]), digits) if pd.notna(x.iloc[-1]) else None
+        return round(float(x.iloc[at]), digits) if pd.notna(x.iloc[at]) else None
 
     return {
-        "current_price": round(float(close.iloc[-1]), 2),
+        "as_of": bars[at]["date"], "current_price": last(close),
         "price_history": [{**{k: round(float(b[k]), 2) for k in ("open", "high", "low", "close")}, "date": b["date"], "volume": int(b["volume"])}
                           for b in bars[-SESSIONS:]],
         **lines,
         # How far back down the price would be from the highest of these days to the lowest.
         "fibonacci_levels": {f"level_{n}": round(top - n / 1000 * (top - bottom), 2) for n in (236, 382, 500, 618, 786)} if top > bottom else None,
-        "rsi_14": lines["rsi_series"][-1]["value"] if lines["rsi_series"] else None,
+        "rsi_14": last(rsi, 1),
         "macd": last(macd), "macd_signal": last(signal), "macd_histogram": last(macd - signal, 4),
         "ma_20": last(mean[20]), "ma_50": last(mean[50]), "ma_200": last(mean[200]),
     }
@@ -77,7 +84,9 @@ async def of(symbol: str) -> Optional[Dict[str, Any]]:
     import redis.asyncio as aioredis
     from app.core.config import settings
     from app.services.market_data.alpaca_service import get_alpaca_service
-    key = f"investment_ai:chart_reading:2:{symbol}"
+    from app.services.situation import session_day
+    day = session_day().isoformat()
+    key = f"investment_ai:chart_reading:3:{day}:{symbol}"
     r = aioredis.from_url(settings.REDIS_URL)
     try:
         async with _reading.setdefault(symbol, asyncio.Lock()):  # many may open one stock at once: one reading serves them
@@ -85,7 +94,7 @@ async def of(symbol: str) -> Optional[Dict[str, Any]]:
             if raw:
                 return json.loads(raw)
             bars = (await get_alpaca_service().get_bars_multi([symbol], days=400)).get(symbol) or []
-            got = read(bars)
+            got = read(bars, day)
             if got is None:
                 logger.warning("no chart for this stock", symbol=symbol, bars=len(bars))
                 return None

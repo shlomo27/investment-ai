@@ -392,7 +392,10 @@ export interface TechnicalAnalysis {
 
 /** What a chart is drawn from: a full reading, or only its prices and
  *  indicators, with no signal (backend services/chart_reading.py). */
-export type ChartReading = Partial<Omit<TechnicalAnalysis, "timing_signal" | "technical_score" | "signal_reasoning" | "signal_strength">>;
+export type ChartReading = Partial<Omit<TechnicalAnalysis, "timing_signal" | "technical_score" | "signal_reasoning" | "signal_strength">> & {
+  /** The close that the single numbers are of. The lines go on to this moment. */
+  as_of?: string;
+};
 
 export interface Recommendation {
   id: number;

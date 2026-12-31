@@ -27,6 +27,7 @@ export const eventLabel = (t: TFunction, s: Situation): string | null => {
 
 const money = (v: number) => `$${v.toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const pct = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
+export const dayLabel = (locale: string, x: string) => new Date(`${x}T12:00:00`).toLocaleDateString(locale, { day: "numeric", month: "numeric" });
 
 /** One short line, for a row in a list. */
 export const SituationLine: React.FC<{ s?: Situation | null; className?: string }> = ({ s, className = "" }) => {
@@ -79,14 +80,14 @@ const SituationView: React.FC<{ s: Situation }> = ({ s }) => {
   const t = useT();
   const dir = useDir();
   const locale = useLocale();
-  const day = (x: string) => new Date(`${x}T12:00:00`).toLocaleDateString(locale, { day: "numeric", month: "numeric" });
+  const day = (x: string) => dayLabel(locale, x);
   const event = eventLabel(t, s);
   const more = s.past ? s.past.rose - s.past.any : 0;
   return (
     <div dir={dir} className="space-y-3 text-sm leading-relaxed text-gray-200 text-start">
       <p>
         <b className={s.zone === "bull" ? "text-green-400" : "text-red-400"}>{zoneLabel(t, s)}</b>{". "}
-        {t("Price", "מחיר")} <bdi dir="ltr" className="num font-semibold">{money(s.price)}</bdi>
+        {t("Price at the close of {day}:", "המחיר בסגירה של {day}:", { day: day(s.as_of) })} <bdi dir="ltr" className="num font-semibold">{money(s.price)}</bdi>
         {s.average && <>{", "}{s.zone === "bull" ? t("above its average of the last 200 days", "מעל הממוצע של 200 הימים האחרונים")
           : t("below its average of the last 200 days", "מתחת לממוצע של 200 הימים האחרונים")}
           {" "}<InBrackets v={s.average.price} /></>}.
@@ -106,8 +107,7 @@ const SituationView: React.FC<{ s: Situation }> = ({ s }) => {
         </p>
       )}
       <p className="text-xs text-gray-500">
-        {t("Support and resistance: the lowest and highest price of the last three months.", "תמיכה והתנגדות: המחיר הנמוך והגבוה של שלושת החודשים האחרונים.")}{" "}
-        {t("At the close of {day}.", "נכון לסגירה של {day}.", { day: day(s.as_of) })}
+        {t("Support and resistance: the lowest and highest price of the last three months.", "תמיכה והתנגדות: המחיר הנמוך והגבוה של שלושת החודשים האחרונים.")}
       </p>
     </div>
   );

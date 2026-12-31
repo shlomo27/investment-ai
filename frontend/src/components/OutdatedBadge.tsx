@@ -1,6 +1,6 @@
 /**
- * Marks an alert that no longer describes the present: a day old, or the
- * stock's technical reading has changed since. The server decides which.
+ * Marks an alert that no longer describes the present: a day old, or about a
+ * technical reading that has turned since. The server decides which.
  */
 import React from "react";
 import { useLocale, useT } from "../i18n/t";

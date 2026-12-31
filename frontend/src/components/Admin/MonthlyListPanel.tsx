@@ -91,7 +91,7 @@ const MonthlyListPanel: React.FC = () => {
       )}
       {data && month && (
         <p className="text-gray-300 leading-relaxed">
-          {monthName(month, locale)}: {L(`${data.size} מניות מתוך ${data.of}, לפי המחירים של ${day(data.chosen_on!)}.`, `${data.size} stocks of ${data.of}, by the prices of ${day(data.chosen_on!)}.`)}{" "}
+          {monthName(month, locale)}: {L(`${data.size} מניות מתוך ${data.of}, נבחרו לפי הסגירה של ${day(data.chosen_on!)}.`, `${data.size} stocks of ${data.of}, chosen by the close of ${day(data.chosen_on!)}.`)}{" "}
           {data.explained! < data.size! ? L(`הסברים: ${data.explained} מתוך ${data.size}, השאר נכתבים.`, `Explanations: ${data.explained} of ${data.size}, the rest are being written.`) : L("לכולן יש הסבר.", "All are explained.")}
         </p>
       )}

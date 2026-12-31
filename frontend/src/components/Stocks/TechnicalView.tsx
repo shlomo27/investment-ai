@@ -5,13 +5,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Situation, monthlyApi } from "../../api/client";
 import { stateLabel } from "../../i18n/labels";
-import { useT } from "../../i18n/t";
+import { useLocale, useT } from "../../i18n/t";
 import { ChartReading } from "../../types";
 import CandlestickChart from "../Charts/CandlestickChart";
-import SituationView, { withLevels } from "./SituationView";
+import SituationView, { dayLabel, withLevels } from "./SituationView";
 
 const Indicators: React.FC<{ ta: ChartReading }> = ({ ta }) => {
   const t = useT();
+  const locale = useLocale();
   const { rsi_14: rsi, macd, macd_histogram: gap, current_price: price } = ta;
   const average = (n: number, v?: number | null) => ({
     name: t("{n}-day average", "ממוצע {n} יום", { n }),
@@ -26,14 +27,18 @@ const Indicators: React.FC<{ ta: ChartReading }> = ({ ta }) => {
     average(200, ta.ma_200),
   ];
   return (
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-      {all.map((x) => (
-        <div key={x.name} className="bg-gray-900 rounded-xl border border-gray-800 p-3">
-          <p className="text-xs text-gray-400 mb-0.5">{x.name}</p>
-          <p className="font-bold num"><bdi dir="ltr">{x.value ?? "—"}</bdi></p>
-          {x.says && <p className="text-xs text-gray-400">{x.says}</p>}
-        </div>
-      ))}
+    <div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+        {all.map((x) => (
+          <div key={x.name} className="bg-gray-900 rounded-xl border border-gray-800 p-3">
+            <p className="text-xs text-gray-400 mb-0.5">{x.name}</p>
+            <p className="font-bold num"><bdi dir="ltr">{x.value ?? "—"}</bdi></p>
+            {x.says && <p className="text-xs text-gray-400">{x.says}</p>}
+          </div>
+        ))}
+      </div>
+      {/* The chart above goes on to this moment; these do not. */}
+      {ta.as_of && <p className="mt-2 text-xs text-gray-500">{t("At the close of {day}.", "נכון לסגירה של {day}.", { day: dayLabel(locale, ta.as_of) })}</p>}
     </div>
   );
 };

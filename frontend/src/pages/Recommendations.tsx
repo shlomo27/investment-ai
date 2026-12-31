@@ -8,6 +8,7 @@ import {
   fetchRecommendations,
   markNotificationRead,
   acknowledgeRecommendation,
+  allRead,
   removeNotification,
   removeReadNotifications,
 } from "../store/slices/notificationsSlice";
@@ -246,6 +247,13 @@ const Recommendations: React.FC = () => {
     } catch {}
   };
 
+  const handleReadAll = async () => {
+    try {
+      await recommendationsApi.markAllNotificationsRead();
+      dispatch(allRead());
+    } catch {}
+  };
+
   const handleClearRead = async () => {
     const readCount = notifications.filter((n) => n.is_read).length;
     if (readCount === 0) return;
@@ -430,13 +438,20 @@ const Recommendations: React.FC = () => {
                 {label}
               </button>
             ))}
-            <button
-              onClick={handleClearRead}
-              className="text-xs px-3 py-1.5 rounded-lg bg-gray-800 text-gray-400 hover:text-red-300 ms-auto"
-              title={t("Deletes only messages already read — unopened ones stay", "מוחק רק הודעות שכבר נקראו — הודעות שלא נפתחו נשארות")}
-            >
-              🗑 {t("Clear read", "נקה שנקראו")}
-            </button>
+            <div className="flex gap-2 ms-auto">
+              {unreadCount > 0 && (
+                <button onClick={handleReadAll} className="text-xs px-3 py-1.5 rounded-lg bg-gray-800 text-gray-400 hover:text-white">
+                  ✓ {t("Mark all as read", "סמן הכול כנקרא")}
+                </button>
+              )}
+              <button
+                onClick={handleClearRead}
+                className="text-xs px-3 py-1.5 rounded-lg bg-gray-800 text-gray-400 hover:text-red-300"
+                title={t("Deletes only messages already read — unopened ones stay", "מוחק רק הודעות שכבר נקראו — הודעות שלא נפתחו נשארות")}
+              >
+                🗑 {t("Clear read", "נקה שנקראו")}
+              </button>
+            </div>
           </div>
 
           {notifications.length === 0 ? (
@@ -532,7 +547,8 @@ const Recommendations: React.FC = () => {
                               {notif.internal_detail.news_summary}
                             </p>
                           )}
-                          {(notif.internal_detail.signal || notif.internal_detail.ta_signal) && (
+                          {/* With the list there is no technical label and no score, here either. */}
+                          {(notif.internal_detail.signal || (!newLook && notif.internal_detail.ta_signal)) && (
                             <p>
                               <span className="text-gray-500 font-medium">{t("Technical: ", "מצב טכני: ")}</span>
                               {sigWord(notif.internal_detail.signal || notif.internal_detail.ta_signal)}
