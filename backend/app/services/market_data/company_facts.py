@@ -355,6 +355,13 @@ def share_counts(facts: dict) -> Dict[date, float]:
     return {e: v * scale for e, v in sorted(out.items())}
 
 
+def counted_on(facts: dict, end: date) -> Optional[str]:
+    """The day on which the share count of the quarter that ended then was
+    filed, the last time it was: a later split is not in it."""
+    return max((p["filed"][:10] for tag in SHARES for p in _points(facts, tag, "shares")
+                if p.get("filed") and p.get("start") and _d(p["end"]) == end and _is_quarter(_days((_d(p["start"]), end)))), default=None)
+
+
 def summarise(facts: dict, today: Optional[date] = None) -> Optional[Dict[str, Any]]:
     """The figures the analysis needs, or None when there is no current filing.
     `facts` is {"us-gaap": {tag: {"units": {unit: [...]}}}, "sic": "6021"}."""

@@ -8,12 +8,14 @@ its first session. A stock stays for as long as it is among the first 40.
 
 The rule is the second. The first went by the rise alone. Over 2019 to 2026,
 after costs, the rise alone was 2.1% a year ahead of the index and both
-together 1.3%, which is no real difference; but together it was steadier
+together 1.1%, which is no real difference; but together it was steadier
 (-10% against the index in its worst year, not -19%) and held almost no
 company that loses money. It was settled on 29.12.2026, before a single list
 was counted, and is not to be tuned by what it would have done: 166 other
 measures, and models that learned from all of them, added nothing that lasted.
-Whether the list is worth anything is counted from there on.
+Over 2012 to 2018, looked at only afterwards and on the six in ten companies
+that still have data, it was some 2% a year behind the index. Whether the list
+is worth anything is counted from the settling on.
 
   rank, blend, choose    the rule. No network.
   make        the list of the month, once
@@ -210,7 +212,8 @@ async def make(now: Optional[datetime] = None) -> Optional[str]:
             known = await economy.read([s for s, _ in risen])
         except Exception as exc:
             raise NotYet(f"the filings: {exc}")
-        raw = await feed.get_bars_multi([s for s, f in known.items() if f], days=230, adjustment="raw")
+        # As far back as a share count can be from: economy.COUNT_DAYS.
+        raw = await feed.get_bars_multi([s for s, f in known.items() if f], days=400, adjustment="raw")
         value = {s: economy.worth(f, closes[s][days[-1]], closes[s], {b["date"]: b["close"] for b in raw.get(s) or []}) for s, f in known.items()}
         grade = economy.grades(known, value)
         if len(grade) < MIN_GRADED * len(risen):

@@ -5,7 +5,7 @@
     python scripts/monthly_rule_history.py run DIR      half a minute
 
 The test behind the numbers in app/services/monthly_list.py: the rise alone
-2.1% a year ahead, both together 1.3%. (The worst years given there, -19% and
+2.1% a year ahead, both together 1.1%. (The worst years given there, -19% and
 -10%, are of every third of the days below; all of them give -20% and -10%.)
 It chooses with the live functions (rank, grades, worth, blend, choose), so
 what it tests is the rule itself. DIR is outside the repository: the data
@@ -298,8 +298,8 @@ class Past:
                     closes[s] = {self.days[k]: float(self.close[s][k]) * then for k in (i, i - MONTH, i - YEAR) if self.close[s][k] > 0}
             risen = rank(closes, self.days[:i + 1])
             known = {s: self.reading(s, day) for s, _ in risen}
-            value = {s: worth(f, closes[s][day], {f["filed"]: 1.0}, {f["filed"]: self.split(s, f["filed"], day)})
-                     for s, f in known.items() if f}
+            value = {s: worth(f, closes[s][day], {f["counted"]: 1.0}, {f["counted"]: self.split(s, f["counted"], day)})
+                     for s, f in known.items() if f and f["shares"]}
             self._ranked[i] = [s for s, _ in risen], blend(risen, grades(known, value))
         return self._ranked[i]
 

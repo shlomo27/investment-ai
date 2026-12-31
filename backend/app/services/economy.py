@@ -30,12 +30,15 @@ logger = structlog.get_logger()
 MONEY = ("60", "61", "62", "63", "64", "67")
 #: What a company of the two indexes can be worth, in dollars.
 WORTH = (1e8, 2e13)
+#: A share count that was filed longer ago says nothing of today. Some companies
+#: no longer file one for all their classes of shares together.
+COUNT_DAYS = 365
 FRESH_HOURS = 36
 AT_ONCE = 3
 #: More failures than this share of the companies: the SEC did not answer, and
 #: a grade against the rest would not mean the same.
 MOST_FAILED = 0.05
-_KEY = "investment_ai:economy:1"
+_KEY = "investment_ai:economy:2"
 PROGRESS = "investment_ai:economy:progress"
 
 
@@ -48,13 +51,17 @@ def figures(facts: dict, today: Optional[date] = None) -> Optional[Dict[str, Any
     income, sales = out["net_income_ttm"], out["revenue_ttm"]
     money = out["sic"][:2] in MONEY
     counts = cf.share_counts(facts)
-    # The day of the last report: a split after it is not in its share count.
+    # Not the day of the last report: a yearly one does not count the shares of
+    # its last quarter, so the count can be of the report before.
+    counted = cf.counted_on(facts, max(counts)) if counts else None
+    if counted and ((today or datetime.now(timezone.utc).date()) - date.fromisoformat(counted)).days > COUNT_DAYS:
+        counted = None
     filed = max((r["filed"][:10] for tag in (*cf.REVENUE, *cf.NET_INCOME, "InterestIncomeExpenseNet", "Assets")
                  for rows in ((facts.get("us-gaap") or {}).get(tag, {}).get("units") or {}).values() for r in rows
                  # Read out of the report itself, a figure does not name its form.
                  if str(r.get("form") or "10-Q")[:4] in ("10-Q", "10-K") and r.get("filed")), default=None)
     return {
-        "as_of": out["as_of"], "filed": filed, "shares": counts[max(counts)] if counts else None,
+        "as_of": out["as_of"], "filed": filed, "shares": counts[max(counts)] if counted else None, "counted": counted,
         "margin": income / sales if income is not None and sales else None,
         "growth": out["quarters"][-1]["revenue_yoy_pct"], "income": income,
         "cash": None if money else out["fcf_ttm"], "debt": None if money else out["net_debt_to_ebitda"],
@@ -64,11 +71,11 @@ def figures(facts: dict, today: Optional[date] = None) -> Optional[Dict[str, Any
 
 def worth(f: Optional[Dict[str, Any]], price: float, split: Dict[str, float], raw: Dict[str, float]) -> Optional[float]:
     """Shares times price. `split` and `raw`: closes by day, with and without
-    the splits since. Their ratio on the day of the report is what a share of
-    then has become."""
+    the splits since. Their ratio on the day on which the shares were counted
+    is what a share of then has become."""
     if not f or not f["shares"] or not price:
         return None
-    day = max((d for d in split if d <= (f["filed"] or "") and d in raw), default=None)
+    day = max((d for d in split if d <= f["counted"] and d in raw), default=None)
     value = f["shares"] * price * (raw[day] / split[day] if day and split[day] else 1.0)
     # Berkshire files its count in shares of another class, a few others in
     # units they do not name. Not known is better than a trillion times wrong.

@@ -9,14 +9,19 @@ counted from there on, month by month, and that count means something only as
 long as the rule stays the same: the choice in services/monthly_list.py and
 the grade of a company in services/economy.py. Whoever changes either on
 purpose raises RULE, which starts a new count, and puts the new print below.
+
+It also says when a split changes what a company is worth. Until 31.12.2026 it
+did, from the yearly report to the next quarterly one: KLA would have led the
+list of September 2026 at a tenth of its value.
 """
 import hashlib
 import random
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from app.services.economy import grades  # noqa: E402
+from app.services.economy import figures, grades, worth  # noqa: E402
 from app.services.monthly_list import PER_SECTOR, RULE, SIZE, STAYS, blend, choose, rank  # noqa: E402
 
 LOCKED = {1: "e812cb009d00f414", 2: "f6467ad9290bee62"}
@@ -55,9 +60,34 @@ def lists():
     return out, sector, company
 
 
+def after_a_split(counted_until="2025-09-30"):
+    """A made-up company of 100 million shares at $300 that splits five for one
+    on 20.12.2025, on an evening after its yearly report, which does not count
+    the shares of the last quarter. What it is worth then."""
+    rows = {"Revenues": [], "NetIncomeLoss": [], "WeightedAverageNumberOfDilutedSharesOutstanding": []}
+    ends = ("03-31", "06-30", "09-30")
+    for y in (2023, 2024, 2025):
+        for start, end in zip(("01-01", "04-01", "07-01"), ends):
+            filed = (date.fromisoformat(f"{y}-{end}") + timedelta(days=35)).isoformat()
+            for tag, value in zip(rows, (1e9, 1e8, 1e8)):
+                if tag[0] != "W" or f"{y}-{end}" <= counted_until:
+                    rows[tag].append({"start": f"{y}-{start}", "end": f"{y}-{end}", "val": value, "filed": filed, "form": "10-Q"})
+        for tag, value in zip(rows, (4e9, 4e8, 5e8)):
+            rows[tag].append({"start": f"{y}-01-01", "end": f"{y}-12-31", "val": value, "filed": f"{y + 1}-02-20", "form": "10-K"})
+    unit = {"WeightedAverageNumberOfDilutedSharesOutstanding": "shares"}
+    facts = {"sic": "5200", "us-gaap": {t: {"units": {unit.get(t, "USD"): v}} for t, v in rows.items()}}
+    days = [(date(2025, 2, 1) + timedelta(days=i)).isoformat() for i in range(400)]
+    read = figures(facts, date(2026, 3, 2))
+    return worth(read, 60.0, {d: 60.0 for d in days}, {d: 60.0 if d >= "2025-12-20" else 300.0 for d in days})
+
+
 def main() -> int:
     got, sector, company = lists()
     problems = []
+    if after_a_split() != 30e9:
+        problems.append(f"a split changes what a company is worth: {after_a_split()}, not 30 billion")
+    if after_a_split(counted_until="2024-09-30") is not None:
+        problems.append("a share count from more than a year ago is used as today's")
     for x in got:
         groups = [sector[s] for s in x]
         if len(x) != SIZE or len(set(x)) != SIZE:
