@@ -17,8 +17,11 @@ holds. That made about four alerts a month for someone with ten stocks.
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
-from typing import Any, Dict, List, Optional
+from functools import lru_cache
+from typing import Any, Dict, FrozenSet, List, Optional
 from zoneinfo import ZoneInfo
+
+from dateutil.easter import easter
 
 NY = ZoneInfo("America/New_York")
 TIMES = 4.0
@@ -32,6 +35,27 @@ DAYS = 60
 HOLDS = {"in": (timedelta(minutes=4), 2, timedelta(minutes=25)),
          "before": (timedelta(minutes=15), 3, timedelta(minutes=45)),
          "after": (timedelta(minutes=15), 3, timedelta(minutes=45))}
+
+
+@lru_cache(maxsize=16)
+def holidays(year: int) -> FrozenSet[date]:
+    """The weekdays on which New York does not trade, by the exchange's rules.
+    A day of mourning, which comes once in some years, is not among them."""
+    def nth(month: int, weekday: int, n: int) -> date:
+        """The n-th Monday of a month, for a `weekday` of 0."""
+        first = date(year, month, 1)
+        return first + timedelta(days=(weekday - first.weekday()) % 7 + 7 * (n - 1))
+
+    def kept(month: int, day: int) -> date:
+        """On a Saturday it is kept on the Friday before, and on a Sunday on
+        the Monday after."""
+        on = date(year, month, day)
+        return on + timedelta(days={5: -1, 6: 1}.get(on.weekday(), 0))
+    memorial = date(year, 5, 31) - timedelta(days=date(year, 5, 31).weekday())
+    days = {nth(1, 0, 3), nth(2, 0, 3), easter(year) - timedelta(days=2), memorial, kept(6, 19), kept(7, 4), nth(9, 0, 1), nth(11, 3, 4), kept(12, 25)}
+    if date(year, 1, 1).weekday() != 5:    # New Year's on a Saturday is not made up for
+        days.add(kept(1, 1))
+    return frozenset(days)
 
 
 def closes_at(day: date) -> int:
@@ -49,7 +73,7 @@ def part_of_day(now: datetime) -> Optional[str]:
     everyone."""
     ny = now.astimezone(NY)
     minute, close = ny.hour * 60 + ny.minute, closes_at(ny.date())
-    if ny.weekday() >= 5:
+    if ny.weekday() >= 5 or ny.date() in holidays(ny.year):
         return None
     return "before" if 240 <= minute < 570 else "in" if 570 <= minute < close else "after" if close + 20 <= minute < close + 240 else None
 
