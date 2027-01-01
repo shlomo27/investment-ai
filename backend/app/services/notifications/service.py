@@ -55,7 +55,7 @@ def push_tokens_of(user) -> List[str]:
 
 def _sms_configured() -> bool:
     sid, token = settings.TWILIO_ACCOUNT_SID or "", settings.TWILIO_AUTH_TOKEN or ""
-    return bool(sid and token and not sid.startswith("your_") and not token.startswith("your_"))
+    return bool(settings.SMS_ENABLED and sid and token and not sid.startswith("your_") and not token.startswith("your_"))
 
 
 def _brevo_configured() -> bool:
@@ -532,10 +532,8 @@ class NotificationService:
     async def _send_sms(self, phone: str, message: str) -> bool:
         """Send SMS via Twilio."""
         try:
-            sid = settings.TWILIO_ACCOUNT_SID
-            token = settings.TWILIO_AUTH_TOKEN
-            if not sid or not token or sid.startswith("your_") or token.startswith("your_"):
-                logger.debug("SMS skipped — Twilio credentials not configured")
+            if not _sms_configured():
+                logger.debug("SMS skipped — off, or Twilio credentials not configured")
                 return False
 
             from twilio.rest import Client

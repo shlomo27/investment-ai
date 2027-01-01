@@ -1288,11 +1288,9 @@ async def simulate_test_notification(
     from app.core.config import settings
 
     # Diagnostic check
-    from app.services.notifications.service import _brevo_configured, _sendgrid_configured
+    from app.services.notifications.service import _brevo_configured, _sendgrid_configured, _sms_configured
     _brevo_ok, _sg_ok = _brevo_configured(), _sendgrid_configured()
     _email_ok = _brevo_ok or _sg_ok
-    twilio_sid = settings.TWILIO_ACCOUNT_SID or ""
-    twilio_token = settings.TWILIO_AUTH_TOKEN or ""
     firebase_ok = bool(settings.FIREBASE_CREDENTIALS_JSON or settings.FIREBASE_CREDENTIALS_PATH)
 
     tg_token = settings.TELEGRAM_BOT_TOKEN or ""
@@ -1309,11 +1307,8 @@ async def simulate_test_notification(
         "sms": {
             "enabled": current_user.notification_sms,
             "has_phone": bool(current_user.phone),
-            "twilio_configured": bool(twilio_sid) and not twilio_sid.startswith("your_")
-                                  and bool(twilio_token) and not twilio_token.startswith("your_"),
-            "will_send": (current_user.notification_sms and bool(current_user.phone)
-                          and bool(twilio_sid) and not twilio_sid.startswith("your_")
-                          and bool(twilio_token) and not twilio_token.startswith("your_")),
+            "twilio_configured": _sms_configured(),
+            "will_send": current_user.notification_sms and bool(current_user.phone) and _sms_configured(),
         },
         "email": {
             "enabled": current_user.notification_email,

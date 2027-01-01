@@ -170,7 +170,9 @@ class Settings(BaseSettings):
     DAILY_GROK_CALL_LIMIT: int = 0         # 0 = no cap (default). Emergency brake only.
     GROK_DAILY_ALERT_CALLS: int = 800      # alert-only: flags abnormal volume, never blocks
 
-    # Twilio (SMS)
+    # Twilio (SMS). Off, as on the screens (frontend/src/features.ts), until
+    # Twilio takes the account's key again.
+    SMS_ENABLED: bool = False
     TWILIO_ACCOUNT_SID: str = ""
     TWILIO_AUTH_TOKEN: str = ""
     TWILIO_FROM_NUMBER: str = ""
