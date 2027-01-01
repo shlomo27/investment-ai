@@ -44,16 +44,16 @@ const BENEFITS: Array<[string, string]> = [
   ["Alerts on every stock you follow", "התראות על כל המניות שאתה עוקב אחריהן"],
 ];
 
-/** For whoever has the stocks of the month in place of the old analyses. */
+/** For whoever has the List of 20 in place of the old analyses. */
 const BENEFITS_MONTHLY: Array<[string, string]> = [
   BENEFITS[0],
-  ["All 20 stocks of the month, not just the first five", "כל 20 מניות החודש, לא רק חמש הראשונות"],
+  ["The whole List of 20, not just the first five", "כל רשימת ה־20, לא רק חמש הראשונות"],
   ["An explanation in plain words of every stock", "הסבר בשפה פשוטה על כל מניה"],
   BENEFITS[3],
 ];
 
 const REASONS: Record<string, [string, string]> = {
-  monthly: ["The free plan shows the first five stocks of the month.", "בתוכנית החינמית רואים את חמש המניות הראשונות של החודש."],
+  monthly: ["The free plan shows the first five of the List of 20.", "בתוכנית החינמית רואים את חמש הראשונות מרשימת ה־20."],
   watchlist: ["You've reached the free plan's stock limit.", "הגעת למכסת המניות בתוכנית החינמית."],
   research: ["The full analysis is available to subscribers.", "הניתוח המלא זמין למנויים."],
   recommendations: ["There are more current analyses than the free plan shows.", "יש עוד ניתוחים עדכניים שלא מוצגים בתוכנית החינמית."],

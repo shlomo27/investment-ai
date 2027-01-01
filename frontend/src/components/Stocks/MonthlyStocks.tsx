@@ -1,12 +1,12 @@
 /**
- * The stocks of the month: which they are, what to know about each before
+ * The List of 20: which companies they are, what to know about each before
  * going further, and an explanation. Stocks worth a look; never "buy".
  */
 import React, { useState } from "react";
 import { createPortal } from "react-dom";
-import { MonthlyStock, Situation } from "../../api/client";
+import { MonthlyList, MonthlyStock, Situation, monthlyApi } from "../../api/client";
 import { TFunction, useLanguage, useDir, useLocale, useT } from "../../i18n/t";
-import { useFollowsNone } from "../../services/followed";
+import { setFollowed, useFollowsNone, useNotFollowed } from "../../services/followed";
 import { useMonthly, useSituations } from "../../services/monthly";
 import { useAppDispatch } from "../../store";
 import { fetchCurrentUser } from "../../store/slices/authSlice";
@@ -48,14 +48,22 @@ export const sectorLabel = (t: TFunction, sector: string): string => {
   }
 };
 
-export const monthName = (month: string, locale: string) =>
-  new Date(Number(month.slice(0, 4)), Number(month.slice(5)) - 1, 1).toLocaleDateString(locale, { month: "long", year: "numeric" });
+/** The months that a list is for: January – June 2027. */
+export const spanName = (month: string, until: string | undefined, locale: string): string => {
+  const day = (m: string) => new Date(Number(m.slice(0, 4)), Number(m.slice(5)) - 1, 15);
+  const f = new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" });
+  if (!until || until === month) return f.format(day(month));
+  // Japanese has no range in words: it would be 2027/01～2027/06
+  if (locale.startsWith("ja")) return `${f.format(day(month))}～${Number(until.slice(5))}月`;
+  const range = (f as { formatRange?: (a: Date, b: Date) => string }).formatRange;
+  return range ? range.call(f, day(month), day(until)) : `${f.format(day(month))} – ${f.format(day(until))}`;
+};
 
-/** What has happened to a stock since the list was chosen. It stays on the list. */
+/** What has happened to a stock since it is on the list. It stays there. */
 const Since: React.FC<{ x: MonthlyStock; s?: Situation | null; chosenOn?: string }> = ({ x, s, chosenOn = "" }) => {
   const t = useT();
   const locale = useLocale();
-  const fall = (s?.falls ?? []).filter((f) => f.day > chosenOn).sort((a, b) => a.pct - b.pct)[0];
+  const fall = (s?.falls ?? []).filter((f) => f.day > (x.joined ?? chosenOn)).sort((a, b) => a.pct - b.pct)[0];
   if (!fall && !x.weaker) return null;
   const mark = "text-xs rounded-lg px-2 py-1 bg-rose-950/50 text-rose-200 border border-rose-800/60";
   return (
@@ -80,14 +88,16 @@ const Card: React.FC<{ x: MonthlyStock; s?: Situation | null; chosenOn?: string 
           </p>
           <p className="text-xs text-gray-400 mt-0.5">
             {sectorLabel(t, x.sector)}
-            {x.grade != null && <> · {t("The company", "החברה")}: <b className={x.grade >= 70 ? "text-green-400" : x.grade >= 40 ? "text-gray-200" : "text-amber-300"}>
-              {t("{n} of 100", "{n} מתוך 100", { n: x.grade })}</b></>}
+            {x.of != null && <> · {x.of === 1 ? t("One of the market's largest, so it is always on the list", "מהגדולות בשוק, ולכן היא תמיד ברשימה")
+              : t("No. {k} of {n} companies its size", "מקום {k} מתוך {n} חברות בגודל שלה", { k: x.rank ?? 1, n: x.of })}</>}
           </p>
         </div>
-        <div className="text-end shrink-0">
-          <p className="font-bold text-green-400 num"><bdi dir="ltr">+{Math.round(x.rise)}%</bdi></p>
-          <p className="text-[11px] text-gray-500">{t("in a year, to a month ago", "בשנה, עד לפני חודש")}</p>
-        </div>
+        {x.grade != null && (
+          <div className="text-end shrink-0">
+            <p className={`font-bold num ${x.grade >= 70 ? "text-green-400" : "text-gray-200"}`}>{x.grade}</p>
+            <p className="text-[11px] text-gray-500">{t("of 100", "מתוך 100")}</p>
+          </div>
+        )}
       </div>
       <Since x={x} s={s} chosenOn={chosenOn} />
       {!!x.warnings?.length && (
@@ -125,6 +135,52 @@ const NextSteps: React.FC = () => {
   );
 };
 
+/** The whole list onto the watchlist with one tap, and later the new ones. */
+const FollowAll: React.FC<{ symbols: string[] }> = ({ symbols }) => {
+  const t = useT();
+  const missing = useNotFollowed(symbols);
+  const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
+  if (!missing) return null;
+  if (!missing.length) return <p className="text-sm text-green-400">✓ {t("You follow the whole list", "כל הרשימה במעקב שלך")}</p>;
+  const all = missing.length === symbols.length;
+  const go = async () => {
+    setState("busy");
+    try {
+      await monthlyApi.followAll();
+      symbols.forEach((s) => setFollowed(s, true));
+      setState("idle");
+    } catch { setState("failed"); }
+  };
+  return (
+    <div>
+      <button onClick={go} disabled={state === "busy"} className="rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 px-4 py-2 text-sm font-medium">
+        {state === "busy" ? "..." : <>👁 {all ? t("Follow all {n}", "עקוב אחרי כל ה־{n}", { n: missing.length })
+          : t("Follow the rest too ({n})", "עקוב גם אחרי השאר ({n})", { n: missing.length })}</>}
+      </button>
+      {state === "failed" && <p className="mt-1 text-sm text-red-400">{t("That failed. Try again.", "הפעולה נכשלה. נסה שוב.")}</p>}
+    </div>
+  );
+};
+
+/** What was replaced in the last weeks, and why. */
+const Changes: React.FC<{ changes: NonNullable<MonthlyList["changes"]> }> = ({ changes }) => {
+  const t = useT();
+  const locale = useLocale();
+  const said = (c: (typeof changes)[number]) => {
+    const names = { new: c.in.symbol, old: c.out.symbol, n: Math.round(-(c.pct ?? 0)) };
+    if (c.reason === "renamed") return t("{old} is now called {new}", "{old} נקראת עכשיו {new}", names);
+    if (c.reason === "fell") return t("{new} took the place of {old}, which fell {n}% in one day", "{new} נכנסה במקום {old}, שנפלה ב־{n}% ביום אחד", names);
+    if (c.reason === "owner") return t("{new} took the place of {old}", "{new} נכנסה במקום {old}", names);
+    return t("{new} took the place of {old}, which was bought or no longer trades", "{new} נכנסה במקום {old}, שנקנתה או הפסיקה להיסחר", names);
+  };
+  return (
+    <div className="rounded-2xl border border-blue-800/60 bg-blue-950/30 p-4 text-sm leading-relaxed">
+      <b className="text-blue-200">{t("Changes on the list", "שינויים ברשימה")}</b>
+      <ul className="mt-1 space-y-1 text-gray-200">{changes.map((c) => <li key={c.day + c.out.symbol}>{dayLabel(locale, c.day)}: {said(c)}</li>)}</ul>
+    </div>
+  );
+};
+
 const MonthlyStocks: React.FC = () => {
   const t = useT();
   const dir = useDir();
@@ -147,27 +203,31 @@ const MonthlyStocks: React.FC = () => {
   return (
     <div dir={dir} className="space-y-4">
       <div>
-        <h2 className="text-lg font-bold flex items-center gap-2">{monthName(list.month, locale)}
+        <h2 className="text-lg font-bold flex items-center gap-2">{spanName(list.month, list.until, locale)}
           {list.preview && <span className="text-xs font-normal rounded-full px-2.5 py-1 bg-gray-800 text-gray-300">{t("Only you see it", "רק אתה רואה")}</span>}</h2>
-        <p className="text-sm text-gray-300 mt-1">{t("{n} stocks worth a look. This is not a recommendation to buy.", "{n} מניות ששווה לבדוק. זו לא המלצה לקנות.", { n: list.size ?? list.stocks.length })}</p>
+        <p className="text-sm text-gray-300 mt-1">{t("{n} large companies worth a look. This is not a recommendation to buy.", "{n} חברות גדולות ששווה לבדוק. זו לא המלצה לקנות.", { n: list.size ?? list.stocks.length })}</p>
         <button onClick={() => setHow(!how)} aria-expanded={how} className="mt-1 text-sm text-blue-400 hover:text-blue-300">
           {t("How are they chosen?", "איך הן נבחרות?")} <span aria-hidden className="text-xs">{how ? "▲" : "▼"}</span>
         </button>
         {how && (
           <ul className="mt-2 space-y-2 text-sm text-gray-300 leading-relaxed list-disc ps-5">
-            <li>{t("About 900 large US companies get a score. Half of it: how much the stock rose in a year, not counting the last month.", "כ־900 חברות גדולות בארה\"ב מקבלות ציון. חצי ממנו: כמה המניה עלתה בשנה, בלי החודש האחרון.")}</li>
-            <li>{t("The other half: how sound the company is by its reports. Profit, growth, cash and debt, and the price next to them.", "החצי השני: כמה החברה חזקה לפי הדוחות שלה. רווח, צמיחה, מזומן וחוב, והמחיר ביחס אליהם.")}</li>
-            <li>{t("The 20 highest scores are on the list, up to 4 of a sector.", "20 הציונים הגבוהים נכנסים לרשימה, עד 4 מאותו ענף.")}</li>
-            <li>{t("The list is renewed at the start of every month. A stock stays on it while its score is among the 40 highest.", "הרשימה מתחדשת בתחילת כל חודש. מניה נשארת בה כל עוד הציון שלה בין 40 הגבוהים.")}</li>
+            <li>{t("The 500 companies of the S&P 500 are divided by size into 20 groups of equal worth. Each of the largest is a group of its own.", "מחלקים את 500 החברות של מדד S&P 500 לפי גודל ל־20 קבוצות ששוות אותו דבר. כל אחת מהגדולות ביותר היא קבוצה בפני עצמה.")}</li>
+            <li>{t("From each group comes the company with the best score by its own reports: how much cash it earns on what it owns, how much cash is left next to its price, and whether it buys back its shares.",
+              "מכל קבוצה נכנסת החברה עם הציון הטוב ביותר לפי הדוחות שלה: כמה מזומן היא מרוויחה על מה שיש לה, כמה מזומן נשאר ביחס למחיר שלה, והאם היא קונה בחזרה מניות של עצמה.")}</li>
+            <li>{t("The list is chosen anew every January and July. A company stays on it while it is in the better half of its group.", "הרשימה נבחרת מחדש בכל ינואר ויולי. חברה נשארת בה כל עוד היא בחצי הטוב של הקבוצה שלה.")}</li>
+            <li>{t("In between, a stock is replaced only when it cannot wait: the company was bought, no longer trades, fell 25% more than the market in one day, or something serious happened to it. We tell you when that happens.",
+              "בין הבחירות מחליפים מניה רק כשאי אפשר לחכות: החברה נקנתה, הפסיקה להיסחר, נפלה ביום אחד ב־25% יותר מהשוק, או שקרה לה משהו חמור. כשזה קורה אנחנו מודיעים.")}</li>
             <li>{t("A stock is marked when it falls 10% or more in one day, or when new reports lower the company's score by 20 points or more. It stays on the list until the next choice.",
               "מניה מסומנת כשהיא יורדת 10% ומעלה ביום אחד, או כשדוחות חדשים מורידים את ציון החברה ב־20 נקודות ומעלה. היא נשארת ברשימה עד הבחירה הבאה.")}</li>
-            <li>{t("Such stocks move more than the market, up and down. The whole list can fall 30% or more.", "מניות כאלה זזות יותר מהשוק, למעלה ולמטה. הרשימה כולה יכולה לרדת 30% ויותר.")}</li>
+            <li>{t("In a bad year the whole list can fall by a third or more. Nobody can promise that it does better than the market.", "בשנה רעה הרשימה כולה יכולה לרדת בשליש ויותר. אף אחד לא יכול להבטיח שהיא תעשה יותר מהשוק.")}</li>
             <li>{t("⚠️ does not mean that a stock will fall. It means that its swings are larger, so there is more to lose.", "⚠️ לא אומר שהמניה תרד. הוא אומר שהתנודות בה חזקות יותר, ולכן אפשר להפסיד בה יותר.")}</li>
           </ul>
         )}
       </div>
 
+      {!!list.changes?.length && <Changes changes={list.changes} />}
       {followsNone && <NextSteps />}
+      {!list.more && <FollowAll symbols={list.stocks.map((x) => x.symbol)} />}
 
       <div className="space-y-3">{list.stocks.map((x) => <Card key={x.symbol} x={x} s={situations[x.symbol]} chosenOn={list.chosen_on} />)}</div>
 
@@ -179,8 +239,8 @@ const MonthlyStocks: React.FC = () => {
       )}
       {list.left.length > 0 && (
         <div className="rounded-2xl border border-gray-800 bg-gray-900 p-4 text-sm text-gray-300 leading-relaxed">
-          <b>{t("Left the list this month:", "יצאו מהרשימה החודש:")}</b> <bdi dir="ltr">{list.left.map((x) => x.symbol).join(", ")}</bdi>.{" "}
-          <span className="text-gray-400">{t("Their score is no longer among the 40 highest. This does not mean to sell them.", "הציון שלהן כבר לא בין 40 הגבוהים. זה לא אומר למכור אותן.")}</span>
+          <b>{t("Left the list:", "יצאו מהרשימה:")}</b> <bdi dir="ltr">{list.left.map((x) => x.symbol).join(", ")}</bdi>.{" "}
+          <span className="text-gray-400">{t("Another company their size now has a better score. This does not mean to sell them.", "לחברה אחרת בגודל שלהן יש עכשיו ציון טוב יותר. זה לא אומר למכור אותן.")}</span>
         </div>
       )}
       <p className="text-[11px] text-gray-500 leading-relaxed">

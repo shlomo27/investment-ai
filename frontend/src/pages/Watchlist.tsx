@@ -271,7 +271,7 @@ const Watchlist: React.FC = () => {
           <p className="text-sm mt-1">{t("Search stocks to add", "חפש מניות להוסיף")}</p>
           {newLook && (
             <Link to="/recommendations" className="inline-block mt-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm px-4 py-2">
-              {t("Choose from the stocks of the month", "בחר מתוך מניות החודש")}
+              {t("Choose from the List of 20", "בחר מתוך רשימת ה־20")}
             </Link>
           )}
         </div>

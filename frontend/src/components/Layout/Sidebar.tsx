@@ -23,8 +23,8 @@ const CLIENT_ITEMS: NavItem[] = [
   { to: "/watchlist", icon: "👁", label_he: "מעקב", label_en: "Watchlist" },
 ];
 
-/** In the place of the signals, for whoever has the stocks of the month. */
-const STOCKS: NavItem = { to: "/recommendations", icon: "⭐", label_he: "מניות החודש", label_en: "Stocks of the month" };
+/** In the place of the signals, for whoever has the List of 20. */
+const STOCKS: NavItem = { to: "/recommendations", icon: "⭐", label_he: "רשימת ה־20", label_en: "List of 20" };
 
 const Sidebar: React.FC = () => {
   const t = useT();

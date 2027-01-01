@@ -8,7 +8,7 @@ import PerformanceComparisonChart from "../components/Charts/PerformanceComparis
 import ListResults from "../components/Stocks/ListResults";
 import { useMonthly, useNewLook } from "../services/monthly";
 
-/** What became of the analyses made before there were stocks of the month: for whoever does not have the list yet. */
+/** What became of the analyses made before there was a List of 20: for whoever does not have the list yet. */
 const Analyses: React.FC = () => {
   const t = useT();
   const locale = useLocale();
@@ -186,7 +186,7 @@ const Performance: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold print-header">{t("Results", "ביצועים")}</h1>
           <p className="text-gray-400 text-sm mt-1">
-            {newLook ? t("The stocks of the month against the S&P 500", "מניות החודש מול S&P 500")
+            {newLook ? t("The List of 20 against the S&P 500", "רשימת ה־20 מול S&P 500")
               : t("What happened after each positive analysis, against the S&P 500", "מה קרה אחרי הניתוחים, מול S&P 500")}
           </p>
         </div>

@@ -679,7 +679,7 @@ export const watchlistApi = {
   },
 };
 
-// ─── Stocks of the month ──────────────────────────────────────────────────────
+// ─── The List of 20 ───────────────────────────────────────────────────────────
 
 /** Where a stock stands on its chart at the last close: backend services/situation.py. */
 export type SituationEvent = "breaks_support" | "back_above_support" | "touches_support" | "breaks_resistance"
@@ -693,18 +693,26 @@ export type Situation = {
   past: { rose: number; any: number; cases: number } | null;
   /** The days of the last month on which it closed 10% or more lower, dividends counted. */ falls?: Array<{ day: string; pct: number }>;
 };
-export type MonthlyStock = { symbol: string; name: string; sector: string; place: number; rise: number; price: number; since: string; new: boolean;
-  /** How sound the company is by its filings, against the others: 100 is the soundest. Missing on lists of the first rule. */ grade?: number | null;
+export type MonthlyStock = { symbol: string; name: string; sector: string; place: number; price: number; since: string; new: boolean;
+  /** How good the company is by its filings, against the others: 100 is the best. */ grade?: number | null;
+  /** Its place by that among the `of` companies of its size. */ rank?: number; of?: number;
+  /** The day by whose close it took another's place. */ joined?: string;
   /** null: the filings could not be read. */ warnings: string[] | null;
   /** Filed since the list was chosen, and much weaker by it. `grade` is then the new one. */ weaker?: { day: string; was: number; now: number } | null };
 /** The newest list this reader may see: backend services/monthly_list.py. */
-export type MonthlyList = { open: boolean; preview: boolean; month: string | null; chosen_on?: string; size?: number; of?: number;
-  stocks: MonthlyStock[]; left: Array<{ symbol: string; name: string }>; more: number };
-export type MonthlyAdmin = { month: string | null; choosing: boolean; /** Filings read for the choice, "300/900". */ read?: string | null;
-  /** Chosen by the rule before this one, and about to be replaced. */ old_rule?: boolean; chosen_on?: string; open?: boolean; of?: number; size?: number; explained?: number; warned?: number };
+export type MonthlyList = { open: boolean; preview: boolean; /** The half-year it is for, by its first month, and its last month. */ month: string | null; until?: string;
+  chosen_on?: string; size?: number; of?: number; stocks: MonthlyStock[]; left: Array<{ symbol: string; name: string }>; more: number;
+  /** What was replaced in the last weeks, the newest first. */
+  changes?: Array<{ day: string; reason: "fell" | "bought" | "stopped" | "renamed" | "owner"; pct: number | null; out: ListName; in: ListName }> };
+type ListName = { symbol: string; name: string };
+export type MonthlyAdmin = { month: string | null; choosing: boolean; /** Filings read for the choice, "300/500". */ read?: string | null;
+  /** Chosen by the rule before this one, and about to be replaced. */ old_rule?: boolean; until?: string; chosen_on?: string; open?: boolean; of?: number; size?: number; explained?: number; warned?: number;
+  replaced?: number; stocks?: Array<ListName & { grade: number }> };
+/** Who would take a stock's place. */
+export type Replacement = { out: ListName & { grade: number }; in: ListName & { grade: number; of: number } };
 export type MonthlyResults = {
   months: Array<{ month: string; from: string; to: string; closed: boolean; ours: number; index: number; changes: number; unpriced: number;
-    stocks: Array<{ symbol: string; ours: number; warnings: string[] | null }> }>;
+    stocks: Array<{ symbol: string; ours: number; warnings: string[] | null; /** Replaced in that month. */ left?: boolean }> }>;
   line: Array<{ day: string; ours: number; index: number }>; ours: number; index: number; won: number; closed: number;
   worst: { month: string; ours: number; index: number } | null;
   warned: { n: number; gap: number } | null; clear: { n: number; gap: number } | null;
@@ -725,6 +733,12 @@ export const monthlyApi = {
   results: async (): Promise<MonthlyResults> => (await api.get("/monthly-list/results", { timeout: 120000 })).data,
   make: async (): Promise<void> => { await api.post("/monthly-list/make"); },
   open: async (open: boolean): Promise<void> => { await api.post("/monthly-list/open", { open }); },
+  /** The symbols that were added to the watchlist. */
+  followAll: async (): Promise<string[]> => (await api.post("/monthly-list/follow", {}, { timeout: 60000 })).data.followed,
+  /** `preparing`: ask again in a few seconds. */
+  replacement: async (symbol: string): Promise<Replacement | { preparing: true }> =>
+    (await api.get("/monthly-list/replacement", { params: { symbol }, timeout: 60000 })).data,
+  replace: async (symbol: string, by: string): Promise<void> => { await api.post("/monthly-list/replace", { symbol, by }, { timeout: 60000 }); },
 };
 
 // ─── Quick alerts, for the admin ──────────────────────────────────────────────

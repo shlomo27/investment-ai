@@ -84,7 +84,7 @@ const ListResults: React.FC<{ brief?: boolean; of?: string }> = ({ brief = false
               {shown === m.month && (
                 <tr><td colSpan={3} className="pb-3">
                   <ul className="flex flex-wrap gap-x-4 gap-y-1" dir="ltr">
-                    {m.stocks.map((x) => <li key={x.symbol} className="text-gray-300">{x.symbol} <span className={tone(x.ours)}>{pct(x.ours)}</span></li>)}
+                    {m.stocks.map((x) => <li key={x.symbol} className="text-gray-300">{x.symbol} <span className={tone(x.ours)}>{pct(x.ours)}</span>{x.left && <bdi className="text-gray-500"> ({t("replaced", "הוחלפה")})</bdi>}</li>)}
                   </ul>
                   {m.unpriced > 0 && <p className="text-amber-300 mt-1">{t("{n} stocks have no price and are not counted.", "ל־{n} מניות אין מחיר, והן לא נספרו.", { n: m.unpriced })}</p>}
                 </td></tr>

@@ -179,7 +179,7 @@ T: Dict[str, Dict[str, str]] = {
 
 
 #: What a stock did on its chart that day (services/situation.py). It takes the
-#: place of the technical signal for everyone who has the stocks of the month.
+#: place of the technical signal for everyone who has the List of 20.
 EVENTS: Dict[str, Dict[str, str]] = {
     "en": {"breaks_support": "fell below its support ({p})", "back_above_support": "back above its support ({p})",
            "touches_support": "touched its support ({p})", "breaks_resistance": "rose above its resistance ({p})",
@@ -428,7 +428,7 @@ async def send_morning_briefs(now: Optional[datetime] = None, only_user: Optiona
     except Exception as exc:
         logger.warning(f"[brief] signals unavailable: {exc}")
 
-    # Whoever has the stocks of the month reads the chart in the new way.
+    # Whoever has the List of 20 reads the chart in the new way.
     from app.services import monthly_list, situation
     async with AsyncSessionLocal() as db:
         opened = await monthly_list.latest(db, published=True) is not None

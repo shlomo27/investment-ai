@@ -265,8 +265,8 @@ async def add_to_watchlist(
             name=name,
             exchange=exchange_enum,
             asset_type=AssetType.STOCK,
-            # The stocks of the month are chosen from the members of the two
-            # indexes, which the weekly loader marks; not from what someone follows.
+            # The List of 20 is chosen from the members of the index, not from
+            # what someone follows.
             in_universe=False,
             is_active_in_pool=False,
             risk_level=RiskLevel.MEDIUM,

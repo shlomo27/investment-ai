@@ -1,5 +1,5 @@
 """An explanation of every stock that someone follows or holds, and of the
-stocks of the month.
+List of 20.
 
 One explanation of a stock serves everybody who reads it. A new one is
 written when there is none, when the company has filed newer statements, when

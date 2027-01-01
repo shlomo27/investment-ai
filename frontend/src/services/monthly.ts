@@ -1,5 +1,5 @@
 /**
- * The stocks of the month, asked for once and shared by the screens: the list
+ * The List of 20, asked for once and shared by the screens: the list
  * itself, and whether this reader has it. Whoever does also gets the new way
  * of reading a chart (what happened, and what followed in the past) in place
  * of the old technical label. Until the list is open that is the admin alone.

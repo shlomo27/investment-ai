@@ -31,7 +31,7 @@ const TABS: Tab[] = [
   { to: "/market", icon: "🌡️", he: "שוק", en: "Market" },
 ];
 
-/** In the place of the signals, for whoever has the stocks of the month. */
+/** In the place of the signals, for whoever has the List of 20. */
 const STOCKS: Tab = { to: "/recommendations", icon: "⭐", he: "מניות", en: "Stocks" };
 
 const MORE: Tab[] = [

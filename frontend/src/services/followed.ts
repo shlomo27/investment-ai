@@ -58,6 +58,12 @@ export function useIsFollowed(symbol: string): boolean {
   return !!useFollowed()?.has(symbol);
 }
 
+/** Those of these stocks that are not followed. Null: not known yet. */
+export function useNotFollowed(names: string[]): string[] | null {
+  const mine = useFollowed();
+  return mine && names.filter((s) => !mine.has(s));
+}
+
 /** Known to follow nothing yet: someone to tell what following is for. */
 export function useFollowsNone(): boolean {
   return useFollowed()?.size === 0;

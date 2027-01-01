@@ -123,7 +123,7 @@ const Dashboard: React.FC = () => {
       <div className="grid grid-cols-3 gap-3">
         {[
           { to: "/watchlist", value: watch === null ? "…" : watched.length, label: t("Following", "במעקב"), cls: "text-white" },
-          newLook ? { to: "/recommendations", value: list?.size ?? "…", label: t("Stocks of the month", "מניות החודש"), cls: "text-white" }
+          newLook ? { to: "/recommendations", value: list?.size ?? "…", label: t("On the List of 20", "ברשימת ה־20"), cls: "text-white" }
             : { to: "/recommendations", value: watch === null ? "…" : entryCount, label: t("Followed, positive on both", "מהמעקב, חיוביות בשניהם"), cls: entryCount > 0 ? "text-green-400" : "text-white" },
           { to: "/recommendations?view=inbox", value: unreadCount ?? 0, label: t("New alerts", "התראות חדשות"), cls: (unreadCount ?? 0) > 0 ? "text-blue-400" : "text-white" },
         ].map((c) => (
@@ -198,7 +198,7 @@ const Dashboard: React.FC = () => {
             <div className="text-center py-8 text-gray-500">
               <p>{t("You are not following any stock yet", "עדיין אינך עוקב אחרי אף מניה")}</p>
               <Link to="/recommendations" className="text-blue-400 text-sm mt-2 block">
-                {newLook ? t("See the stocks of the month and tap Follow", "עבור למניות החודש ולחץ \"עקוב\"")
+                {newLook ? t("Open the List of 20 and tap Follow", "עבור לרשימת ה־20 ולחץ \"עקוב\"")
                   : t("Browse signals and tap Follow", "עבור לסיגנלים ולחץ \"עקוב\"")}
               </Link>
             </div>

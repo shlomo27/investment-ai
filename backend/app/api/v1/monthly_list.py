@@ -2,15 +2,17 @@
 The List of 20, and where stocks stand on their charts.
 GET /monthly-list/, GET /monthly-list/situations, GET /monthly-list/results, and
 for the admin GET /monthly-list/admin, POST /monthly-list/make, POST
-/monthly-list/open, GET /monthly-list/replacement, POST /monthly-list/replace
+/monthly-list/open, GET /monthly-list/replacement, POST /monthly-list/replace.
+POST /monthly-list/follow puts the whole list on the reader's watchlist.
 """
 import re
 from datetime import datetime, timezone
-from typing import Any, Dict
+from typing import Any, Dict, List
 
+import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.background import detach
@@ -20,6 +22,7 @@ from app.db.models.monthly_list import MonthlyList
 from app.db.models.user import User
 from app.services import monthly_list, situation
 
+logger = structlog.get_logger()
 router = APIRouter(prefix="/monthly-list", tags=["List of 20"])
 
 
@@ -34,6 +37,42 @@ async def the_list(user: User = Depends(get_current_active_user), db: AsyncSessi
     """The newest list: all of it for a subscriber, its first five stocks for a
     free account. Before it is open to customers only the admin gets one."""
     return await monthly_list.for_reader(db, user)
+
+
+@router.post("/follow")
+async def follow_all(user: User = Depends(get_current_active_user), db: AsyncSession = Depends(get_db)) -> Dict[str, Any]:
+    """Every stock of the list that this reader does not follow yet, onto their
+    watchlist. For those who may follow as many as they like."""
+    from app.api.v1.watchlist import _known_technical
+    from app.core.entitlements import entitlements_for
+    from app.db.models.asset import Asset
+    from app.db.models.watchlist import Watchlist
+    if entitlements_for(user).watchlist_limit is not None:
+        raise HTTPException(status_code=402, detail={"error": "watchlist_limit_reached"})
+    user_id, names = user.id, [x["symbol"] for x in (await monthly_list.for_reader(db, user))["stocks"]]
+    # One at a time for each reader: a second tap finds what the first one added.
+    await db.execute(select(User.id).where(User.id == user_id).with_for_update())
+    mine = set((await db.execute(select(Watchlist.symbol).where(Watchlist.user_id == user_id, Watchlist.symbol.in_(names)))).scalars())
+    new = [s for s in names if s not in mine]
+    assets = dict((await db.execute(select(Asset.symbol, Asset.id).where(Asset.symbol.in_(new)))).all())
+    known = await _known_technical(db, new)
+    db.add_all([Watchlist(user_id=user_id, symbol=s, asset_id=assets.get(s), alert_on_technical_signal=True, last_technical_analysis=known.get(s),
+                          notes="Followed with the whole list") for s in new])
+    await db.commit()
+    detach(_read_followed(user_id, new))
+    return {"followed": new}
+
+
+async def _read_followed(user_id: int, symbols: List[str]) -> None:
+    """What following a single stock starts, for each of them in turn."""
+    from app.services import explanations
+    from app.workers.in_process_scheduler import refresh_signal_on_follow
+    for s in symbols:
+        await refresh_signal_on_follow(user_id, s)
+        try:
+            await explanations.on_follow(s, user_id)
+        except Exception as exc:
+            logger.warning("[monthly list] not explained after a follow", symbol=s, error=str(exc)[:120])
 
 
 @router.get("/situations")
@@ -52,7 +91,7 @@ async def overview(admin: User = Depends(_admin), db: AsyncSession = Depends(get
         return {"month": None, **await monthly_list.choosing()}
     written = await explanations.newest(db, [x["symbol"] for x in stocks], ok_only=True)
     old = row.rule != monthly_list.RULE
-    return {"month": row.month, "chosen_on": row.chosen_on.isoformat(), "open": row.published_at is not None, "of": row.ranked, "size": len(stocks),
+    return {"month": row.month, "until": row.month if old else monthly_list.until(row.month), "chosen_on": row.chosen_on.isoformat(), "open": row.published_at is not None, "of": row.ranked, "size": len(stocks),
             "explained": len(written), "warned": sum(bool(x["warnings"]) for x in stocks), "replaced": sum(c.reason != "renamed" for c in changes),
             "old_rule": old and row.published_at is None, "stocks": [] if old else [{k: x[k] for k in ("symbol", "name", "grade")} for x in stocks],
             **await monthly_list.choosing()}

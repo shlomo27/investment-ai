@@ -118,6 +118,11 @@ def half_year(day: date) -> str:
     return f"{day.year}-{'01' if day.month < 7 else '07'}"
 
 
+def until(month: str) -> str:
+    """The last month of the half-year that begins with this one."""
+    return f"{month[:5]}{int(month[5:]) + 5:02d}"
+
+
 def next_session(day: date) -> date:
     """The first weekday after a day, and not New Year's. Near enough to know
     which half-year a list is for."""
@@ -175,8 +180,11 @@ class Field:
     grade: Dict[str, float]
 
     def stock(self, s: str, part: int, warnings: Optional[List[str]], since: str) -> Dict[str, Any]:
-        """A stock as it is kept with its list."""
-        return {"symbol": s, "name": self.about[s]["name"], "sector": self.about[s]["sector"], "part": part, "of": len(parts(self.worth)[part]),
+        """A stock as it is kept with its list. `rank`: its place by the grade
+        among the `of` companies of its part."""
+        among = parts(self.worth)[part]
+        return {"symbol": s, "name": self.about[s]["name"], "sector": self.about[s]["sector"], "part": part, "of": len(among),
+                "rank": 1 + sum(self.grade[x] > self.grade[s] for x in among),
                 "grade": round(self.grade[s] * 100), "worth": round(self.worth[s]), "price": round(self.price[s], 2), "since": since, "warnings": warnings}
 
 
@@ -703,9 +711,8 @@ async def for_reader(db, user, now: Optional[datetime] = None) -> Dict[str, Any]
             told.append({"day": c.day.isoformat(), "reason": c.reason, "pct": (c.detail or {}).get("pct"),
                          "out": {"symbol": c.symbol, "name": standing[k]["name"]}, "in": {"symbol": c.stock["symbol"], "name": c.stock["name"]}})
         standing[k] = c.stock
-    first = int(row.month[5:])
     return {
-        "open": row.published_at is not None, "preview": row.published_at is None, "month": row.month, "until": f"{row.month[:5]}{first + 5:02d}",
+        "open": row.published_at is not None, "preview": row.published_at is None, "month": row.month, "until": until(row.month) if row.rule == RULE else row.month,
         "chosen_on": row.chosen_on.isoformat(), "size": len(stocks), "of": row.ranked,
         "stocks": [{**x, "new": x["joined"] >= recent if x.get("joined") else bool(seen) and x["since"] == row.month}
                    for x in as_of_now(stocks[:limit], notes)],

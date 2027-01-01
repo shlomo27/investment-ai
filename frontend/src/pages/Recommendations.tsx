@@ -173,7 +173,7 @@ const Recommendations: React.FC = () => {
 
   const sigWord = (sig?: string) => (sig ? timingLabel(t, sig) : "");
 
-  // Whoever has the stocks of the month gets them in the place of the signals.
+  // Whoever has the List of 20 gets it in the place of the signals.
   // The page opens on them, not on the inbox: a log of what already happened
   // is not what a reader comes for.
   const newLook = useNewLook();
@@ -369,7 +369,7 @@ const Recommendations: React.FC = () => {
     if (triggerType === "PRICE_ALERT") return { label: t("Price", "מחיר"), cls: "bg-orange-900/40 text-orange-300" };
     if (triggerType === "NEWS_ALERT") return { label: t("News", "חדשות"), cls: "bg-purple-900/40 text-purple-300" };
     if (triggerType === "EARNINGS") return { label: t("Earnings", "דוח"), cls: "bg-blue-900/40 text-blue-300" };
-    if (triggerType === "MONTHLY_LIST") return { label: t("Stocks of the month", "מניות החודש"), cls: "bg-blue-900/40 text-blue-300" };
+    if (triggerType === "MONTHLY_LIST") return { label: t("List of 20", "רשימת ה־20"), cls: "bg-blue-900/40 text-blue-300" };
     if (triggerType === "MORNING_BRIEF") return { label: t("Morning update", "עדכון בוקר"), cls: "bg-amber-900/40 text-amber-300" };
     return null;
   };
@@ -377,7 +377,7 @@ const Recommendations: React.FC = () => {
   return (
     <div dir={dir} className="space-y-5">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">{newLook ? t("Stocks of the month", "מניות החודש") : t("AI analyses & signals", "ניתוחי AI וסיגנלים")}</h1>
+        <h1 className="text-2xl font-bold">{newLook ? t("List of 20", "רשימת ה־20") : t("AI analyses & signals", "ניתוחי AI וסיגנלים")}</h1>
         {user?.is_admin && (
           <Link to="/fund" className="text-xs text-gray-400 hover:text-gray-200">
             {t("Dashboard →", "לוח ניהול ←")}
