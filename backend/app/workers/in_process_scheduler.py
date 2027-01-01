@@ -1003,10 +1003,8 @@ async def job_engine_health_check():
     async def _ping_gpt() -> str | None:
         if not (settings.OPENAI_API_KEY or "").strip():
             return None
-        from langchain_openai import ChatOpenAI
-        llm = ChatOpenAI(model=settings.OPENAI_MODEL, api_key=settings.OPENAI_API_KEY,
-                         max_tokens=8, temperature=0)
-        await llm.ainvoke("ping")
+        from app.services.translation.service import ask
+        await ask("Translate into Hebrew. Return only the translation.", "ping")
         return "ok"
 
     async def _ping_gemini() -> str | None:

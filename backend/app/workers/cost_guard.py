@@ -65,12 +65,13 @@ def was_paid(result: dict) -> bool:
 
 
 # ─── The month's bill ─────────────────────────────────────────────────────────
-#: USD per million tokens, in and out. Claude's from its price page, December
+#: USD per million tokens, in and out, from the makers' price pages, December
 #: 2026. A model that is not listed is counted at the dearest.
 PRICES = {
     "claude-sonnet-4-6": (3.0, 15.0),
     "claude-haiku-4-5": (1.0, 5.0),
     "gpt-4o-mini": (0.15, 0.60),
+    "gpt-6-luna": (0.10, 0.50),
     "gemini-2.5-flash": (0.30, 2.50),
 }
 _MONTH_KEY = "investment_ai:ai_spend:"  # + YYYY-MM, a hash: what for → USD

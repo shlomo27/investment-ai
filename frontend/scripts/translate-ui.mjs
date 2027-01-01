@@ -20,7 +20,7 @@ import path from "node:path";
 
 const SRC = "src";
 const STRINGS = "src/i18n/strings.ts";
-const MODEL = process.env.OPENAI_MODEL || "gpt-4o-mini";
+const MODEL = process.env.TRANSLATION_MODEL || "gpt-6-luna";
 
 const LANGUAGE_NAMES = {
   fr: "French", es: "Spanish", de: "German", "pt-BR": "Brazilian Portuguese",
@@ -70,6 +70,7 @@ async function translateBatch(keys, lang) {
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({
       model: MODEL,
+      reasoning_effort: "none",  // with it on, a temperature is an error
       temperature: 0.1,
       response_format: { type: "json_object" },
       messages: [

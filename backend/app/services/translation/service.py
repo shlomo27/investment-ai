@@ -151,6 +151,27 @@ def _system_prompt(
     )
 
 
+async def ask(system: str, text: str) -> str:
+    """One question to the translation model. Raises when it fails."""
+    from openai import AsyncOpenAI, BadRequestError
+    from app.workers.cost_guard import record_usage
+
+    model = settings.TRANSLATION_MODEL
+    client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
+    wanted = dict(model=model, timeout=45, messages=[{"role": "system", "content": system}, {"role": "user", "content": text}])
+    try:
+        # Translation is not a reasoning task. With its reasoning off the model
+        # also takes a temperature; with it on, a temperature is an error.
+        resp = await client.chat.completions.create(**wanted, temperature=0.1, extra_body={"reasoning_effort": "none"})
+    except BadRequestError as e:
+        # Another model may know neither setting. Plain is better than nothing.
+        logger.warning("The translation model refused its settings", model=model, error=str(e)[:200])
+        resp = await client.chat.completions.create(**wanted)
+    if resp.usage:
+        await record_usage("translation", model, resp.usage.prompt_tokens, resp.usage.completion_tokens)
+    return (resp.choices[0].message.content or "").strip()
+
+
 async def _translate_one(
     text: str,
     target: str,
@@ -162,32 +183,13 @@ async def _translate_one(
     if lang is None:
         return None
 
-    api_key = settings.OPENAI_API_KEY
-    if not api_key:
+    if not settings.OPENAI_API_KEY:
         logger.warning("Translation skipped — OPENAI_API_KEY is not set")
         return None
 
     try:
-        from openai import AsyncOpenAI
-
-        client = AsyncOpenAI(api_key=api_key)
         async with _CONCURRENCY:
-            resp = await client.chat.completions.create(
-                # Translation is not a reasoning task; the cheap model is
-                # the right one and keeps the per-language cost near zero.
-                model=settings.OPENAI_MODEL or "gpt-4o-mini",
-                messages=[
-                    {"role": "system", "content": _system_prompt(lang.english_name, company, symbol)},
-                    {"role": "user", "content": text},
-                ],
-                temperature=0.1,
-                timeout=45,
-            )
-        if resp.usage:
-            from app.workers.cost_guard import record_usage
-            await record_usage("translation", settings.OPENAI_MODEL or "gpt-4o-mini", resp.usage.prompt_tokens, resp.usage.completion_tokens)
-        out = (resp.choices[0].message.content or "").strip()
-        return out or None
+            return await ask(_system_prompt(lang.english_name, company, symbol), text) or None
     except Exception as e:
         logger.warning("Translation call failed", target=target, error=str(e))
         return None

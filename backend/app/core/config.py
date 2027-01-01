@@ -71,8 +71,12 @@ class Settings(BaseSettings):
     CLAUDE_MODEL: str = "claude-sonnet-4-6"
     CLAUDE_MAX_TOKENS: int = 8192  # fundamental JSON (scenarios+thesis_breakers+moat) truncated at 4096
 
-    # OpenAI / GPT (News Analyst)
+    # OpenAI / GPT
     OPENAI_API_KEY: str = ""
+    TRANSLATION_MODEL: str = "gpt-6-luna"
+    # Only the news reader of the old committee, which is switched off. OpenAI
+    # closes this model on 14 January 2027; before the committee is ever used
+    # again its reader needs another one, and another way to ask it.
     OPENAI_MODEL: str = "gpt-4o-mini"
 
     # Google Gemini (Macro Context)
