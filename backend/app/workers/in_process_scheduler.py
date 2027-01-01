@@ -12,7 +12,7 @@ Schedule (Asia/Jerusalem timezone):
   Daily     07:45  — earnings_reminders    (warns holders/watchers a followed stock reports within 2 days)
   Tuesday   08:00  — pre_screener          (momentum-score universe → refresh active pool: top 80 LONG + 20 SHORT)
   Every 30min      — ta_scan               (TA for all master-list stocks — free, no Claude)
-  Every 30min      — news_watcher          (news+social for master-list stocks → alerts to holders)
+  Every 30min      — news_watcher          (news of followed stocks → whoever follows; of the List of 20 → also the owner)
   Every 30min      — digest_sender         (batched external alerts for digest-mode users)
   Wednesday 09:00  — weekly_full_scan      (full Claude AI on ~100 active pool stocks — keeps recs fresh)
   Daily     12:00  — quarterly_scan_batch  (75 stocks/day when quarterly scan is active)

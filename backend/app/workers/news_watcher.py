@@ -10,6 +10,10 @@ Every 30 minutes, for each stock someone holds or follows:
   4. The sentence goes to those who hold the stock and to those who follow it
      with alerts on, at most three news alerts a day each.
 
+The stocks of the List of 20 are read too, once a day when nobody follows
+them. Something bad and big that happened to one of them is told to the owner,
+who can replace it before the next choice.
+
 What cannot wait half an hour, posts on X and moves of the price, is watched
 by quick_watcher.py, which asks the same questions with the functions here.
 """
@@ -27,6 +31,10 @@ PER_USER_DAY = 3
 #: After its news was read a stock rests, and the headlines of the time are
 #: read together: some stocks have a new one in every pass.
 _REST_SECONDS = 3 * 3600 - 300
+#: A stock that is read only because it is on the List of 20 rests a day, and
+#: then more headlines are read together.
+_LIST_REST_SECONDS = 86400 - 900
+_AT_ONCE, _LIST_AT_ONCE = 25, 60
 #: What was told about a stock is remembered this long: the same story comes
 #: back for days, from one publisher after another.
 _TOLD_SECONDS = 7 * 86400
@@ -155,9 +163,9 @@ def _lines(articles: list) -> str:
     return "\n".join(f"{i}. [{a['published']:%d %b %H:%M}, {a['source']}] {a['title']}" for i, a in enumerate(articles, 1))
 
 
-async def find_event(symbol: str, name: str, articles: list, told: list, on_x: bool = False) -> dict:
+async def find_event(symbol: str, name: str, articles: list, told: list, on_x: bool = False, most: int = _AT_ONCE) -> dict:
     """{"article", "action", "size"} of what happened to the company, or {}."""
-    shown = articles[:25]
+    shown = articles[:most]
     said = await _ask(_READER, (_JUDGE_X if on_x else _JUDGE).format(name=name, symbol=symbol, told=_told_text(told), headlines=_lines(shown)), 100)
     try:
         which = int(said.get("event") or 0)
@@ -273,26 +281,61 @@ async def _count_alert(redis_client, user_id: int) -> None:
     await redis_client.expire(key, 2 * 86400)
 
 
-async def _read_stock(symbol: str, name: str, exchange: str, redis_client, notifier) -> int:
+async def _read_stock(symbol: str, name: str, exchange: str, redis_client, notifier, listed: bool = False) -> int:
     """Read one stock's unread headlines, and tell if something happened.
-    Returns how many people were told."""
+    Returns how many people were told. `listed`: it is on the List of 20, so
+    it is read for the owner as well, also when nobody follows it."""
     from app.services.news.news_scanner import mark_read, unread
 
-    rest_key = f"investment_ai:news_rests:{symbol}"
-    if await redis_client.exists(rest_key):
-        return 0
     recipient_ids = await _get_recipient_ids(symbol)
-    if not recipient_ids:
+    if not recipient_ids and not listed:
+        return 0
+    # Two rests, so that whoever starts to follow a stock does not wait a day.
+    rest_key = f"investment_ai:news_rests:{symbol}" if recipient_ids else f"investment_ai:list_news_rests:{symbol}"
+    if await redis_client.exists(rest_key):
         return 0
     articles = await unread(symbol, name, redis_client)
     if not articles:
+        if not recipient_ids:
+            await redis_client.set(rest_key, "1", ex=_REST_SECONDS)
         return 0
 
     told = await _told_before(redis_client, symbol)
-    event = await find_event(symbol, name, articles, told)
+    event = await find_event(symbol, name, articles, told, most=_AT_ONCE if recipient_ids else _LIST_AT_ONCE)
     await mark_read(symbol, articles, redis_client)
-    await redis_client.set(rest_key, "1", ex=_REST_SECONDS)
-    return await alert(symbol, name, exchange, event, told, recipient_ids, redis_client, notifier)
+    await redis_client.set(rest_key, "1", ex=_REST_SECONDS if recipient_ids else _LIST_REST_SECONDS)
+    count = await alert(symbol, name, exchange, event, told, recipient_ids, redis_client, notifier)
+    if listed:
+        await warn_owner(symbol, name, event, told, redis_client)
+    return count
+
+
+async def warn_owner(symbol: str, name: str, event: dict, told: list, redis_client) -> bool:
+    """Something bad and big happened to a company on the List of 20. Those
+    who follow it were told like of any other stock; the owner is asked
+    whether it is to be replaced. At most once a day for a stock."""
+    import html
+    from app.core.config import public_site_url
+    from app.services.notifications.telegram_service import get_telegram_service
+    if not event or event["action"] != "SELL" or event["size"] != "HIGH":
+        return False
+    once = f"investment_ai:list_news_told:{symbol}"
+    if await redis_client.exists(once):
+        return False
+    article, text = event["article"], event.get("text")
+    if not text:
+        text = await tell(symbol, name, article, told)
+        if not text:
+            return False
+        await remember(redis_client, symbol, told, "SELL", "HIGH", article["title"])
+    await redis_client.set(once, "1", ex=86400)
+    await get_telegram_service().send_admin_alert(
+        f"📰 <b>חדשה רעה על {symbol}, שנמצאת ברשימת ה־20</b>\n{html.escape(text)}\n"
+        f'<a href="{html.escape(article["url"])}">{html.escape(article["source"])}</a>\n\n'
+        "בדרך כלל לא צריך לעשות כלום: הרשימה נבחרת מחדש בינואר וביולי. "
+        f'אם זה באמת חמור, אפשר <a href="{public_site_url()}/fund?replace={symbol}">להחליף אותה עכשיו</a>.')
+    logger.info(f"[news_watcher] {symbol}: the owner was told: {article['title'][:120]}")
+    return True
 
 
 async def _with_context(symbol: str, exchange: str, action: str, size: str, text: str) -> tuple[str, dict, dict]:
@@ -351,6 +394,7 @@ async def alert(symbol: str, name: str, exchange: str, event: dict, told: list, 
     if not text:
         logger.info(f"[news_watcher] {symbol}: nothing to tell in '{article['title'][:100]}'")
         return 0
+    event["text"] = text  # for the owner, who is told the same when the stock is on the List of 20
 
     source = {"title": article["title"], "source": article["source"], "url": article["url"]}
     # Shown under the message in Telegram, instead of a call to open the app.
@@ -395,6 +439,20 @@ async def followed_stocks() -> dict:
     return {s: (known.get(s, (s, ""))[0] or s, known.get(s, ("", "NASDAQ"))[1]) for s in symbols}
 
 
+async def listed_stocks() -> dict:
+    """{symbol: (name, exchange)} of the List of 20 as it stands."""
+    from app.core.database import AsyncSessionLocal
+    from app.db.models.asset import Asset
+    from app.services import monthly_list
+    from sqlalchemy import select
+    async with AsyncSessionLocal() as db:
+        row, stocks, _ = await monthly_list.current(db)
+        if row is None or row.rule != monthly_list.RULE:
+            return {}
+        traded = {s: e.value for s, e in (await db.execute(select(Asset.symbol, Asset.exchange).where(Asset.symbol.in_([x["symbol"] for x in stocks])))).all()}
+    return {x["symbol"]: (x["name"], traded.get(x["symbol"], "NASDAQ")) for x in stocks}
+
+
 async def _run_news_watch() -> dict:
     from app.core.config import settings
     from app.services.notifications.service import NotificationService
@@ -408,15 +466,20 @@ async def _run_news_watch() -> dict:
 
     redis_client = aioredis.from_url(settings.REDIS_URL)
     notifier = NotificationService()
-    symbols = await followed_stocks()
+    try:
+        listed = await listed_stocks()
+    except Exception as exc:
+        logger.error(f"[news_watcher] the List of 20 was not read: {exc}")
+        listed = {}
+    symbols = listed | await followed_stocks()
     if not symbols:
-        logger.info("[news_watcher] nothing to watch: nobody holds or follows a stock")
+        logger.info("[news_watcher] nothing to watch: no list, and nobody holds or follows a stock")
 
     logger.info(f"[news_watcher] Watching {len(symbols)} symbols")
     symbols_alerted = down = 0
     for symbol, (name, exchange) in symbols.items():
         try:
-            symbols_alerted += bool(await _read_stock(symbol, name, exchange, redis_client, notifier))
+            symbols_alerted += bool(await _read_stock(symbol, name, exchange, redis_client, notifier, listed=symbol in listed))
             down = 0
         except NewsEngineDown as exc:
             logger.warning(f"[news_watcher] {symbol}: news engine down: {exc}")
