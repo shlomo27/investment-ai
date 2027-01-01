@@ -96,6 +96,9 @@ def figures(facts: dict, today: Optional[date] = None) -> Optional[Dict[str, Any
         "income": out["net_income_ttm"], "issued": out["share_count_change_pct"],
         "equity": cf._first(facts, ("StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"), date.fromisoformat(out["as_of"])),
         "profit": None if money else cash_profit(facts, out), "cash": None if money else out["fcf_ttm"],
+        # Not graded. What else the contestants are told (services/contest.py).
+        "sales": out["revenue_ttm"], "growth": out["quarters"][-1]["revenue_yoy_pct"] if out["quarters"] else None,
+        "debt": None if money else out["net_debt_to_ebitda"], "dividends": out["dividends_ttm"],
     }
 
 

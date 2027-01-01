@@ -154,11 +154,12 @@ TWINS = {"GOOG": "GOOGL", "FOX": "FOXA", "NWS": "NWSA"}
 
 
 async def members(r) -> Dict[str, Dict[str, str]]:
-    """The companies of the index, one listing of each: symbol -> name, sector.
-    When they cannot be read, those of the last time within two months."""
+    """The companies of the index, one listing of each: symbol -> name, sector
+    and the day on which it was added. When they cannot be read, those of the
+    last time within two months."""
     import json
     from app.workers.universe_loader import _fetch_sp500
-    got = {x["symbol"]: {"name": x["name"], "sector": x["sector"]} for x in await asyncio.to_thread(_fetch_sp500)}
+    got = {x["symbol"]: {"name": x["name"], "sector": x["sector"], "added": x.get("added")} for x in await asyncio.to_thread(_fetch_sp500)}
     if not 480 <= len(got) <= 520:
         raw = await r.get(_MEMBERS)
         if not raw:
@@ -173,7 +174,7 @@ async def members(r) -> Dict[str, Dict[str, str]]:
 class Field:
     """The companies of the index as they stood at the end of a session."""
     day: str
-    about: Dict[str, Dict[str, str]]                # name, sector, exchange
+    about: Dict[str, Dict[str, Any]]                # name, sector, exchange, added
     price: Dict[str, float]
     known: Dict[str, Optional[Dict[str, Any]]]      # what each has filed (services/economy.py)
     worth: Dict[str, float]
@@ -212,7 +213,7 @@ async def field(now: Optional[datetime] = None, days_old: float = 1.5) -> Field:
     async with AsyncSessionLocal() as db:
         ours = {s: (sector, exchange) for s, sector, exchange in (await db.execute(select(Asset.symbol, Asset.sector, Asset.exchange).where(
             Asset.symbol.in_(list(index)), Asset.asset_type == AssetType.STOCK))).all()}
-    about = {s: {"name": x["name"], "exchange": ours[s][1].value,
+    about = {s: {"name": x["name"], "exchange": ours[s][1].value, "added": x.get("added"),
                  "sector": x["sector"] if x["sector"] != "Other" else SECTORS.get((ours[s][0] or "").lower(), ours[s][0] or "Other")}
              for s, x in index.items() if s in ours}
     # As far back as a share count can be from: economy.COUNT_DAYS.
@@ -884,22 +885,28 @@ async def results(db) -> Dict[str, Any]:
         return _kept["answer"]
 
 
-async def _count(rows, changes=()) -> Dict[str, Any]:
-    from app.services.duel import load_prices
+def as_lists(rows, changes=()) -> List[Dict[str, Any]]:
+    """What was stored, as month_by_month takes it."""
     after = lambda x, day: max(day, last_missed(x.created_at)).isoformat()  # noqa: E731
-    lists = [{"month": x.month, "after": after(x, x.chosen_on), "stocks": x.stocks,
-              "changes": [{"after": after(c, c.day), "symbol": c.symbol, "stock": c.stock, "costs": c.reason != "renamed"} for c in changes if c.month == x.month]}
-             for x in rows]
-    if not lists:
-        return month_by_month([], {"SPY": _Nothing})
-    # Every stock that was ever on a list, and the last day on which its ticker was its own there.
+    return [{"month": x.month, "after": after(x, x.chosen_on), "stocks": x.stocks,
+             "changes": [{"after": after(c, c.day), "symbol": c.symbol, "stock": c.stock, "costs": c.reason != "renamed"} for c in changes if c.month == x.month]}
+            for x in rows]
+
+
+async def bars_of(several: Iterable[List[Dict[str, Any]]]) -> Dict[str, Any]:
+    """The prices of every stock that was ever on one of these lists, and the
+    index, from before the first of them on."""
+    from app.services.duel import load_prices
+    # The last day on which its ticker was its own there, and "" for one that is still held.
     asof: Dict[str, str] = {}
-    for n, x in enumerate(lists):
-        until = lists[n + 1]["after"] if n + 1 < len(lists) else None
-        for stock in (*x["stocks"], *(c["stock"] for c in x["changes"])):
-            left = next((c["after"] for c in x["changes"] if c["symbol"] == stock["symbol"]), until)
-            asof[stock["symbol"]] = left or ""
-    span = (date.today() - rows[0].chosen_on).days + 15
+    for lists in several:
+        for n, x in enumerate(lists):
+            until = lists[n + 1]["after"] if n + 1 < len(lists) else ""
+            for stock in (*x["stocks"], *(c["stock"] for c in x["changes"])):
+                s, left = stock["symbol"], next((c["after"] for c in x["changes"] if c["symbol"] == stock["symbol"]), until)
+                asof[s] = max(left, asof.get(s, left)) if left and asof.get(s, left) else ""
+    first = min(x["after"] for lists in several for x in lists[:1])
+    span = (date.today() - date.fromisoformat(first)).days + 20
     bars = await load_prices(sorted(asof), span)
     gone = {s: day for s, day in asof.items() if s not in bars and day}
     if gone:
@@ -907,7 +914,12 @@ async def _count(rows, changes=()) -> Dict[str, Any]:
             bars = {**await load_prices(list(gone), span, asof=gone), **bars}
         except Exception as exc:  # shown as stocks without a price
             logger.info("[monthly list] no prices under the old names", symbols=list(gone), error=str(exc)[:120])
-    return month_by_month(lists, bars, datetime.now(timezone.utc).date())
+    return bars
+
+
+async def _count(rows, changes=()) -> Dict[str, Any]:
+    lists = as_lists(rows, changes)
+    return month_by_month(lists, await bars_of([lists]) if lists else {"SPY": _Nothing}, datetime.now(timezone.utc).date())
 
 
 async def results_for(db, user) -> Optional[Dict[str, Any]]:

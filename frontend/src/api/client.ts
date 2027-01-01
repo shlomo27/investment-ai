@@ -739,6 +739,19 @@ export const monthlyApi = {
   replacement: async (symbol: string): Promise<Replacement | { preparing: true }> =>
     (await api.get("/monthly-list/replacement", { params: { symbol }, timeout: 60000 })).data,
   replace: async (symbol: string, by: string): Promise<void> => { await api.post("/monthly-list/replace", { symbol, by }, { timeout: 60000 }); },
+  contest: async (): Promise<Contest> => (await api.get("/monthly-list/contest", { timeout: 120000 })).data,
+  /** Asks those who have not chosen for this month. */
+  contestAgain: async (): Promise<void> => { await api.post("/monthly-list/contest"); },
+};
+
+/** What someone's 20 stocks made since a day, and the index since then, in %. */
+type Standing = { key: string; since: string | null; ours: number; index: number; lead: number; won: number; closed: number };
+/** The AI models that choose stocks beside the list: backend services/contest.py. */
+export type Contest = {
+  since: string | null; month: string; choosing: boolean; list: Standing | null;
+  players: Array<Standing & { name: string; model: string | null; month: string; market: string | null; usd: number;
+    stocks: Array<{ symbol: string; name: string; why: string; new: boolean; /** This month, in %. */ made: number | null }> }>;
+  waiting: Array<{ key: string; name: string; /** It is asked again by itself. */ can: boolean; /** What went wrong, "no key" or "budget". */ why: string | null }>;
 };
 
 // ─── Quick alerts, for the admin ──────────────────────────────────────────────

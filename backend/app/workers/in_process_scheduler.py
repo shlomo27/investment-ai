@@ -1777,6 +1777,14 @@ def create_scheduler(sync_db_url: str) -> AsyncIOScheduler:
         id="scheduled_weekly_filings",
         replace_existing=True,
     )
+    # Does something only until every contestant has chosen for the month.
+    from app.services.contest import job_contest
+    scheduler.add_job(
+        job_contest,
+        CronTrigger(hour="7,9,11", minute=50, timezone="Asia/Jerusalem"),
+        id="scheduled_contest",
+        replace_existing=True,
+    )
 
     # Posts on X and moves of the price, what cannot wait half an hour. A pass
     # that was missed is of no use later, so it is not made up for.
@@ -1984,6 +1992,7 @@ KNOWN_JOB_IDS = {
     "scheduled_monthly_list",
     "scheduled_monthly_announce",
     "scheduled_weekly_filings",
+    "scheduled_contest",
     "scheduled_quarterly_scan_batch",
     "scheduled_quarterly_recovery",
     "scheduled_digest_sender",

@@ -2,7 +2,8 @@
 The List of 20, and where stocks stand on their charts.
 GET /monthly-list/, GET /monthly-list/situations, GET /monthly-list/results, and
 for the admin GET /monthly-list/admin, POST /monthly-list/make, POST
-/monthly-list/open, GET /monthly-list/replacement, POST /monthly-list/replace.
+/monthly-list/open, GET /monthly-list/replacement, POST /monthly-list/replace. GET
+/monthly-list/contest is how the AI models do that choose stocks beside it.
 POST /monthly-list/follow puts the whole list on the reader's watchlist.
 """
 import re
@@ -18,9 +19,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.background import detach
 from app.core.database import get_db
 from app.core.security import get_current_active_user
+from app.db.models.contest import ContestPick
 from app.db.models.monthly_list import MonthlyList
 from app.db.models.user import User
-from app.services import monthly_list, situation
+from app.services import contest, monthly_list, situation
 
 logger = structlog.get_logger()
 router = APIRouter(prefix="/monthly-list", tags=["List of 20"])
@@ -165,3 +167,19 @@ async def set_open(request: OpenRequest, admin: User = Depends(_admin), db: Asyn
         row.published_at = datetime.now(timezone.utc)
     await db.commit()
     return {"open": request.open}
+
+
+@router.get("/contest")
+async def contest_(_: User = Depends(_admin), db: AsyncSession = Depends(get_db)) -> Dict[str, Any]:
+    """How the contestants do, and who has not chosen for this month."""
+    month = contest.month_of()
+    done = list((await db.execute(select(ContestPick.player).where(ContestPick.month == month))).scalars())
+    return {**await contest.standings(db), "month": month, "choosing": await contest.choosing(),
+            "waiting": [{"key": p, "name": contest.PLAYERS[p][0], **x} for p, x in (await contest.waiting(month, done)).items()]}
+
+
+@router.post("/contest")
+async def contest_again(_: User = Depends(_admin)) -> Dict[str, Any]:
+    """Asks those who have not chosen for this month. Returns at once."""
+    detach(contest.try_again())
+    return {"ok": True}

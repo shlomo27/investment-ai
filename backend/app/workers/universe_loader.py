@@ -223,8 +223,10 @@ def _fetch_sp500() -> list[dict]:
             symbol = str(row.get("Symbol", "")).strip().replace(".", "-")
             name   = str(row.get("Security", "")).strip()
             sector = str(row.get("GICS Sector", "")).strip()
+            added = str(row.get("Date added", ""))[:10]
             if symbol and name and symbol != "nan":
-                results.append({"symbol": symbol, "name": name, "sector": sector or "Other", "cap_tier": "LARGE"})
+                results.append({"symbol": symbol, "name": name, "sector": sector or "Other", "cap_tier": "LARGE",
+                                "added": added if added[4:5] == added[7:8] == "-" else None})
         logger.info(f"Fetched {len(results)} S&P 500 constituents")
         return results
     except Exception as e:
