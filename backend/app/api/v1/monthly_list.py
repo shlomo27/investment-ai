@@ -1,7 +1,8 @@
 """
-The stocks of the month, and where stocks stand on their charts.
+The List of 20, and where stocks stand on their charts.
 GET /monthly-list/, GET /monthly-list/situations, GET /monthly-list/results, and
-for the admin GET /monthly-list/admin, POST /monthly-list/make, POST /monthly-list/open
+for the admin GET /monthly-list/admin, POST /monthly-list/make, POST
+/monthly-list/open, GET /monthly-list/replacement, POST /monthly-list/replace
 """
 import re
 from datetime import datetime, timezone
@@ -19,7 +20,7 @@ from app.db.models.monthly_list import MonthlyList
 from app.db.models.user import User
 from app.services import monthly_list, situation
 
-router = APIRouter(prefix="/monthly-list", tags=["Stocks of the month"])
+router = APIRouter(prefix="/monthly-list", tags=["List of 20"])
 
 
 def _admin(user: User = Depends(get_current_active_user)) -> User:
@@ -46,14 +47,46 @@ async def situations(symbols: str = Query(..., max_length=900), user: User = Dep
 async def overview(admin: User = Depends(_admin), db: AsyncSession = Depends(get_db)) -> Dict[str, Any]:
     """The newest list, whether customers see it, and how much of it is explained."""
     from app.services import explanations
-    row = await monthly_list.latest(db)
+    row, stocks, changes = await monthly_list.current(db)
     if row is None:
         return {"month": None, **await monthly_list.choosing()}
-    names = [x["symbol"] for x in row.stocks]
-    written = await explanations.newest(db, names, ok_only=True)
-    return {"month": row.month, "chosen_on": row.chosen_on.isoformat(), "open": row.published_at is not None, "of": row.ranked,
-            "size": len(names), "explained": len(written), "warned": sum(bool(x["warnings"]) for x in row.stocks),
-            "old_rule": row.rule != monthly_list.RULE and row.published_at is None, **await monthly_list.choosing()}
+    written = await explanations.newest(db, [x["symbol"] for x in stocks], ok_only=True)
+    old = row.rule != monthly_list.RULE
+    return {"month": row.month, "chosen_on": row.chosen_on.isoformat(), "open": row.published_at is not None, "of": row.ranked, "size": len(stocks),
+            "explained": len(written), "warned": sum(bool(x["warnings"]) for x in stocks), "replaced": sum(c.reason != "renamed" for c in changes),
+            "old_rule": old and row.published_at is None, "stocks": [] if old else [{k: x[k] for k in ("symbol", "name", "grade")} for x in stocks],
+            **await monthly_list.choosing()}
+
+
+@router.get("/replacement")
+async def replacement(symbol: str = Query(..., max_length=10), admin: User = Depends(_admin)) -> Dict[str, Any]:
+    """Which stock would take the place of this one. {"preparing": true} while
+    the prices of the whole index are fetched for it: ask again."""
+    try:
+        got = await monthly_list.propose(symbol.upper())
+    except monthly_list.CannotReplace as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    if got is None:
+        detach(monthly_list.prepare())
+        return {"preparing": True}
+    return got
+
+
+class ReplaceRequest(BaseModel):
+    symbol: str
+    by: str
+
+
+@router.post("/replace")
+async def replace(request: ReplaceRequest, admin: User = Depends(_admin)) -> Dict[str, Any]:
+    """Put the stock that was shown in the place of this one. Customers who see
+    the list are told, and the next morning it counts."""
+    try:
+        stock = await monthly_list.replace(request.symbol.upper(), "owner", by=request.by.upper())
+    except monthly_list.CannotReplace as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    detach(monthly_list.after_replacing())
+    return {"replaced": True, "in": {k: stock[k] for k in ("symbol", "name", "grade")}}
 
 
 @router.get("/results")
@@ -71,7 +104,7 @@ async def results(user: User = Depends(get_current_active_user), db: AsyncSessio
 
 @router.post("/make")
 async def make(admin: User = Depends(_admin)) -> Dict[str, Any]:
-    """Choose this month's stocks now, if that was not done yet. Free."""
+    """Choose the half-year's list now, if that was not done yet. Free."""
     detach(monthly_list.job_monthly_list())
     return {"started": True}
 
@@ -83,7 +116,7 @@ class OpenRequest(BaseModel):
 @router.post("/open")
 async def set_open(request: OpenRequest, admin: User = Depends(_admin), db: AsyncSession = Depends(get_db)) -> Dict[str, Any]:
     """Show the list to customers, or take it away again. Once it is shown, the
-    next months' lists are too, and each is announced to them."""
+    next lists are too, and each is announced to them."""
     row = await monthly_list.latest(db)
     if row is None:
         raise HTTPException(status_code=409, detail="no list yet")

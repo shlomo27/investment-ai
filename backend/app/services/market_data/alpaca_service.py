@@ -6,8 +6,8 @@ Alpaca Markets Service
   Set ALPACA_PAPER=true (default) for paper trading.
 """
 import asyncio
-from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional, Tuple
 import structlog
 import httpx
 
@@ -120,8 +120,8 @@ class AlpacaService:
             logger.debug("Alpaca asset name error", symbol=symbol, error=str(e))
         return None
 
-    async def _actions(self, symbols: List[str], types: str, day) -> Dict[str, List[Dict[str, Any]]]:
-        """What Alpaca calls corporate actions, of a day, by kind."""
+    async def _actions(self, symbols: List[str], types: str, day, until=None) -> Dict[str, List[Dict[str, Any]]]:
+        """What Alpaca calls corporate actions, of a day or up to another, by kind."""
         headers = self._headers()
         if not headers or not symbols:
             return {}
@@ -132,7 +132,7 @@ class AlpacaService:
                 token = None
                 while True:
                     params = {"symbols": ",".join(names[i:i + 100]), "types": types,
-                              "start": str(day), "end": str(day), "limit": 1000}
+                              "start": str(day), "end": str(until or day), "limit": 1000}
                     if token:
                         params["page_token"] = token
                     resp = await client.get(f"{DATA_BASE[:-3]}/v1/corporate-actions", params=params)
@@ -165,6 +165,20 @@ class AlpacaService:
         actions = await self._actions(symbols, "spin_off", day)
         return {spelled[a["source_symbol"]] for a in actions.get("spin_offs") or []
                 if a.get("ex_date") == str(day) and a.get("source_symbol") in spelled}
+
+    async def fate(self, symbol: str, last: str, today: str) -> Tuple[Optional[str], Optional[str]]:
+        """What became of a stock that has not traded since its `last` day:
+        ("renamed", its new ticker), ("bought", None), ("stopped", None) for one
+        that was struck off, or (None, None) when nobody says."""
+        name = symbol.replace("-", ".")
+        actions = await self._actions([symbol], "name_change,cash_merger,stock_merger,stock_and_cash_merger,worthless_removal", last,
+                                      date.fromisoformat(today) + timedelta(days=5))
+        for a in actions.get("name_changes") or []:
+            if a.get("old_symbol") == name and a.get("new_symbol") not in (None, "", name):
+                return "renamed", str(a["new_symbol"]).replace(".", "-")
+        if any(a.get("acquiree_symbol") == name for kind in ("cash_mergers", "stock_mergers", "stock_and_cash_mergers") for a in actions.get(kind) or []):
+            return "bought", None
+        return ("stopped", None) if any(a.get("symbol") == name for a in actions.get("worthless_removals") or []) else (None, None)
 
     async def get_bars_multi(
         self, symbols: List[str], timeframe: str = "1Day", days: int = 200, adjustment: str = "split",

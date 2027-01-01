@@ -1755,11 +1755,12 @@ def create_scheduler(sync_db_url: str) -> AsyncIOScheduler:
         replace_existing=True,
     )
 
-    # The stocks of the month: chosen on the morning after a month's first
-    # session. Tried hourly until noon in case the prices are late, and does
-    # nothing once the month has its list. Then customers are told, each in
-    # the daytime of their part of the world.
-    from app.services.monthly_list import job_announce, job_monthly_list
+    # The List of 20: chosen by the last prices before January and before July,
+    # and watched after every session in between. Hourly until noon in case the
+    # prices are late; what was done is not done twice. Customers are told of it
+    # in the daytime of their part of the world.
+    from app.services.monthly_list import job_monthly_list, job_weekly_filings
+    from app.services.monthly_list_messages import job_announce
     scheduler.add_job(
         job_monthly_list,
         CronTrigger(day_of_week="tue-sat", hour="6-11", minute=20, timezone="Asia/Jerusalem"),
@@ -1770,6 +1771,12 @@ def create_scheduler(sync_db_url: str) -> AsyncIOScheduler:
         job_announce,
         CronTrigger(minute=6),
         id="scheduled_monthly_announce",
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        job_weekly_filings,
+        CronTrigger(day_of_week="sun", hour=9, minute=14, timezone="Asia/Jerusalem"),
+        id="scheduled_weekly_filings",
         replace_existing=True,
     )
 
@@ -1978,6 +1985,7 @@ KNOWN_JOB_IDS = {
     "scheduled_explanations",
     "scheduled_monthly_list",
     "scheduled_monthly_announce",
+    "scheduled_weekly_filings",
     "scheduled_quarterly_scan_batch",
     "scheduled_quarterly_recovery",
     "scheduled_digest_sender",

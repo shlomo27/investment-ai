@@ -29,6 +29,7 @@ HEADERS = {"User-Agent": "Mozilla/5.0"}
 COOKIE_URL = "https://fc.yahoo.com"
 CRUMB_URL = "https://query1.finance.yahoo.com/v1/test/getcrumb"
 SUMMARY_URL = "https://query2.finance.yahoo.com/v10/finance/quoteSummary/{symbol}"
+QUOTE_URL = "https://query1.finance.yahoo.com/v7/finance/quote"
 SEARCH_URL = "https://query2.finance.yahoo.com/v1/finance/search"
 REDIS_KEY = "investment_ai:yahoo:identity"
 KEEP_SECONDS = 14 * 86400
@@ -143,6 +144,25 @@ def summary(symbol: str, modules: str) -> Optional[Dict[str, Any]]:
             logger.warning("Yahoo summary refused", symbol=symbol, status=r.status_code)
         return None
     return None
+
+
+def market_caps(symbols: List[str]) -> Dict[str, float]:
+    """What companies are worth on the market in dollars, all classes of their
+    shares together. Blocking: call it in a thread. Empty, or without some of
+    them, when Yahoo does not answer."""
+    out: Dict[str, float] = {}
+    for i in range(0, len(symbols), 100):
+        with _lock:
+            who = _open()
+        if who is None:
+            break
+        try:
+            r = who[0].get(QUOTE_URL, params={"symbols": ",".join(symbols[i:i + 100]), "fields": "marketCap", "crumb": who[1]}, timeout=20)
+            r.raise_for_status()
+            out.update({q["symbol"]: float(q["marketCap"]) for q in (r.json().get("quoteResponse") or {}).get("result") or [] if q.get("marketCap")})
+        except Exception as exc:
+            logger.warning("Yahoo market values failed", first=symbols[i], error=str(exc)[:120])
+    return out
 
 
 def headlines(symbol: str) -> List[Dict[str, Any]]:
