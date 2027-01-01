@@ -13,6 +13,8 @@ What the raw data needs before it can be used:
     the same stretch of last year.
   - A figure is refiled as a comparative a year later, sometimes restated.
     The latest filing wins.
+  - A 10-Q that files a past year again restates it, or puts a part of it
+    under the dates of the whole. The latter is left out.
   - The SEC's own data service leaves out some filings: in December 2026 it
     had no 2026 half-year for most utilities, for Citigroup or Prologis.
     Those are read from the filing itself.
@@ -43,7 +45,7 @@ TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
 FILINGS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
 INSTANCE_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{accession}/{name}"
-CACHE_KEY = "investment_ai:company_facts:v5:{symbol}"
+CACHE_KEY = "investment_ai:company_facts:v6:{symbol}"
 CACHE_SECONDS = 3 * 86400
 #: The SEC numbers a ticker has had, newest last. Kept without expiry.
 NUMBERS_KEY = "investment_ai:sec_numbers"
@@ -133,13 +135,37 @@ def _points(facts: dict, tag: str, unit: str) -> List[dict]:
     return (((facts.get("us-gaap") or {}).get(tag) or {}).get("units") or {}).get(unit) or []
 
 
+def _quarterly(row: dict) -> bool:
+    return (row.get("form") or "").startswith("10-Q")
+
+
+def _is_part(row: dict, rows: List[dict]) -> bool:
+    """Whether the past year in this row of a quarterly report is only a part of
+    that year: a shorter figure of the same report, what was left of the year
+    after one, or less than half of it. The sales of Church & Dwight for 2022
+    fell from 5,376 to 179 million that way."""
+    before = [r for r in rows if (r["start"], r["end"]) == (row["start"], row["end"])
+              and not _quarterly(r) and r.get("filed", "") <= row.get("filed", "")]
+    if not before:
+        return False
+    value, year = row["val"], max(before, key=lambda r: r.get("filed", ""))["val"]
+    if abs(value - year) <= abs(year) * 0.005:
+        return False
+    if abs(value) < abs(year) / 2:
+        return True
+    shorter = [r for r in rows if r.get("filed") == row.get("filed") and _days((_d(r["start"]), _d(r["end"]))) < 350]
+    left = [year - r["val"] for r in shorter if r["start"] == row["start"]]
+    return any(x and abs(value - x) <= abs(x) * 0.005 for x in (*(r["val"] for r in shorter), *left))
+
+
 def _durations(facts: dict, tag: str, unit: str) -> Series:
     """(start, end) → value, the latest filing of each period."""
     best: Dict[Period, Tuple[str, float]] = {}
-    for p in _points(facts, tag, unit):
-        if not p.get("start") or p.get("val") is None:
-            continue
+    rows = [p for p in _points(facts, tag, unit) if p.get("start") and p.get("val") is not None]
+    for p in rows:
         k = (_d(p["start"]), _d(p["end"]))
+        if _quarterly(p) and 350 <= _days(k) <= 380 and _is_part(p, rows):
+            continue
         filed = p.get("filed") or ""
         if k not in best or filed >= best[k][0]:
             best[k] = (filed, float(p["val"]))
@@ -214,6 +240,11 @@ def _pick(facts: dict, tags: Iterable[str], unit: str = "USD", largest: bool = F
     newest = max(max(e for _, e in d) for d in found)
     current = [d for d in found if (newest - max(e for _, e in d)).days <= 10]
     main = max(current, key=_size) if largest else current[0]
+    if largest:
+        # Two can agree on the year, and one of them mean something else since:
+        # News Corp filed 2,524 million of sales, and 12 as "Revenues".
+        last = max(main, key=lambda p: (p[1], p[0]))
+        main = next((d for d in current if _size(d) == _size(main) and abs(d.get(last, 0)) > 10 * abs(main[last])), main)
     # A renamed item keeps its history: another tag fills the periods this one
     # lacks when the two agree wherever both were filed.
     out = dict(main)
@@ -472,7 +503,7 @@ def summarise(facts: dict, today: Optional[date] = None) -> Optional[Dict[str, A
 
 # ── fetching ─────────────────────────────────────────────────────────────────
 
-def parse_instance(body: bytes, filed: str) -> Dict[str, Any]:
+def parse_instance(body: bytes, filed: str, form: str) -> Dict[str, Any]:
     """The company-wide us-gaap figures of one filing, in the shape of the
     SEC's data service. Figures for a segment or a subsidiary are left out."""
     contexts: Dict[str, Tuple[Optional[str], Optional[str]]] = {}
@@ -502,7 +533,7 @@ def parse_instance(body: bytes, filed: str) -> Dict[str, Any]:
         except ValueError:
             continue
         start, end = contexts[ctx]
-        row = {"end": end, "val": value, "filed": filed, **({"start": start} if start else {})}
+        row = {"end": end, "val": value, "filed": filed, "form": form, **({"start": start} if start else {})}
         out.setdefault(tag, {"units": {}})["units"].setdefault(units.get(unit, ""), []).append(row)
     return out
 
@@ -559,7 +590,7 @@ async def download(client: httpx.AsyncClient, cik: int, before: Iterable[int] = 
             instance = await _get(client, INSTANCE_URL.format(
                 cik=number, accession=accession.replace("-", ""), name=name[:-4] + "_htm.xml"))
             if instance:
-                _blend(found, await run(parse_instance, instance, filed))
+                _blend(found, await run(parse_instance, instance, filed, form))
         _blend(tags, found)
     return {"us-gaap": tags, "sic": sic, "results_on": sorted(results)} if tags else {}
 

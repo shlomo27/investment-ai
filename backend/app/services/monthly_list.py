@@ -8,7 +8,7 @@ its first session. A stock stays for as long as it is among the first 40.
 
 The rule is the second. The first went by the rise alone. Over 2019 to 2026,
 after costs, the rise alone was 2.1% a year ahead of the index and both
-together 1.1%, which is no real difference; but together it was steadier
+together 1.3%, which is no real difference; but together it was steadier
 (-10% against the index in its worst year, not -19%) and held almost no
 company that loses money. It was settled on 29.12.2026, before a single list
 was counted, and is not to be tuned by what it would have done: 166 other

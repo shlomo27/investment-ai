@@ -13,6 +13,9 @@ purpose raises RULE, which starts a new count, and puts the new print below.
 It also says when a split changes what a company is worth. Until 31.12.2026 it
 did, from the yearly report to the next quarterly one: KLA would have led the
 list of September 2026 at a tenth of its value.
+
+And it says when a part of a year is read as the whole. Until 1.1.2027 it was,
+where a quarterly report files a quarter under the dates of the year before.
 """
 import hashlib
 import random
@@ -22,6 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app.services.economy import figures, grades, worth  # noqa: E402
+from app.services.market_data.company_facts import summarise  # noqa: E402
 from app.services.monthly_list import PER_SECTOR, RULE, SIZE, STAYS, blend, choose, rank  # noqa: E402
 
 LOCKED = {1: "e812cb009d00f414", 2: "f6467ad9290bee62"}
@@ -60,10 +64,9 @@ def lists():
     return out, sector, company
 
 
-def after_a_split(counted_until="2025-09-30"):
-    """A made-up company of 100 million shares at $300 that splits five for one
-    on 20.12.2025, on an evening after its yearly report, which does not count
-    the shares of the last quarter. What it is worth then."""
+def made_up(counted_until="2025-09-30"):
+    """What a made-up company files: a billion of sales a quarter, and 100
+    million shares, which its yearly reports do not count for the last quarter."""
     rows = {"Revenues": [], "NetIncomeLoss": [], "WeightedAverageNumberOfDilutedSharesOutstanding": []}
     ends = ("03-31", "06-30", "09-30")
     for y in (2023, 2024, 2025):
@@ -75,10 +78,30 @@ def after_a_split(counted_until="2025-09-30"):
         for tag, value in zip(rows, (4e9, 4e8, 5e8)):
             rows[tag].append({"start": f"{y}-01-01", "end": f"{y}-12-31", "val": value, "filed": f"{y + 1}-02-20", "form": "10-K"})
     unit = {"WeightedAverageNumberOfDilutedSharesOutstanding": "shares"}
-    facts = {"sic": "5200", "us-gaap": {t: {"units": {unit.get(t, "USD"): v}} for t, v in rows.items()}}
+    return {"sic": "5200", "us-gaap": {t: {"units": {unit.get(t, "USD"): v}} for t, v in rows.items()}}
+
+
+def after_a_split(counted_until="2025-09-30"):
+    """What that company is worth on an evening after its yearly report, at $300
+    a share before it splits five for one on 20.12.2025."""
     days = [(date(2025, 2, 1) + timedelta(days=i)).isoformat() for i in range(400)]
-    read = figures(facts, date(2026, 3, 2))
+    read = figures(made_up(counted_until), date(2026, 3, 2))
     return worth(read, 60.0, {d: 60.0 for d in days}, {d: 60.0 if d >= "2025-12-20" else 300.0 for d in days})
+
+
+def sales(year_again, moved=False):
+    """Its sales of twelve months by the report of May 2026: 1.1 billion in the
+    quarter, a billion in the one a year before, and 2025 filed again as this.
+    `moved`: under another tag from now on, with 5 million left under this one."""
+    def report(quarter, year):
+        return [{"start": start, "end": end, "val": value, "filed": "2026-05-05", "form": "10-Q"} for start, end, value in (
+            ("2026-01-01", "2026-03-31", quarter), ("2025-01-01", "2025-03-31", 1e9), ("2025-01-01", "2025-12-31", year))]
+    facts = made_up()
+    rows = facts["us-gaap"]["Revenues"]["units"]["USD"]
+    if moved:
+        facts["us-gaap"]["RevenueFromContractWithCustomerExcludingAssessedTax"] = {"units": {"USD": rows + report(1.1e9, 4e9)}}
+    rows += report(5e6 if moved else 1.1e9, year_again)
+    return summarise(facts, date(2026, 5, 6))["revenue_ttm"]
 
 
 def main() -> int:
@@ -88,6 +111,13 @@ def main() -> int:
         problems.append(f"a split changes what a company is worth: {after_a_split()}, not 30 billion")
     if after_a_split(counted_until="2024-09-30") is not None:
         problems.append("a share count from more than a year ago is used as today's")
+    for part in (1e9, 1.1e9, 3e9, 0.4e9):  # that quarter, this one, what was left of 2025 after one, something else
+        if sales(part) != 4.1e9:
+            problems.append(f"a part of a year is read as the whole: sales of {sales(part)}, not 4.1 billion")
+    if sales(2e7, moved=True) != 4.1e9:
+        problems.append(f"what is left under an old tag is read as the sales: {sales(2e7, moved=True)}, not 4.1 billion")
+    if sales(3.6e9) != 3.7e9:
+        problems.append(f"a year that a quarterly report restates is not used: sales of {sales(3.6e9)}, not 3.7 billion")
     for x in got:
         groups = [sector[s] for s in x]
         if len(x) != SIZE or len(set(x)) != SIZE:

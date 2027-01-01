@@ -58,8 +58,7 @@ def figures(facts: dict, today: Optional[date] = None) -> Optional[Dict[str, Any
         counted = None
     filed = max((r["filed"][:10] for tag in (*cf.REVENUE, *cf.NET_INCOME, "InterestIncomeExpenseNet", "Assets")
                  for rows in ((facts.get("us-gaap") or {}).get(tag, {}).get("units") or {}).values() for r in rows
-                 # Read out of the report itself, a figure does not name its form.
-                 if str(r.get("form") or "10-Q")[:4] in ("10-Q", "10-K") and r.get("filed")), default=None)
+                 if str(r.get("form"))[:4] in ("10-Q", "10-K") and r.get("filed")), default=None)
     return {
         "as_of": out["as_of"], "filed": filed, "shares": counts[max(counts)] if counted else None, "counted": counted,
         "margin": income / sales if income is not None and sales else None,
