@@ -966,10 +966,13 @@ def said_of(x: Dict[str, Any]) -> str:
 
 
 async def job_monthly_list() -> None:
-    """Every morning after a session. A new list is explained right away. Once
-    the half-year has its list, its stocks are watched and followed up."""
+    """Every morning after a session. A new list is explained right away, and
+    the owner hears of one that is still closed. Once the half-year has its
+    list, its stocks are watched and followed up."""
     import redis.asyncio as aioredis
     from app.core.config import settings
+    from app.core.database import AsyncSessionLocal
+    from app.db.models.monthly_list import MonthlyList
     from app.services.explanations import job_explanations
     r = aioredis.from_url(settings.REDIS_URL)
     try:
@@ -980,6 +983,10 @@ async def job_monthly_list() -> None:
             await _tell_admin(r, "failed", f"⚠️ <b>רשימת ה־20 החדשה עוד לא נבחרה</b>\n{html.escape(str(exc)[:200])}\nהמערכת תנסה שוב לבד.")
             return
         if month:
+            async with AsyncSessionLocal() as db:
+                new = await db.get(MonthlyList, month)
+            if new is not None and new.published_at is None:
+                await _tell_admin(r, f"chosen:{month}", "⭐ <b>רשימת ה־20 החדשה נבחרה</b>\nכרגע רק אתה רואה אותה. בלוח הניהול יש כפתור ״פתח ללקוחות״.", hours=30 * 24)
             await job_explanations()
             return
         joined = False
