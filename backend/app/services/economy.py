@@ -115,12 +115,13 @@ def settle(ours: Dict[str, Optional[float]], theirs: Dict[str, float], split: It
     rule was tested, or by the other source where the two are far apart. Then
     the filing counted one class of several, or not yet the new shares that
     paid for another company. `split`: whose shares were split in the last
-    weeks. The other source may still count the old ones."""
-    split = set(split)
+    weeks. The other source may still count the old ones, and those that are
+    counted by hand in another class of theirs."""
+    ours_only = {*split, *BY_HAND}
     out: Dict[str, float] = {}
     for s in {*ours, *theirs}:
         a, b = ours.get(s), theirs.get(s)
-        value = b if b and (not a or s not in split and not 1 / NEAR < a / b < NEAR) else a
+        value = b if b and (not a or s not in ours_only and not 1 / NEAR < a / b < NEAR) else a
         if value and WORTH[0] <= value <= WORTH[1]:
             out[s] = value
     far = {s: [round(ours[s] / 1e9), round(out[s] / 1e9)] for s in out if ours.get(s) and out[s] != ours[s]}
