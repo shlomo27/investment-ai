@@ -2,10 +2,12 @@
 
 When the owner presses the button, each of the four models of the contest is
 told what sixteen past years say about 900 companies, one half of the years at
-a time, and writes ways of choosing in an exact language (rules_language.py).
-The owner copies the answers out. Each way is then run on the past outside of
-the system, and in the end on the half of the years that its author was not
-told of. Nothing here changes the list of 20 or what customers see.
+a time, and writes a way of choosing in an exact language (rules_language.py).
+In the round before this one they wrote their first ways; now each sees how all
+of them did, and writes its last. The owner copies the answers out. The four
+last ways are then made one by vote, outside of the system, and that one is run
+on the half of the years that its authors were not told of. Nothing here
+changes the list of 20 or what customers see.
 
   question  what everyone is asked, for one half of the years
   parted    an answer: the lines for the owner, and the rest. No network.
@@ -28,7 +30,7 @@ from app.services.advice_lessons import LESSONS
 logger = structlog.get_logger()
 
 #: Another number asks anew.
-ROUND = 2
+ROUND = 3
 ADVISERS = [p for p in contest.PLAYERS if p != contest.LEARNER]
 HALVES = tuple(LESSONS)
 KEEP = 200 * 86400
@@ -37,19 +39,24 @@ ALIVE = 60
 _KEY = f"investment_ai:advice:{ROUND}:"
 _LOCK = _KEY + "asking"
 
-_QUESTION = """You are one of four AI models, from four makers, that build an algorithm for choosing US stocks together. All four are given exactly this text and answer on their own. What you write is then run on past years, day by day. It is for the owner of a small service for private investors. No customer reads your answer.
+_QUESTION = """You are one of four AI models, from four makers, that build an algorithm for choosing US stocks together. All four are given exactly this text and answer on their own. It is for the owner of a small service for private investors. No customer reads your answer.
 
 === THE GOAL ===
 As much gain a year as can be had that will also come in years which nobody has seen yet, and few large losses. It chooses 10 to 20 stocks out of the 900 companies of the S&P 500 and the S&P MidCap 400, the same for every customer. Customers follow it by hand: they buy and hold for months to years, with a few changes a month at the most. Long only, no borrowing, no options.
 
 === HOW IT IS BUILT AND EXAMINED ===
 Sixteen past years were cut into eight pairs of two years. Four pairs, A to D, not in the order of time, are there to learn from: every number below comes out of them alone. The other four are the exam, and you are told nothing about them.
-1. You write your algorithms. Each is run on the pairs A to D.
-2. All four of you see how every algorithm did, and build one out of them together.
-3. That one is run once on the four pairs of the exam.
+1. In the first round each of the four wrote one to three algorithms. They were run on the pairs A to D: table 4 has them, without the names of their makers.
+2. Now each of you, having seen how all of them did, writes one last algorithm.
+3. A program makes one joint algorithm out of the four last ones. The four vote:
+- A company's place is its place by the average of its places in the four.
+- It may be bought when at least three of the four would buy it, each by its own score and its own conditions.
+- It is sold when at least three of the four would sell it. Whoever has no score in one of them counts there as sold.
+- The weights and the invested part are averages. The numbers, such as how many stocks, are medians.
+4. The joint one is run once on the four pairs of the exam.
 Do not try to guess which years these are, and use nothing that you remember of single stocks, sectors or years. It would make your algorithm look good here and fail in the exam.
 What such exams have taught:
-- Over four pairs, the gain a year of one list less that of another has a standard error of 1 to 1.5 points. Some 200 lists were run for the tables below, so the best of them looks about 3 points better than it is.
+- Over four pairs, the gain a year of one list less that of another has a standard error of 1 to 1.5 points. Some 600 lists were run for the tables below, so the best of them looks 3 points or more better than it is.
 - What was best in the tables will hardly be best in the exam. What has a reason, worked in most of the eight years and not only in one or two of them, and still works when its limits are moved a little, has a chance.
 - Every further part of an algorithm is one more thing that may have worked by luck.
 
@@ -89,15 +96,15 @@ Names of a stock that is held, only in "sell":
 {LESSONS}
 
 === WHAT YOU ARE ASKED ===
-1. Go through the 48 companies of table 4. What could be known at the beginning of those that rose most, and was not just as true of those that fell most? What could be known half a year or a year later, while there was still time to come in or to get out? Look up each such thought in tables 1, 2 and 3 before you use it: 48 companies prove nothing.
-2. Write one to three algorithms. The first is the one on which you would put your own money. Add others only when they rest on another idea, and not on other numbers.
-3. Say what you left out on purpose although it looks good in the tables, and why you take it for luck.
-4. Say what you honestly expect of your first algorithm in the exam: its gain a year less that of the S&P 500, and how many of 100 purchases lose 20% or more.
+1. Find out what carries the better algorithms of table 4 and what does not: their scores, their limits, or luck in one pair. Tables 5 to 8 are there for that.
+2. Write one last algorithm. Take over what is better than what you would have written by yourself. It is one of four votes: a condition that only one of you writes decides nothing, and four times the same algorithm would be one opinion, not four. Where a sound reason leads you elsewhere than where most will go, follow it.
+3. Say what you took over from which algorithm, and what you left out although it looks good, and why.
+4. Say what you honestly expect of the joint algorithm in the exam: its gain a year less that of the S&P 500, and how many of 100 purchases lose 20% or more.
 
 === THE FORM OF THE ANSWER ===
-First, for the owner, who is no expert: 4 to 6 short lines in simple Hebrew, each on a line of its own. Which stocks your first algorithm buys, when it sells them, and why that should earn more. No technical terms and no English words but names.
+First, for the owner, who is no expert: 4 to 6 short lines in simple Hebrew, each on a line of its own. Which stocks your last algorithm buys, when it sells them, and why that should earn more. No technical terms and no English words but names.
 Then a line with nothing but =====
-Then one block of JSON and nothing else in it:
+Then one block of JSON with exactly one algorithm, and nothing else in it:
 ```json
 {"ways": [{"name": "...", "score": "...", "may_buy": "...", "sell": "...", "why": "..."}]}
 ```
@@ -133,7 +140,7 @@ def _redis():
 def _problem(said: str) -> Optional[str]:
     """Why no way of choosing can be read out of an answer. None: it can."""
     try:
-        rules_language.ways(said)
+        rules_language.ways(said, most=1)
     except rules_language.Wrong as exc:
         return str(exc)[:300]
     return None
@@ -141,8 +148,9 @@ def _problem(said: str) -> Optional[str]:
 
 async def _one(r, player: str, half: str) -> None:
     """One model, one half of the years. What cannot be read is asked for once
-    more, and kept as it is when that does not help: it can be put right by hand."""
-    wrong = "no answer"
+    more, and kept as it is when that does not help: it can be put right by hand.
+    `before`: why its first model did not answer, when it was its second."""
+    wrong = failed = None
     for model in contest.PLAYERS[player][1]:
         prompt, usd, got = question(half), 0.0, None
         for _ in range(2):
@@ -161,10 +169,11 @@ async def _one(r, player: str, half: str) -> None:
             logger.warning("[advice] a way that cannot be read", adviser=player, half=half, model=model, problem=got["problem"])
             prompt = f"{question(half)}\n\n=== YOU HAVE ANSWERED ===\n{said.strip()}\n\n=== WHAT IS WRONG WITH IT ===\nThe program cannot read it: {got['problem']}. Write the whole answer again in the same form, with this put right."
         if got:
-            await r.set(f"{_KEY}said:{player}:{half}", json.dumps({"model": model, "usd": round(usd, 4), "at": datetime.now(timezone.utc).isoformat(), **got}, ensure_ascii=False), ex=KEEP)
+            await r.set(f"{_KEY}said:{player}:{half}", json.dumps({"model": model, "usd": round(usd, 4), "at": datetime.now(timezone.utc).isoformat(), "before": failed, **got}, ensure_ascii=False), ex=KEEP)
             logger.info("[advice] answered", adviser=player, half=half, model=model, usd=round(usd, 3))
             return
-    await r.set(f"{_KEY}wrong:{player}:{half}", wrong, ex=KEEP)
+        failed = wrong
+    await r.set(f"{_KEY}wrong:{player}:{half}", wrong or "no answer", ex=KEEP)
 
 
 async def ask() -> None:
@@ -212,7 +221,7 @@ async def state() -> Dict[str, Any]:
         for h in HALVES:
             if (p, h) in said:
                 owner, rest = parted(said[p, h]["said"])
-                x["answers"].append({"half": h, "owner": owner, "rest": rest, **{k: said[p, h][k] for k in ("model", "usd", "at", "problem")}})
+                x["answers"].append({"half": h, "owner": owner, "rest": rest, **{k: said[p, h][k] for k in ("model", "usd", "at", "problem", "before")}})
         if left and not contest.key_of(p):
             x["why"] = "no key"
         elif left and spent:

@@ -145,56 +145,105 @@ invested: where(vix > 25, 0.5, 1) | -2 -4 -16 +3 | -4.6 | -3.5 ±1.5 | 20 | 72 1
 invested: where(breadth < 0.4, 0.5, 1) | -3 -4 -12 +1 | -4.6 | -4.0 ±1.4 | 20 | 72 10 13 | 3
 invested: where(curve < 0, 0.5, 1) | +2 -3 +2 -8 | -1.7 | -2.1 ±1.4 | 19 | 72 10 13 | 3
 
-TABLE 4. 48 COMPANIES
-Drawn by lot at the beginning of each pair: 16 out of the tenth that rose most until its end (ROSE), 16 out of the tenth that fell most (FELL), 16 of the others (OTHER). Large (L) or medium (M), $ for banks, insurers, property | its places at the beginning, 0 to 100, in this order: grade, growth_low, cash_profit, profit_equity, net_margin, cash_price, sales_price, share_growth, debt, asset_growth, rise_12, rise_1, near_high, above_200, swing, beta, size | after 6, 12 and 18 months and at the end: its place by today, and its change less the average of its index, in percent; * when it was no longer in the index or had been bought up
-A ROSE L$ | 81 4 - 44 61 - 55 - - - 71 17 56 73 70 67 46 | 75 +36, 45 +30, 91 +86, end +97
-A ROSE L | 95 47 - - - - - 12 - - 92 6 44 48 36 31 31 | 77 +22, 85 +53, 88 +96, end +61
-A FELL L | 18 96 - 2 3 0 90 46 - - 13 97 17 87 96 97 37 | 47 -31, 31 -54, 28 -72, end -75
-A FELL L | 11 94 14 7 6 3 97 49 63 - 1 98 2 44 97 73 1 | 26 -9, * -47, * -71, end -87
-A OTHER L$ | 4 84 - - - - - 91 - - 33 57 34 26 24 43 23 | 48 +6, 41 +18, 46 +26, end +28
-A OTHER L$ | 50 2 - - - - - - - - 77 81 50 51 65 44 31 | 12 -28, 7 -38, 13 -33, end -43
-A ROSE M | 37 24 - - - - - 50 - - 42 60 73 25 3 5 90 | 35 +10, 29 +33, 41 +61, end +47
-A ROSE M | 23 19 - - - - - 67 - - 38 40 14 28 42 22 58 | 34 +30, * +62, * +54, end +48
-A FELL M | 72 91 - - - - - 36 - - 29 83 46 90 85 82 48 | 9 -19, 75 -35, 22 -42, end -52
-A FELL M | 1 10 - - - - - 98 - - 3 98 4 50 99 99 29 | 4 -41, 2 -63, 14 -70, end -59
-A OTHER M$ | 79 71 - - - - - 28 - - 32 73 26 75 51 54 58 | 93 -1, 77 -26, 82 -15, end -5
-A OTHER M | 50 17 - - - - - - - - - 83 54 90 61 41 29 | 52 -10, 62 +19, 77 -1, end -2
-B ROSE L | 60 62 75 85 49 24 79 26 53 1 43 64 92 87 52 38 11 | 52 +19, 73 +27, 86 +19, end +36
-B ROSE L | 9 3 18 1 1 16 73 74 79 8 6 58 9 9 96 11 22 | 6 +13, 12 -9, 27 +96, end +56
-B FELL L | 73 1 42 36 39 71 77 9 60 15 13 3 7 6 83 61 3 | 9 -25, * -73, * -57, end -49
-B FELL L | 52 31 49 99 44 86 75 74 83 3 35 21 19 17 88 90 5 | 49 -16, 62 -12, 58 -29, end -46
-B OTHER L$ | 99 49 - 82 85 - 48 4 - 1 48 80 93 78 11 18 51 | 90 -14, 46 -14, 16 -18, end -24
-B OTHER L$ | 80 35 - 34 76 - 54 41 - 46 51 45 66 56 0 21 76 | 79 -10, 43 +6, 19 +15, end +10
-B ROSE M | 69 66 70 77 31 69 82 57 - 57 46 20 32 32 47 49 33 | 96 -7, 96 +1, 98 +18, end +64
-B ROSE M | 69 73 69 - - 41 43 24 9 52 41 56 81 80 36 65 70 | 81 +27, 86 +41, 75 +55, end +58
-B FELL M | 76 39 39 - - 76 77 18 70 69 22 19 26 34 41 26 42 | 46 -4, 18 -38, 29 -54, end -79
-B FELL M | 17 10 45 4 3 20 54 76 95 17 10 93 10 15 82 67 20 | 21 -1, 28 +17, 37 -5, end -39
-B OTHER M | 97 40 96 100 34 67 64 14 65 37 83 83 92 88 45 30 52 | 86 -6, 85 -12, 94 -22, end -29
-B OTHER M$ | 79 74 - 98 96 - 3 19 - 3 68 96 99 95 44 21 77 | 49 -16, 94 -1, 49 -2, end -5
-C ROSE L | 1 62 0 31 51 8 14 95 0 25 46 61 40 41 93 95 28 | 7 -4, 97 -7, 75 +28, end +63
-C ROSE L | 74 82 73 87 71 99 87 73 31 40 2 23 4 8 95 96 39 | 9 -12, 0 -7, 1 -5, end +105
-C FELL L | 60 97 57 72 37 90 96 70 27 83 85 5 16 13 89 77 14 | 54 -30, 61 -31, 65 -59, end -87
-C FELL L | 24 43 27 - - 2 - 11 88 36 11 2 5 13 93 97 37 | 26 -18, 33 -40, 6 -74, end -91
-C OTHER L$ | 97 72 - 54 61 - 77 8 - 82 5 78 16 17 69 62 48 | 95 +22, 98 +18, 82 -24, end +5
-C OTHER L | 44 83 100 90 - 37 - 93 8 90 94 45 67 67 61 88 80 | 83 +17, 88 +9, 34 +44, end +56
-C ROSE M | 71 56 83 92 83 42 16 36 50 55 91 68 87 95 20 35 73 | 73 +29, 48 +63, 57 +112, end +136
-C ROSE M | 24 16 32 8 7 24 83 37 91 11 2 15 3 6 64 33 8 | 9 +12, 7 +30, 11 +81, end +102
-C FELL M | 3 76 27 19 15 13 85 95 30 94 23 14 23 34 78 82 13 | 41 -3, * -54, * -58, end -67
-C FELL M | 77 46 37 54 35 94 69 23 96 - 54 26 47 39 46 32 21 | 33 -6, 65 -32, 75 -33, end -77
-C OTHER M | 81 14 77 74 31 60 82 33 24 75 28 63 57 62 54 75 11 | 81 +28, 94 +12, 97 -31, end -24
-C OTHER M$ | 18 51 - 19 19 - 78 45 - 61 72 60 77 87 58 47 31 | 10 +13, 60 -21, 3 -18, end -20
-D ROSE L | 0 100 2 0 1 0 75 98 - 48 24 1 6 7 99 99 0 | 54 +67, 55 +23, 55 +16, end +70
-D ROSE L | 17 76 59 21 10 7 69 78 15 82 5 13 5 2 89 93 99 | 19 +50, 56 +66, 49 +119, end +132
-D FELL L$ | 36 52 - 58 81 - 7 72 - 37 16 91 29 15 38 38 75 | 52 -21, 35 -28, 19 -48, end -60
-D FELL L | 95 93 72 77 73 92 89 6 25 81 88 6 8 5 91 51 22 | 72 -27, 38 -29, 29 -57, end -74
-D OTHER L | 67 88 85 65 96 63 10 69 - 95 96 9 69 51 42 24 80 | 92 +14, 87 +30, 82 +43, end +8
-D OTHER L$ | 19 16 - 7 6 - 93 21 - 1 63 28 54 47 31 55 58 | 2 -15, 4 -4, 87 +7, end +0
-D ROSE M | 94 13 88 72 23 74 89 15 - 45 83 16 72 68 73 15 21 | 80 +12, 85 +43, 88 +150, end +286
-D ROSE M | 92 7 99 - 84 48 3 6 72 10 94 64 96 99 77 74 100 | * +24, * +75, * +136, end +206
-D FELL M | 63 22 84 83 21 19 85 27 53 51 72 9 52 33 64 77 65 | 67 +12, 86 -22, 42 -42, end -68
-D FELL M | 72 54 55 71 19 50 86 17 51 18 26 66 34 28 60 65 1 | * -13, * -32, * -74, end -67
-D OTHER M | 49 63 65 64 60 53 42 66 83 40 2 45 1 0 97 74 3 | 23 +108, 33 +79, 7 +18, end +34
-D OTHER M | 20 85 37 66 87 23 41 66 80 47 71 74 84 51 1 12 82 | 1 -13, 2 -17, 12 -22, end -11""",
+TABLE 4. THE ALGORITHMS OF THE FIRST ROUND
+Each has a letter instead of its maker's name. What is not said is as in THE LIST. Measured from 84 beginnings, and THE LIST once more in the same way (table 3: from 16)
+name | gain a year less the S&P 500 in the pairs A B C D | mean | more a year than THE LIST, and the standard error of that | deepest fall within a pair, mean of the four | of 100 purchases: gained, lost 20% or more, gained 50% or more | new ones in a year
+THE LIST | +2 -2 -8 +2 | -1.2 | - | 23 | 71 11 12 | 3
+K | +2 0 -7 +4 | -0.2 | +0.9 ±0.4 | 22 | 70 5 16 | 3
+L | +5 0 0 -4 | +0.4 | +1.6 ±2.4 | 16 | 83 2 12 | 1
+M | +5 +5 -1 -3 | +1.5 | +2.7 ±1.8 | 18 | 77 8 17 | 2
+N | -1 +5 +3 -1 | +1.5 | +3.4 ±2.1 | 19 | 79 5 8 | 2
+O | -1 -2 -26 -13 | -10.3 | -6.9 ±3.8 | 23 | 68 14 5 | 1
+P | +5 -1 +2 +1 | +1.7 | +2.9 ±1.7 | 20 | 70 6 11 | 3
+Q | +1 +4 +5 -1 | +1.9 | +3.4 ±2.9 | 17 | 80 6 16 | 2
+What they are, in their makers' words (the 48 examples that some of them mention were a table of the first round):
+K: Steady quality. score: today; sell: place < 0.25 or new_shares > 0.05; weight: place. Why: Buys high steady quality and skips the wildest prices, then sells if that rank is lost or the firm issues many new shares, with a little more money in the higher ranks. It stays invested and does not sell on a price dip, because both of those lost money in the learning years.
+L: Large and very profitable, held long. score: size + mean(cash_profit, grade); every: 3. Why: The leaders of each index that also earn much cash have advantages that are hard to attack, and they seldom collapse. It uses neither price trend nor growth, and trades very little.
+M: Steady Cash Generators. score: mean(today, cash_profit); may_buy: place >= 0.5 and swing < 0.5; sell: place < 0.25 or new_shares > 0.05; weight: place; even: 1. Why: It buys highly profitable and steadily growing companies with low volatility, and sells them if fundamentals drop or shares are diluted, reducing large losses.
+N: Cash Profit with Patience. score: where(known(cash_profit), cash_profit, grade). Why: Prefer cash profitability, using grade when cash profitability is unavailable rather than treating missing reporting as poor quality. A volatility ceiling and a wide gap between entry and exit seek fewer severe losses and less trading without selling merely because prices fell.
+O: Shareholder Yield. score: mean(payout, dividend); may_buy: place >= 0.5 and swing < 0.6. Why: Targets companies returning capital to shareholders through dividends and buybacks, which historically provides downside protection during turbulent market conditions.
+P: Profitable steady growers that already rise. score: mean(cash_profit, grade) + 0.5*growth_low + 0.5*rise_12; sell: place < 0.4. Why: Cash profitability lasts for years, steady growth shows that the business can still expand, and a good past year shows that the market has begun to agree. Very jumpy stocks are not bought because they give the most large losses; a holding is sold only when its rank has clearly fallen.
+Q: Cash on assets. score: cash_profit; sell: place < 0.25 or new_shares > 0.05; weight: place. Why: Ranks by cash profit on assets, the profitability figure that led in most learning years, instead of the grade, which also rewards being cheap. Same buy and sell rules, so only the idea changes; banks and similar firms have no such figure and are left out.
+
+TABLE 5. ONE CHANGE AT A TIME IN EACH OF THEM
+Gain a year less the S&P 500, mean of the four pairs, from 16 beginnings. Columns: as written | no limit on swing | swing < 0.5 | sell: place < 0.1 | sell: place < 0.25 | sell: place < 0.4 | sell: place < 0.5 | 10 stocks, 2 of a sector | 15 stocks, 3 of a sector | a look every 3 months | a look every 12 months | S&P 500 only | MidCap only
+THE LIST | -0.7 | -1.4 | -0.3 | -1.4 | -0.7 | -1.1 | -0.4 | -0.4 | -0.6 | -0.6 | -1.9 | -3.9 | +0.5
+K | +0.4 | -1.0 | +1.2 | +0.6 | +0.4 | -0.3 | +0.3 | +0.1 | +0.3 | +0.2 | -1.5 | -3.5 | +1.6
+L | +0.6 | +4.9 | +0.5 | +0.7 | +0.6 | +0.5 | +0.6 | +2.1 | +1.1 | +0.6 | +0.1 | -2.6 | +1.5
+M | +1.4 | +2.0 | +1.4 | +1.6 | +1.4 | +2.3 | +2.3 | +3.7 | +1.5 | +2.2 | +0.6 | -0.7 | +2.1
+N | +2.1 | -0.8 | +0.4 | +2.0 | +2.1 | +2.3 | +2.5 | +4.3 | +3.0 | +1.8 | +2.2 | +0.9 | +2.3
+O | -10.5 | -11.5 | -10.4 | -10.9 | -10.5 | -9.6 | -8.3 | -11.6 | -10.5 | -10.2 | -9.9 | -8.0 | -10.4
+P | +1.7 | +0.3 | +2.0 | +1.8 | +1.2 | +1.7 | +2.7 | +2.3 | +1.8 | +1.7 | +1.2 | -0.6 | +3.8
+Q | +2.7 | -0.1 | -0.2 | +2.7 | +2.7 | +2.4 | +2.7 | +4.4 | +2.7 | +2.5 | +1.7 | -0.0 | +0.8
+
+TABLE 6. VOTES
+The first algorithms of the four makers (K, M, N, P) put together by the rule that will make the joint one out of your last ones: of two both must agree, of three two, of four three. Columns and beginnings as in table 4
+K+M | +6 +5 -2 +1 | +2.4 | +3.2 ±1.4 | 19 | 79 7 18 | 2
+K+N | +4 +3 +3 0 | +2.7 | +3.9 ±1.4 | 20 | 81 6 19 | 2
+K+P | +4 -1 -1 +3 | +1.3 | +2.3 ±1.0 | 21 | 73 5 14 | 2
+M+N | +5 +6 +2 -5 | +1.9 | +3.6 ±2.1 | 17 | 78 3 17 | 1
+M+P | +5 +5 0 -1 | +1.8 | +3.3 ±1.7 | 18 | 78 3 14 | 2
+N+P | +5 +5 +3 +1 | +3.6 | +4.7 ±1.9 | 19 | 85 3 13 | 2
+K+M+N | +4 +3 +1 +3 | +2.8 | +3.8 ±1.5 | 20 | 77 7 20 | 2
+K+M+P | +4 0 -2 +2 | +1.2 | +2.6 ±1.0 | 21 | 74 4 12 | 3
+K+N+P | +5 +2 +2 +2 | +3.0 | +4.2 ±1.4 | 20 | 80 6 15 | 3
+M+N+P | +6 +3 +4 0 | +3.4 | +4.6 ±1.8 | 19 | 81 4 15 | 2
+K+M+N+P | +5 +3 +1 +2 | +2.9 | +4.0 ±1.4 | 20 | 80 4 17 | 2
+
+TABLE 7. TWO FIGURES AT A TIME
+score = mean(a, b), with may_buy and sell of THE LIST: gain a year less the S&P 500, mean of the four pairs, from 6 beginnings. 1-a is the least of a. grade_up is added, not averaged. Columns in the order of the rows; where a figure meets itself it stands alone
+name | with each of the 25 | mean with the 24 others
+grade | +1 0 0 +1 -3 0 -1 -2 0 -4 -4 -5 -7 -3 -6 -1 +1 -2 +1 0 0 0 -1 -4 -1 | -1.7
+cash_profit | 0 +2 +2 +1 -5 +1 -4 -6 -1 +1 -1 -4 -5 -3 -7 0 -1 -1 +2 -1 -2 -4 -1 -5 0 | -1.9
+profit_equity | 0 +2 -2 -2 -2 -1 -3 -3 0 -1 -5 -6 -7 -4 -5 -2 +1 -2 -2 -1 -3 -3 -2 -6 +1 | -2.4
+gross_profit | +1 +1 -2 -3 -7 0 -9 -12 -1 -3 -6 -8 -5 -1 -7 0 -1 -3 -3 -1 -4 -6 -2 -8 -6 | -3.9
+net_margin | -3 -5 -2 -7 -7 -4 -6 -7 -6 -4 -8 -10 -10 -6 -9 +1 -1 -5 -4 -5 -6 -6 -3 -7 -4 | -5.3
+sales_assets | 0 +1 -1 0 -4 -4 -5 -7 -4 -4 -7 -6 -4 -5 -8 -4 -3 -5 -2 -2 -3 -7 -2 -5 -1 | -3.7
+growth_low | -1 -4 -3 -9 -6 -5 -5 -6 -4 -5 -11 -9 -8 -4 -8 -3 0 -6 -2 -2 -5 -5 -6 -9 -2 | -5.2
+growth | -2 -6 -3 -12 -7 -7 -6 -11 -8 -6 -12 -11 -7 -4 -6 -7 -2 -8 -6 -7 -7 -8 -7 -9 -4 | -6.7
+profit_up | 0 -1 0 -1 -6 -4 -4 -8 -8 -7 -8 -10 -8 -6 -7 -2 -1 -6 -1 -3 -3 -6 -4 -8 0 | -4.4
+grade_up | -4 +1 -1 -3 -4 -4 -5 -6 -7 -7 -8 -8 -7 -8 -6 -3 -6 -6 -4 -3 -4 -5 -6 -8 -5 | -5.0
+cash_price | -4 -1 -5 -6 -8 -7 -11 -12 -8 -8 -8 -9 -7 -8 -9 -3 -6 -7 -6 -6 -5 -6 -6 -7 -6 | -6.7
+operating_price | -5 -4 -6 -8 -10 -6 -9 -11 -10 -8 -9 -10 -8 -6 -11 -5 -7 -8 -9 -7 -7 -7 -9 -8 -8 | -7.7
+profit_price | -7 -5 -7 -5 -10 -4 -8 -7 -8 -7 -7 -8 -8 -6 -9 -3 -6 -6 -3 -4 -5 -5 -7 -7 -8 | -6.2
+sales_price | -3 -3 -4 -1 -6 -5 -4 -4 -6 -8 -8 -6 -6 -6 -9 -6 -3 -4 0 -2 -4 -4 -4 -5 -5 | -4.7
+payout | -6 -7 -5 -7 -9 -8 -8 -6 -7 -6 -9 -11 -9 -9 -8 -4 -4 -7 -5 -3 -5 -7 -4 -7 -8 | -6.8
+research | -1 0 -2 0 +1 -4 -3 -7 -2 -3 -3 -5 -3 -6 -4 -2 +1 -5 -2 -2 -1 -2 -4 -3 -6 | -2.8
+1-share_growth | +1 -1 +1 -1 -1 -3 0 -2 -1 -6 -6 -7 -6 -3 -4 +1 -1 -2 -3 +1 0 -2 -3 -5 -1 | -2.2
+1-asset_growth | -2 -1 -2 -3 -5 -5 -6 -8 -6 -6 -7 -8 -6 -4 -7 -5 -2 -3 -3 -3 -5 -6 -6 -8 -4 | -4.9
+1-debt | +1 +2 -2 -3 -4 -2 -2 -6 -1 -4 -6 -9 -3 0 -5 -2 -3 -3 0 -2 -2 -3 -2 -6 0 | -2.8
+rise_12 | 0 -1 -1 -1 -5 -2 -2 -7 -3 -3 -6 -7 -4 -2 -3 -2 +1 -3 -2 -2 -2 -4 -4 -7 -2 | -3.0
+rise_6 | 0 -2 -3 -4 -6 -3 -5 -7 -3 -4 -5 -7 -5 -4 -5 -1 0 -5 -2 -2 -5 -4 -4 -7 -2 | -3.8
+near_high | 0 -4 -3 -6 -6 -7 -5 -8 -6 -5 -6 -7 -5 -4 -7 -2 -2 -6 -3 -4 -4 -6 -3 -8 -5 | -4.9
+sector_rise | -1 -1 -2 -2 -3 -2 -6 -7 -4 -6 -6 -9 -7 -4 -4 -4 -3 -6 -2 -4 -4 -3 -6 -7 -3 | -4.2
+1-swing | -4 -5 -6 -8 -7 -5 -9 -9 -8 -8 -7 -8 -7 -5 -7 -3 -5 -8 -6 -7 -7 -8 -7 -8 -7 | -6.7
+size | -1 0 +1 -6 -4 -1 -2 -4 0 -5 -6 -8 -8 -5 -8 -6 -1 -4 0 -2 -2 -5 -3 -7 +1 | -3.6
+
+TABLE 8. WHAT BECAME OF THE PURCHASES
+1228 purchases of the algorithms of table 4 and of THE LIST (the same company in the same month counts once), a year after the purchase, or at the end of the pair, half a year at the least. They are cut into thirds by what was known on the evening of the purchase: the third with the least of it | the middle | the most. In each third three numbers: average gain less the average of its index | of 100 how many lost 20% or more | of 100 how many gained 30% or more. All together: +3.7 14 21
+grade | +3.0 17 24 | +2.2 12 17 | +5.8 12 23
+cash_profit | -0.5 22 17 | +11.1 4 29 | +6.8 8 24
+growth_low | +1.7 16 15 | +8.3 8 25 | +1.1 17 24
+cash_price | +10.3 9 28 | +4.5 9 22 | +2.6 15 20
+sales_price | +5.8 13 26 | +2.8 16 20 | +1.7 14 19
+share_growth | +5.7 13 21 | +3.3 9 19 | +1.9 19 23
+debt | +6.8 7 25 | +4.7 13 23 | +4.1 17 20
+asset_growth | +1.6 16 19 | +2.8 12 21 | +2.6 16 26
+research | -1.1 17 16 | +4.7 15 23 | +7.5 10 24
+rise_12 | -1.7 20 15 | +5.6 14 22 | +7.1 8 27
+rise_1 | +4.3 19 23 | +2.1 13 20 | +4.7 10 21
+near_high | +0.2 21 20 | +4.8 13 22 | +6.1 7 23
+above_200 | +1.3 20 19 | +3.8 12 20 | +5.9 9 24
+swing | +4.9 7 17 | +4.8 16 24 | +1.4 19 23
+own_swing | +4.8 10 18 | +4.6 12 23 | +1.6 20 22
+beta | +6.0 10 21 | +0.5 15 17 | +4.5 16 25
+size | +0.7 21 20 | +1.7 13 20 | +8.6 8 25
+sector_rise | +1.2 18 21 | +4.6 13 20 | +5.2 10 22
+grade_up | +2.0 10 20 | +3.1 10 24 | -0.2 13 22
+results_received | +5.1 13 22 | +2.9 14 23 | +2.8 14 19
+new_shares | +3.2 13 20 | +5.8 7 23 | +2.0 21 21
+market_trend | +0.2 4 30 | +2.9 25 14 | +7.9 12 20
+vix | +4.0 24 15 | +8.3 9 18 | -1.3 8 30""",
     "two": """TABLE 1. THE FIGURES
 name | the fifth with the most of it, chosen anew every month: gain less the average of its index, in each of the eight years (A1 A2 B1 B2 C1 C2 D1 D2) | mean of the eight | mean of the fifth with the least of it | of 100 companies that lost 20% or more within a year, from the fifth with the least to the fifth with the most | average place (0 to 100) at the beginning of a pair of the tenth that then rose most, and of the tenth that fell most | list of 20 by the most of it, and by the least of it: gain a year less the S&P 500 | the same with the grade: score = grade + figure, and grade + (1 - figure)
 grade | +7 +2 +2 -1 +7 +1 +4 +4 | +3.3 | -3.3 | 14 14 11 11 11 | 56 41 | +3.0 -8.1 | - -
@@ -336,54 +385,100 @@ invested: where(vix > 25, 0.5, 1) | +6 -1 +5 +1 | +2.8 | -2.8 ±0.8 | 17 | 58 18
 invested: where(breadth < 0.4, 0.5, 1) | +5 0 +9 +2 | +4.1 | -1.7 ±0.9 | 15 | 58 18 11 | 3
 invested: where(curve < 0, 0.5, 1) | +6 -1 +15 +4 | +5.9 | +0.0 ±0.1 | 17 | 58 18 11 | 3
 
-TABLE 4. 48 COMPANIES
-Drawn by lot at the beginning of each pair: 16 out of the tenth that rose most until its end (ROSE), 16 out of the tenth that fell most (FELL), 16 of the others (OTHER). Large (L) or medium (M), $ for banks, insurers, property | its places at the beginning, 0 to 100, in this order: grade, growth_low, cash_profit, profit_equity, net_margin, cash_price, sales_price, share_growth, debt, asset_growth, rise_12, rise_1, near_high, above_200, swing, beta, size | after 6, 12 and 18 months and at the end: its place by today, and its change less the average of its index, in percent; * when it was no longer in the index or had been bought up
-A ROSE L | 47 95 94 72 56 20 15 63 11 93 4 94 4 4 90 72 35 | 92 +11, 94 +46, 79 +56, end +78
-A ROSE L$ | 70 50 - 29 43 - 61 6 - 52 77 64 88 90 60 90 54 | 75 +13, 89 +46, 99 +46, end +60
-A FELL L | 42 82 52 85 58 25 34 29 49 88 80 82 80 65 50 74 28 | 54 -8, 56 -4, 32 -23, end -52
-A FELL L | 54 9 62 53 - 25 - 21 10 46 36 70 44 42 63 73 73 | 19 -21, 8 -50, 46 -58, end -69
-A OTHER L | 3 45 19 27 48 4 45 88 95 63 79 58 77 58 7 11 63 | 9 +0, 14 -4, 25 +4, end +14
-A OTHER L | 17 34 42 1 2 15 90 68 84 27 100 23 95 99 98 80 62 | * +6, * -12, * -25, end -31
-A ROSE M | 49 75 71 47 75 46 28 65 - 73 87 3 10 4 93 98 76 | 90 -9, 95 +3, 99 +90, end +209
-A ROSE M$ | 95 3 - 52 12 - 98 6 - 18 8 44 7 10 94 37 31 | 50 +10, 76 -11, 28 +34, end +75
-A FELL M | 95 91 80 88 85 75 15 4 45 98 54 90 76 86 22 11 50 | 98 +4, 99 -15, 95 -77, end -76
-A FELL M | 59 0 100 6 5 - 39 88 - 2 99 82 44 80 85 91 22 | 2 -25, * -44, * -56, end -68
-A OTHER M | 85 85 75 95 82 58 22 11 57 95 92 55 83 81 53 80 77 | 56 -6, 33 -15, 90 -14, end -19
-A OTHER M | 34 81 58 58 85 23 10 55 62 49 65 84 94 85 58 32 99 | * +12, * +9, * -13, end +2
-B ROSE L | 41 60 82 91 69 16 14 56 70 84 31 95 96 68 35 39 63 | 66 +11, 59 +17, 78 +42, end +52
-B ROSE L | 33 95 40 35 65 46 18 54 - 80 55 75 43 53 64 57 79 | 66 +27, 57 +69, 56 +84, end +96
-B FELL L | 2 27 19 9 6 1 12 94 35 68 88 2 14 8 85 63 26 | 2 -15, 9 -28, 45 -36, end -56
-B FELL L | 87 93 44 45 81 99 70 10 84 12 3 3 1 1 98 59 4 | 56 -22, * -74, * -84, end -79
-B OTHER L | 65 28 95 - 44 51 62 66 64 77 27 52 24 8 5 11 94 | 32 +26, 64 +1, 49 -24, end -29
-B OTHER L | 37 89 62 70 65 39 30 63 46 78 87 29 83 70 5 46 53 | 63 +4, 76 +15, 67 +11, end +13
-B ROSE M$ | 60 69 - - - - 81 42 - 53 39 86 77 88 70 82 12 | 33 -15, 36 +41, 33 +57, end +50
-B ROSE M | 68 80 97 100 73 19 13 34 24 38 90 26 50 65 35 32 100 | * +35, * +26, * +71, end +56
-B FELL M | 56 5 46 3 5 95 79 65 - 2 84 5 28 42 85 93 12 | 13 -27, 2 -59, 39 -54, end -48
-B FELL M$ | 20 98 - 40 97 - 3 98 - 98 21 88 75 92 70 84 82 | 79 -12, * -20, * -30, end -59
-B OTHER M | 69 68 60 68 35 64 76 33 61 41 3 99 32 67 75 23 55 | 52 -17, 59 -15, 30 -8, end -4
-B OTHER M | 43 89 87 70 45 23 55 65 10 73 72 34 55 50 51 30 40 | 79 +3, 86 +6, 74 +24, end +26
-C ROSE L | 15 10 12 4 7 7 99 37 99 3 7 61 8 70 95 95 51 | 16 +27, 26 +36, 83 +93, end +174
-C ROSE L | 39 7 42 10 9 21 64 16 54 4 5 53 6 33 90 89 71 | 2 +29, 13 +55, 91 +97, end +179
-C FELL L$ | 66 89 - 19 27 - 95 17 - 51 28 7 22 82 98 100 11 | 44 +6, 27 +14, 70 -15, end -53
-C FELL L | 9 39 17 3 5 13 70 73 33 41 17 75 29 97 86 84 8 | 11 +0, 45 -8, * -59, end -58
-C OTHER L | 0 4 2 - 4 0 98 97 - 30 4 13 1 60 99 92 7 | 1 +20, 1 -5, 3 -19, end -33
-C OTHER L | 9 2 1 - 8 2 66 54 - 86 7 1 5 68 96 97 87 | 2 -6, 3 -27, 1 -43, end -25
-C ROSE M | 36 8 45 7 3 7 81 10 60 5 1 96 1 45 97 97 6 | 3 +51, 29 +87, 33 +95, end +199
-C ROSE M | 32 34 46 15 19 28 90 40 25 6 74 26 67 57 40 64 83 | 70 -2, 33 +20, 47 +16, end +48
-C FELL M | 64 73 85 79 68 65 41 73 27 87 70 62 72 37 27 40 64 | 88 -14, 5 -14, 65 -27, end -59
-C FELL M | 28 5 78 68 89 19 2 79 4 97 84 86 88 65 44 39 98 | 40 -15, 61 -31, 90 -48, end -51
-C OTHER M$ | 92 57 - 91 91 - 22 12 - 33 27 54 33 21 15 40 86 | 95 -13, 93 -18, 91 -10, end -10
-C OTHER M | 25 14 56 17 18 13 60 48 60 19 50 51 71 62 74 80 21 | 11 -26, 15 -26, 47 -41, end -45
-D ROSE L | 94 7 50 67 12 93 97 0 56 4 22 26 6 7 68 39 60 | 59 +21, 43 +15, 58 +67, end +151
-D ROSE L | 63 58 43 2 4 72 95 33 - 12 1 90 2 4 91 29 17 | 78 +29, 72 +56, 91 +34, end +68
-D FELL L | 64 92 99 - 92 15 1 38 72 70 98 4 32 87 73 64 61 | 94 -11, 92 -28, 98 -63, end -96
-D FELL L | 41 6 30 79 96 88 78 69 98 77 21 2 13 5 92 86 0 | * -13, * -82, * -104, end -120
-D OTHER L | 17 88 50 91 20 23 79 79 94 39 90 34 56 94 96 98 11 | 8 -22, 29 -24, 6 -51, end -57
-D OTHER L | 51 39 37 32 25 93 82 69 79 17 39 27 53 39 30 8 89 | 53 +9, 31 -3, 36 -9, end +20
-D ROSE M | 78 80 96 91 90 43 8 43 5 88 12 23 16 47 79 80 30 | 98 +4, 98 -14, 94 -15, end +72
-D ROSE M | 61 80 94 93 76 54 20 79 - 97 47 84 21 22 84 56 79 | 98 -6, 98 +63, 98 +40, end +74
-D FELL M | 67 52 74 92 47 38 66 32 11 75 84 98 93 71 78 46 98 | 80 -9, 15 -16, 26 -16, end -58
-D FELL M | 87 51 54 2 3 85 78 13 76 6 2 70 2 3 80 56 12 | 44 -11, 10 -44, 10 -58, end -73
-D OTHER M$ | 73 44 - 40 95 - 19 35 - 45 60 26 59 67 37 77 33 | 65 +5, 83 -6, 65 -17, end -20
-D OTHER M | 47 75 42 71 20 51 79 38 32 59 61 53 80 73 14 52 91 | 35 +6, 44 -16, 26 -59, end -39""",
+TABLE 4. THE ALGORITHMS OF THE FIRST ROUND
+Each has a letter instead of its maker's name. What is not said is as in THE LIST. Measured from 84 beginnings, and THE LIST once more in the same way (table 3: from 16)
+name | gain a year less the S&P 500 in the pairs A B C D | mean | more a year than THE LIST, and the standard error of that | deepest fall within a pair, mean of the four | of 100 purchases: gained, lost 20% or more, gained 50% or more | new ones in a year
+THE LIST | +6 -1 +15 +2 | +5.5 | - | 17 | 60 17 10 | 3
+K | +6 +3 +13 0 | +5.7 | -0.1 ±1.9 | 12 | 59 7 7 | 6
+L | +13 0 +15 +3 | +7.7 | +2.0 ±2.5 | 16 | 74 4 14 | 2
+M | +4 -5 +8 +1 | +2.0 | -3.2 ±2.0 | 16 | 52 17 8 | 3
+N | +9 -2 +13 +2 | +5.5 | -0.2 ±2.4 | 13 | 57 13 11 | 6
+O | +3 -6 +6 +8 | +2.9 | -2.3 ±2.5 | 16 | 55 11 10 | 5
+P | +10 -4 +17 +2 | +6.5 | +0.9 ±2.6 | 17 | 56 9 8 | 1
+What they are, in their makers' words (the 48 examples that some of them mention were a table of the first round):
+K: Quality and Momentum. score: grade; may_buy: place >= 0.5 and swing < 0.7 and sector_rise > 0 and not new_shares > 0.05; sell: place < 0.25 or trend < -0.1; invested: where(market_trend < 0, 0.5, 1); stocks: 15; sector_max: 3; medium_max: 6; every: 3; even: 3. Why: Combines fundamental quality with positive sector momentum, avoids diluting or highly volatile stocks, and cuts exposure during individual or market downtrends.
+L: Patient Quality and Value. score: grade + mean(cash_price, operating_price, sales_price, profit_price). Why: Across all 48 examples, sales_price above 80 occurs in seven ROSE, one FELL and three OTHER rows, but later today ranks miss some winners and retain serious losers. Tables 1–2 support combining business quality with valuation rather than requiring growth; retain Table 3's moderate volatility screen and patient holding rules, averaging valuation measures instead of trusting the single best backtest.
+M: Cheap cash already rising. score: mean(cash_price, operating_price, payout); may_buy: place >= 0.6 and cash_price > 0.7 and rise_12 > 0.6 and swing < 0.7; sell: place < 0.3. Why: A stock that is cheap for its free cash and has already risen for a year is less likely to be cheap for a bad reason. The market has begun to see its worth but has not yet paid for it in full.
+N: Quality at a fair price. score: mean(grade, sales_price); sell: place < 0.25 or under_top > 0.3. Why: Quality and a low price versus sales each held up in most learning years, and not overpaying for a sound business should travel; sell when the rank breaks or the price has fallen far from its high, which is where the large losses sat.
+O: Value and Cash Flow. score: cash_price; may_buy: place >= 0.6 and rise_12 > 0.3 and swing < 0.7; sell: place < 0.3 or gain < -0.15; stocks: 15; medium_max: 6; every: 3; even: 3. Why: Targets companies that are cheap relative to free cash flow and are already in a steady uptrend, using strict stop-losses to prevent deep falls.
+P: Good business at a low price. score: grade + mean(sales_price, operating_price, payout, research); may_buy: place >= 0.7 and swing < 0.7. Why: Profitable companies that are cheap by several measures at once and give money back to their owners tend to be underrated. Research is counted because it is booked as a cost although it builds future profit, and it did well in years when cheapness did not.
+
+TABLE 5. ONE CHANGE AT A TIME IN EACH OF THEM
+Gain a year less the S&P 500, mean of the four pairs, from 16 beginnings. Columns: as written | no limit on swing | swing < 0.5 | sell: place < 0.1 | sell: place < 0.25 | sell: place < 0.4 | sell: place < 0.5 | 10 stocks, 2 of a sector | 15 stocks, 3 of a sector | a look every 3 months | a look every 12 months | S&P 500 only | MidCap only
+THE LIST | +5.8 | +4.5 | +3.8 | +5.6 | +5.8 | +3.0 | +2.9 | +4.3 | +5.3 | +4.9 | +4.4 | +4.2 | +2.4
+K | +4.7 | +0.6 | +3.5 | +5.2 | +4.7 | +3.4 | +2.6 | +4.4 | +4.7 | +4.7 | +5.4 | +3.0 | +2.0
+L | +8.1 | +9.8 | +6.0 | +8.3 | +8.1 | +7.6 | +6.2 | +8.6 | +8.2 | +8.2 | +7.7 | +7.9 | +0.2
+M | +1.7 | +2.8 | +2.5 | +1.7 | +1.6 | +2.5 | +2.6 | +1.4 | +1.6 | +2.1 | +2.4 | +3.2 | +0.1
+N | +5.7 | +7.6 | +6.2 | +6.3 | +5.7 | +5.0 | +5.5 | +6.8 | +5.9 | +5.0 | +6.7 | +6.4 | +2.2
+O | +3.0 | +4.2 | +2.4 | +4.7 | +2.7 | +1.9 | +1.2 | +1.8 | +2.3 | +3.0 | +3.8 | +1.6 | +1.2
+P | +6.3 | +6.7 | +4.8 | +7.7 | +6.3 | +8.3 | +7.8 | +7.2 | +6.5 | +6.5 | +7.0 | +8.8 | +0.6
+
+TABLE 6. VOTES
+The first algorithms of the four makers (K, L, N, P) put together by the rule that will make the joint one out of your last ones: of two both must agree, of three two, of four three. Columns and beginnings as in table 4
+K+L | +10 0 +13 +2 | +6.3 | +0.6 ±2.3 | 15 | 72 7 13 | 2
+K+N | +9 +3 +13 -1 | +5.9 | +0.2 ±2.4 | 12 | 64 10 12 | 5
+K+P | +8 -1 +14 +7 | +7.1 | +1.2 ±2.3 | 15 | 59 13 9 | 2
+L+N | +12 0 +16 +3 | +7.9 | +2.2 ±2.4 | 16 | 75 4 9 | 1
+L+P | +13 -1 +16 +4 | +7.8 | +2.1 ±2.5 | 17 | 70 7 18 | 2
+N+P | +11 0 +18 +5 | +8.6 | +2.8 ±2.8 | 16 | 74 3 21 | 1
+K+L+N | +11 0 +13 0 | +5.9 | +0.2 ±2.4 | 13 | 65 9 10 | 6
+K+L+P | +12 0 +15 +4 | +7.5 | +1.7 ±2.3 | 15 | 71 8 16 | 2
+K+N+P | +9 +1 +13 -2 | +5.2 | -0.5 ±2.4 | 13 | 64 9 12 | 6
+L+N+P | +13 0 +17 +2 | +8.2 | +2.4 ±2.5 | 16 | 68 6 18 | 2
+K+L+N+P | +12 -1 +16 +3 | +7.6 | +1.8 ±2.3 | 15 | 66 6 13 | 2
+
+TABLE 7. TWO FIGURES AT A TIME
+score = mean(a, b), with may_buy and sell of THE LIST: gain a year less the S&P 500, mean of the four pairs, from 6 beginnings. 1-a is the least of a. grade_up is added, not averaged. Columns in the order of the rows; where a figure meets itself it stands alone
+name | with each of the 25 | mean with the 24 others
+grade | +6 +5 +5 +4 +4 +4 +6 +5 +5 +3 +6 +6 +7 +8 +4 +4 +5 +4 +5 +3 +4 +4 +6 +2 +4 | +4.8
+cash_profit | +5 0 +3 +3 +1 +1 -1 0 +2 -1 +4 +3 +6 +7 +3 +2 +5 +1 +1 -2 0 +2 +1 +1 +2 | +2.0
+profit_equity | +5 +3 +2 0 +1 +1 -2 0 +2 +3 +5 +3 +2 +7 +3 +1 +5 +2 +2 -3 0 +1 -1 -1 +4 | +1.8
+gross_profit | +4 +3 0 0 0 +3 -3 -2 -3 -1 +3 +1 +3 +7 +1 +4 +4 +2 +1 -3 -2 0 0 -1 -1 | +0.7
+net_margin | +4 +1 +1 0 +1 0 -2 -2 +2 +1 +3 +1 -1 +1 +2 +3 +4 +2 -1 -1 0 0 0 0 +1 | +0.8
+sales_assets | +4 +1 +1 +3 0 +6 +1 +1 +4 +3 +6 +6 +7 +6 +2 -1 +7 +1 0 +1 +1 +2 +1 +2 0 | +2.4
+growth_low | +6 -1 -2 -3 -2 +1 -3 -3 -3 +1 0 -2 -3 +4 +2 +2 +4 -1 0 -5 -4 -2 -3 0 -1 | -0.6
+growth | +5 0 0 -2 -2 +1 -3 -3 -6 0 +1 +1 -2 +6 +2 +3 +2 +1 -1 -6 -5 -3 -2 0 +1 | -0.5
+profit_up | +5 +2 +2 -3 +2 +4 -3 -6 -1 0 +2 +3 +2 +6 0 +5 +3 0 +1 -7 -3 -1 -4 +2 +2 | +0.4
+grade_up | +3 -1 +3 -1 +1 +3 +1 0 0 +1 +5 +5 +1 +8 +2 +4 +2 +2 +3 +1 -1 0 -1 +1 +4 | +1.8
+cash_price | +6 +4 +5 +3 +3 +6 0 +1 +2 +5 +4 +7 +7 +10 +2 +2 +7 +2 +4 +1 +2 +1 0 0 +2 | +3.5
+operating_price | +6 +3 +3 +1 +1 +6 -2 +1 +3 +5 +7 +5 +3 +9 +2 +3 +3 +2 +6 +1 0 +2 +2 +1 +5 | +3.0
+profit_price | +7 +6 +2 +3 -1 +7 -3 -2 +2 +1 +7 +3 +3 +6 +5 +3 +7 +4 +4 +1 +1 +2 +2 +1 +3 | +3.0
+sales_price | +8 +7 +7 +7 +1 +6 +4 +6 +6 +8 +10 +9 +6 +6 +6 -1 +9 +5 +4 +3 +5 +4 +4 +5 +4 | +5.5
+payout | +4 +3 +3 +1 +2 +2 +2 +2 0 +2 +2 +2 +5 +6 +3 +3 +3 +3 +3 0 +3 +1 +2 +2 +2 | +2.5
+research | +4 +2 +1 +4 +3 -1 +2 +3 +5 +4 +2 +3 +3 -1 +3 +6 +7 +7 +4 +2 +2 +1 +3 +2 +6 | +3.0
+1-share_growth | +5 +5 +5 +4 +4 +7 +4 +2 +3 +2 +7 +3 +7 +9 +3 +7 +3 +3 +3 +2 +5 +3 +2 +1 +3 | +4.1
+1-asset_growth | +4 +1 +2 +2 +2 +1 -1 +1 0 +2 +2 +2 +4 +5 +3 +7 +3 +3 +2 0 +1 +1 -2 +1 +2 | +1.9
+1-debt | +5 +1 +2 +1 -1 0 0 -1 +1 +3 +4 +6 +4 +4 +3 +4 +3 +2 0 -2 0 +1 +1 -1 0 | +1.6
+rise_12 | +3 -2 -3 -3 -1 +1 -5 -6 -7 +1 +1 +1 +1 +3 0 +2 +2 0 -2 -2 -3 -3 -4 +3 0 | -0.9
+rise_6 | +4 0 0 -2 0 +1 -4 -5 -3 -1 +2 0 +1 +5 +3 +2 +5 +1 0 -3 -1 -1 -1 +1 0 | +0.2
+near_high | +4 +2 +1 0 0 +2 -2 -3 -1 0 +1 +2 +2 +4 +1 +1 +3 +1 +1 -3 -1 +1 -1 +1 0 | +0.6
+sector_rise | +6 +1 -1 0 0 +1 -3 -2 -4 -1 0 +2 +2 +4 +2 +3 +2 -2 +1 -4 -1 -1 0 -1 0 | +0.2
+1-swing | +2 +1 -1 -1 0 +2 0 0 +2 +1 0 +1 +1 +5 +2 +2 +1 +1 -1 +3 +1 +1 -1 +1 +1 | +0.9
+size | +4 +2 +4 -1 +1 0 -1 +1 +2 +4 +2 +5 +3 +4 +2 +6 +3 +2 0 0 0 0 0 +1 -1 | +1.9
+
+TABLE 8. WHAT BECAME OF THE PURCHASES
+700 purchases of the algorithms of table 4 and of THE LIST (the same company in the same month counts once), a year after the purchase, or at the end of the pair, half a year at the least. They are cut into thirds by what was known on the evening of the purchase: the third with the least of it | the middle | the most. In each third three numbers: average gain less the average of its index | of 100 how many lost 20% or more | of 100 how many gained 30% or more. All together: +4.2 11 25
+grade | +5.0 10 26 | +1.6 17 24 | +6.0 7 25
+cash_profit | +4.8 11 25 | +1.9 16 27 | +6.3 8 24
+growth_low | +5.5 12 26 | +5.3 9 24 | +1.8 12 25
+cash_price | +4.3 13 26 | +3.8 11 24 | +5.6 11 26
+sales_price | +3.6 11 21 | +1.0 16 24 | +8.3 8 31
+share_growth | +5.8 8 25 | +5.2 10 29 | +1.7 15 21
+debt | +2.0 16 20 | +7.2 10 27 | +5.3 8 32
+asset_growth | +1.3 15 21 | +6.3 8 26 | +4.3 11 27
+research | +6.3 8 26 | +1.8 16 25 | +4.6 9 25
+rise_12 | +3.9 11 30 | +5.0 10 27 | +4.0 12 19
+rise_1 | +5.1 16 28 | +4.8 7 27 | +2.7 10 20
+near_high | +5.2 12 31 | +4.9 13 27 | +2.5 9 17
+above_200 | +7.4 11 35 | +2.7 10 23 | +2.5 13 17
+swing | +3.9 7 25 | +4.8 8 24 | +3.9 19 27
+own_swing | +4.1 8 23 | +6.5 12 27 | +2.0 13 25
+beta | +2.1 10 23 | +5.6 10 28 | +4.9 14 25
+size | +0.9 17 26 | +7.1 7 30 | +4.7 9 20
+sector_rise | +4.9 7 27 | +2.4 16 25 | +5.6 11 23
+grade_up | +5.9 13 28 | +5.9 9 30 | -0.2 11 17
+results_received | +6.5 10 31 | +2.0 14 21 | +4.7 9 24
+new_shares | +7.1 9 26 | +3.0 11 25 | +2.5 13 24
+market_trend | +3.4 14 25 | +4.6 9 27 | +4.7 11 24
+vix | +3.4 10 25 | +3.7 12 23 | +5.5 12 27""",
 }

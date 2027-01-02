@@ -1,7 +1,7 @@
 /**
- * The four AI models build a way of choosing stocks. Only the admin sees it,
- * and it changes nothing by itself: the answers are copied out, and every
- * algorithm is run on past years first. See backend app/services/advice.py.
+ * The four AI models build a way of choosing stocks: the last round. Only the
+ * admin sees it, and it changes nothing by itself: the answers are copied out,
+ * made one, and run on past years. See backend app/services/advice.py.
  */
 import React, { useCallback, useEffect, useState } from "react";
 import { Advice, monthlyApi } from "../../api/client";
@@ -48,7 +48,7 @@ const AdvicePanel: React.FC = () => {
   const all = data?.advisers ?? [];
   const said = all.flatMap((x) => x.answers.map((a) => ({ name: x.name, ...a })));
   const left = all.filter((x) => x.can);
-  const text = said.map((x) => `### ${x.name} | half ${x.half} | ${x.model}\n\n${[x.owner, x.rest].filter(Boolean).join("\n\n=====\n\n")}`).join("\n\n\n");
+  const text = said.map((x) => `### ${x.name} | half ${x.half} | ${x.model}\n${x.before ? `(${x.before})\n` : ""}\n${[x.owner, x.rest].filter(Boolean).join("\n\n=====\n\n")}`).join("\n\n\n");
   const copy = () => {
     const done = navigator.clipboard?.writeText(text);
     if (done) done.then(() => setCopied(true)).catch(() => setByHand(true)); else setByHand(true);
@@ -62,8 +62,8 @@ const AdvicePanel: React.FC = () => {
         <h3 className="font-bold text-base">🧪 {L("אלגוריתם של ארבעת המנועים", "An algorithm by the four AI models")}</h3>
         <span className="shrink-0 text-xs rounded-full px-2.5 py-1 bg-gray-800 text-gray-300">{L("רק אתה רואה", "Only you see it")}</span>
       </div>
-      <p className="text-gray-400 leading-relaxed">{L("כל מנוע לומד מה קרה ל־900 חברות בשנים קודמות, וכותב אלגוריתם שבוחר מניות. הוא עושה את זה פעמיים, כל פעם על חצי אחר מהשנים, ואחר כך נבחן על השנים שלא ראה. זה לא משנה כלום באתר.",
-        "Each model learns what happened to 900 companies in past years, and writes an algorithm that chooses stocks. It does so twice, each time on another half of the years, and is then tested on the years that it did not see. It changes nothing on the site.")}</p>
+      <p className="text-gray-400 leading-relaxed">{L("הסבב האחרון: כל מנוע רואה את האלגוריתמים של כל הארבעה ואיך הם הצליחו, וכותב גרסה אחרונה. מארבע הגרסאות נבנה אלגוריתם אחד שבו הרוב מחליט, והוא נבחן על שנים שאף מנוע לא ראה. זה לא משנה כלום באתר.",
+        "The last round: each model sees the algorithms of all four and how they did, and writes a last version. The four versions become one algorithm in which the majority decides, and it is tested on years that no model has seen. It changes nothing on the site.")}</p>
       {failed && !data && <p className="text-blue-300">{L("השרת מתעדכן כרגע. המסך ייטען לבד.", "The server is being updated. This will load by itself.")}</p>}
       {failed && data && <p className="text-red-400">{L("הפעולה נכשלה. נסה שוב.", "That failed. Try again.")}</p>}
 
@@ -107,13 +107,13 @@ const AdvicePanel: React.FC = () => {
       {busy && <p className="text-blue-300 leading-relaxed">{L("הם חושבים עכשיו. זה יכול לקחת עד חצי שעה, ואפשר לעזוב את הדף.", "They are thinking now. It can take half an hour, and you can leave the page.")}</p>}
       {data && !busy && !!left.length && (
         <button onClick={ask} className={`${btn} ${said.length ? "bg-gray-800 hover:bg-gray-700" : "bg-blue-600 hover:bg-blue-500 font-semibold"}`}>
-          {said.length ? L("בקש שוב ממי שלא סיים", "Ask those who did not finish again") : L("בקש מהם אלגוריתם (בערך $4)", "Ask them for an algorithm (about $4)")}
+          {said.length ? L("בקש שוב ממי שלא סיים", "Ask those who did not finish again") : L("בקש מהם גרסה אחרונה (בערך $4)", "Ask them for a last version (about $4)")}
         </button>
       )}
       {!busy && !!said.length && (
         <div className="space-y-2">
           <button onClick={copy} className={`${btn} bg-blue-600 hover:bg-blue-500 font-semibold`}>{copied ? L("הועתק ✓", "Copied ✓") : L("העתק את כל התשובות", "Copy all the answers")}</button>
-          <p className="text-gray-400 leading-relaxed">{L("אחרי ההעתקה הדבק אותן בשיחה עם Claude, כדי שכל אלגוריתם ייבחן.", "Then paste them into the chat with Claude, so that every algorithm is tested.")}</p>
+          <p className="text-gray-400 leading-relaxed">{L("אחרי ההעתקה הדבק אותן בשיחה עם Claude, כדי לבנות את האלגוריתם המשותף ולבחון אותו.", "Then paste them into the chat with Claude, to build the joint algorithm and test it.")}</p>
           {byHand && <textarea readOnly dir="ltr" value={text} rows={6} onFocus={(e) => e.target.select()} className="w-full rounded-lg bg-gray-800 p-2 text-xs text-gray-200"
             aria-label={L("כל התשובות, להעתקה ביד", "All the answers, to copy by hand")} />}
         </div>

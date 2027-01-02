@@ -762,8 +762,8 @@ export type Advice = {
   asking: boolean;
   advisers: Array<{ key: string; name: string; thinking: boolean; /** Halves of the years that it still has to answer on. */ left: string[]; /** It can be asked on them. */ can: boolean;
     /** Why it did not answer, "no key" or "budget". */ why: string | null;
-    /** `owner`: its lines for the owner. `problem`: why its algorithm cannot be read by a program. */
-    answers: Array<{ half: string; model: string; usd: number; at: string; owner: string; rest: string; problem: string | null }> }>;
+    /** `owner`: its lines for the owner. `problem`: why its algorithm cannot be read by a program. `before`: why its first model did not answer. */
+    answers: Array<{ half: string; model: string; usd: number; at: string; owner: string; rest: string; problem: string | null; before: string | null }> }>;
 };
 
 // ─── Quick alerts, for the admin ──────────────────────────────────────────────
