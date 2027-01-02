@@ -76,7 +76,7 @@ PRICES = {
     "gpt-6-luna": (0.10, 0.50),
     "gpt-6.1-sol": (2.0, 10.0),
     "gpt-6-sol": (2.0, 10.0),
-    "gemini-4-argon": (4.0, 20.0),
+    "gemini-4-carbon": (4.0, 20.0),
     "gemini-3.1-pro": (2.0, 12.0),
     "gemini-2.5-flash": (0.30, 2.50),
     "grok-4.7": (2.0, 6.0),

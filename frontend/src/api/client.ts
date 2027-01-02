@@ -742,9 +742,6 @@ export const monthlyApi = {
   contest: async (): Promise<Contest> => (await api.get("/monthly-list/contest", { timeout: 120000 })).data,
   /** Asks those who have not chosen for this month. */
   contestAgain: async (): Promise<void> => { await api.post("/monthly-list/contest"); },
-  advice: async (): Promise<Advice> => (await api.get("/monthly-list/advice")).data,
-  /** Asks those who have not answered. */
-  askAdvice: async (): Promise<void> => { await api.post("/monthly-list/advice"); },
 };
 
 /** What someone's 20 stocks made since a day, and the index since then, in %. */
@@ -755,15 +752,6 @@ export type Contest = {
   players: Array<Standing & { name: string; model: string | null; month: string; market: string | null; usd: number;
     stocks: Array<{ symbol: string; name: string; why: string; new: boolean; /** This month, in %. */ made: number | null }> }>;
   waiting: Array<{ key: string; name: string; /** It is asked again by itself. */ can: boolean; /** What went wrong, "no key" or "budget". */ why: string | null }>;
-};
-
-/** The ways of choosing stocks that the AI models write: backend services/advice.py. */
-export type Advice = {
-  asking: boolean;
-  advisers: Array<{ key: string; name: string; thinking: boolean; /** Halves of the years that it still has to answer on. */ left: string[]; /** It can be asked on them. */ can: boolean;
-    /** Why it did not answer, "no key" or "budget". */ why: string | null;
-    /** `owner`: its lines for the owner. `problem`: why its algorithm cannot be read by a program. `before`: why its first model did not answer. */
-    answers: Array<{ half: string; model: string; usd: number; at: string; owner: string; rest: string; problem: string | null; before: string | null }> }>;
 };
 
 // ─── Quick alerts, for the admin ──────────────────────────────────────────────

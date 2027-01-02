@@ -43,7 +43,7 @@ LEARNER = "learner"
 PLAYERS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "claude": ("Claude", ("claude-opus-5-6", "claude-opus-5-5")),
     "gpt": ("GPT", ("gpt-6.1-sol", "gpt-6-sol")),
-    "gemini": ("Gemini", ("gemini-4-argon", "gemini-3.1-pro-preview")),
+    "gemini": ("Gemini", ("gemini-4-carbon", "gemini-3.1-pro-preview")),
     "grok": ("Grok", ("grok-4.7", "grok-4.6")),
     LEARNER: ("", ()),
 }
@@ -281,9 +281,9 @@ def _line() -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=WAIT, transport=httpx.AsyncHTTPTransport(socket_options=alive))
 
 
-async def ask(player: str, model: str, prompt: str, what: str = "contest") -> Tuple[str, float]:
+async def ask(player: str, model: str, prompt: str) -> Tuple[str, float]:
     """What a model says, and what that cost in USD. Raises when it is refused,
-    or was cut short. `what`: what the month's spending lists it under."""
+    or was cut short."""
     from app.workers.cost_guard import record_usage
     messages = [{"role": "user", "content": prompt}]
     if player == "claude":
@@ -300,12 +300,12 @@ async def ask(player: str, model: str, prompt: str, what: str = "contest") -> Tu
             try:
                 m = await client.chat.completions.create(model=model, messages=messages, extra_body={"reasoning_effort": EFFORT, "max_completion_tokens": MOST_TOKENS})
             except (BadRequestError, UnprocessableEntityError) as exc:
-                logger.warning(f"[{what}] asked again without settings", model=model, error=str(exc)[:200])
+                logger.warning("[contest] asked again without settings", model=model, error=str(exc)[:200])
                 m = await client.chat.completions.create(model=model, messages=messages)
         said, u, end = m.choices[0].message.content or "", m.usage, m.choices[0].finish_reason
         # Some count their thinking only in the total.
         used = (u.prompt_tokens, max(u.completion_tokens, u.total_tokens - u.prompt_tokens)) if u else (len(prompt) // 3, MOST_TOKENS)
-    usd = await record_usage(what, model, *used)
+    usd = await record_usage("contest", model, *used)
     if end not in ("end_turn", "stop"):
         raise NoAnswer(f"it stopped before it was done ({end})")
     return said, usd
