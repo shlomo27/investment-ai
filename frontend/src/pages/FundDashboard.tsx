@@ -4,6 +4,7 @@
  * What runs by itself has no button here, and what is seldom needed is folded.
  */
 import React from "react";
+import AdvicePanel from "../components/Admin/AdvicePanel";
 import ContestPanel from "../components/Admin/ContestPanel";
 import DemoAccountsPanel from "../components/Admin/DemoAccountsPanel";
 import ExplanationsPanel from "../components/Admin/ExplanationsPanel";
@@ -22,6 +23,7 @@ const FundDashboard: React.FC = () => {
         <div className="space-y-6 min-w-0">
           <SystemPanel />
           <MonthlyListPanel />
+          <AdvicePanel />
           <ContestPanel />
           <QuickAlertsPanel />
         </div>
