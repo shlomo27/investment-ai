@@ -3,7 +3,8 @@ The List of 20, and where stocks stand on their charts.
 GET /monthly-list/, GET /monthly-list/situations, GET /monthly-list/results, and
 for the admin GET /monthly-list/admin, POST /monthly-list/make, POST
 /monthly-list/open, GET /monthly-list/replacement, POST /monthly-list/replace. GET
-/monthly-list/contest is how the AI models do that choose stocks beside it.
+/monthly-list/contest is how the AI models do that choose stocks beside it, and GET
+/monthly-list/advice what they advise on the chart analysis.
 POST /monthly-list/follow puts the whole list on the reader's watchlist.
 """
 import re
@@ -22,7 +23,7 @@ from app.core.security import get_current_active_user
 from app.db.models.contest import ContestPick
 from app.db.models.monthly_list import MonthlyList
 from app.db.models.user import User
-from app.services import contest, monthly_list, situation
+from app.services import advice, contest, monthly_list, situation
 
 logger = structlog.get_logger()
 router = APIRouter(prefix="/monthly-list", tags=["List of 20"])
@@ -182,4 +183,17 @@ async def contest_(_: User = Depends(_admin), db: AsyncSession = Depends(get_db)
 async def contest_again(_: User = Depends(_admin)) -> Dict[str, Any]:
     """Asks those who have not chosen for this month. Returns at once."""
     detach(contest.try_again())
+    return {"ok": True}
+
+
+@router.get("/advice")
+async def advice_(_: User = Depends(_admin)) -> Dict[str, Any]:
+    """What the AI models advise on the chart analysis."""
+    return await advice.state()
+
+
+@router.post("/advice")
+async def ask_advice(_: User = Depends(_admin)) -> Dict[str, Any]:
+    """Asks those who have not answered, for a dollar or two. Returns at once."""
+    detach(advice.ask())
     return {"ok": True}
