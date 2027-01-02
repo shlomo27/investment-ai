@@ -1,7 +1,7 @@
 /**
- * What the AI models advise on choosing stocks and on their timing. Only the
- * admin sees it, and it changes nothing by itself: the answers are copied out,
- * and every idea is tried on the past first. See backend app/services/advice.py.
+ * The four AI models build a way of choosing stocks. Only the admin sees it,
+ * and it changes nothing by itself: the answers are copied out, and every
+ * algorithm is run on past years first. See backend app/services/advice.py.
  */
 import React, { useCallback, useEffect, useState } from "react";
 import { Advice, monthlyApi } from "../../api/client";
@@ -20,7 +20,7 @@ const AdvicePanel: React.FC = () => {
   const load = useCallback(async () => {
     try {
       const got = await monthlyApi.advice();
-      if (!Array.isArray(got?.advisers)) throw new Error("unexpected answer");
+      if (!Array.isArray(got?.advisers) || got.advisers.some((x) => !Array.isArray(x.answers))) throw new Error("unexpected answer");
       setData(got);
       setFailed(false);
       if (got.asking) setPressed(false);
@@ -46,9 +46,9 @@ const AdvicePanel: React.FC = () => {
   };
 
   const all = data?.advisers ?? [];
-  const said = all.filter((x) => x.model);
-  const left = all.filter((x) => !x.model && x.can);
-  const text = said.map((x) => `### ${x.name} (${x.model})\n\n${[x.owner, x.rest].filter(Boolean).join("\n\n=====\n\n")}`).join("\n\n\n");
+  const said = all.flatMap((x) => x.answers.map((a) => ({ name: x.name, ...a })));
+  const left = all.filter((x) => x.can);
+  const text = said.map((x) => `### ${x.name} | half ${x.half} | ${x.model}\n\n${[x.owner, x.rest].filter(Boolean).join("\n\n=====\n\n")}`).join("\n\n\n");
   const copy = () => {
     const done = navigator.clipboard?.writeText(text);
     if (done) done.then(() => setCopied(true)).catch(() => setByHand(true)); else setByHand(true);
@@ -59,11 +59,11 @@ const AdvicePanel: React.FC = () => {
   return (
     <div dir={he ? "rtl" : "ltr"} className="bg-gray-900 rounded-2xl p-5 border border-gray-800 space-y-4 text-sm">
       <div className="flex items-start justify-between gap-3">
-        <h3 className="font-bold text-base">💡 {L("התייעצות עם המנועים", "Advice from the AI models")}</h3>
+        <h3 className="font-bold text-base">🧪 {L("אלגוריתם של ארבעת המנועים", "An algorithm by the four AI models")}</h3>
         <span className="shrink-0 text-xs rounded-full px-2.5 py-1 bg-gray-800 text-gray-300">{L("רק אתה רואה", "Only you see it")}</span>
       </div>
-      <p className="text-gray-400 leading-relaxed">{L("כל מנוע מקבל את כל מה שכבר נבדק, ומציע איך לבחור מניות טובות יותר ואיך לשפר את הניתוח הטכני. זה לא משנה כלום באתר: כל רעיון נבדק קודם על 16 שנים.",
-        "Each model is told all that was tested, and proposes how to choose better stocks and how to improve the chart analysis. It changes nothing on the site: every idea is tried on 16 years first.")}</p>
+      <p className="text-gray-400 leading-relaxed">{L("כל מנוע לומד מה קרה ל־900 חברות בשנים קודמות, וכותב אלגוריתם שבוחר מניות. הוא עושה את זה פעמיים, כל פעם על חצי אחר מהשנים, ואחר כך נבחן על השנים שלא ראה. זה לא משנה כלום באתר.",
+        "Each model learns what happened to 900 companies in past years, and writes an algorithm that chooses stocks. It does so twice, each time on another half of the years, and is then tested on the years that it did not see. It changes nothing on the site.")}</p>
       {failed && !data && <p className="text-blue-300">{L("השרת מתעדכן כרגע. המסך ייטען לבד.", "The server is being updated. This will load by itself.")}</p>}
       {failed && data && <p className="text-red-400">{L("הפעולה נכשלה. נסה שוב.", "That failed. Try again.")}</p>}
 
@@ -71,47 +71,49 @@ const AdvicePanel: React.FC = () => {
         <ul className="border-t border-gray-800">{all.map((x) => {
           const open = shown === x.key;
           const thinking = x.thinking || (pressed && x.can);
+          const many = x.answers.length, of = many + x.left.length;
+          const status = thinking ? L("חושב…", "Thinking…") : !x.left.length ? `${L("סיים", "Done")} ✓` : many ? L(`${many} מתוך ${of}`, `${many} of ${of}`) : x.why ? L("לא ענה", "No answer") : "—";
+          const color = thinking ? "text-gray-400" : !x.left.length ? "text-green-400" : x.why || many ? "text-amber-300" : "text-gray-400";
           return (
             <li key={x.key} className="border-b border-gray-800 py-2">
-              {x.model ? (
+              {many ? (
                 <button onClick={() => setShown(open ? null : x.key)} aria-expanded={open} className="w-full flex justify-between gap-3 text-start">
                   <span className="text-blue-300">{x.name} <span aria-hidden>{open ? "▲" : "▼"}</span></span>
-                  <span className="text-green-400">{L("ענה", "Answered")} ✓</span>
+                  <span className={color}>{status}</span>
                 </button>
               ) : (
-                <div className="flex justify-between gap-3">
-                  <span>{x.name}</span>
-                  <span className={x.why && !thinking ? "text-amber-300" : "text-gray-400"}>{thinking ? L("חושב…", "Thinking…") : x.why ? L("לא ענה", "No answer") : "—"}</span>
-                </div>
+                <div className="flex justify-between gap-3"><span>{x.name}</span><span className={color}>{status}</span></div>
               )}
-              {!x.model && !thinking && x.why && <p className="text-amber-300 text-xs mt-1 leading-relaxed"><bdi>{why(x.why)}</bdi></p>}
-              {x.model && open && (
-                <div className="pt-3 space-y-3">
-                  {x.owner && <p dir="auto" className="whitespace-pre-line leading-relaxed text-gray-200 text-start">{x.owner}</p>}
-                  {x.rest && (
-                    <details open={!x.owner}>
+              {!thinking && x.why && <p className="text-amber-300 text-xs mt-1 leading-relaxed"><bdi>{why(x.why)}</bdi></p>}
+              {open && x.answers.map((a) => (
+                <div key={a.half} className="pt-3 space-y-2">
+                  <p className="text-gray-400 text-xs font-semibold">{a.half === "one" ? L("מהחצי הראשון של השנים", "From the first half of the years") : L("מהחצי השני של השנים", "From the second half of the years")}</p>
+                  {a.owner && <p dir="auto" className="whitespace-pre-line leading-relaxed text-gray-200 text-start">{a.owner}</p>}
+                  {a.problem && <p className="text-amber-300 text-xs leading-relaxed">{L("האלגוריתם כתוב בצורה שהתוכנה לא קוראת. Claude יתקן את זה ידנית בשיחה.", "This algorithm is written in a way that the program cannot read. Claude will put it right by hand in the chat.")}</p>}
+                  {a.rest && (
+                    <details open={!a.owner}>
                       <summary className="cursor-pointer text-gray-400 text-xs">{L("הפירוט המלא, באנגלית", "All the details")}</summary>
-                      <p dir="ltr" className="whitespace-pre-wrap break-words leading-relaxed text-gray-300 text-xs text-left mt-2">{x.rest}</p>
+                      <p dir="ltr" className="whitespace-pre-wrap break-words leading-relaxed text-gray-300 text-xs text-left mt-2">{a.rest}</p>
                     </details>
                   )}
-                  <p className="text-gray-500 text-xs"><bdi dir="ltr">{x.model}, ${x.usd!.toFixed(2)}</bdi></p>
+                  <p className="text-gray-500 text-xs"><bdi dir="ltr">{a.model}, ${a.usd.toFixed(2)}</bdi></p>
                 </div>
-              )}
+              ))}
             </li>
           );
         })}</ul>
       )}
 
-      {busy && <p className="text-blue-300 leading-relaxed">{L("הם חושבים עכשיו. זה יכול לקחת עד רבע שעה, ואפשר לעזוב את הדף.", "They are thinking now. It can take a quarter of an hour, and you can leave the page.")}</p>}
+      {busy && <p className="text-blue-300 leading-relaxed">{L("הם חושבים עכשיו. זה יכול לקחת עד חצי שעה, ואפשר לעזוב את הדף.", "They are thinking now. It can take half an hour, and you can leave the page.")}</p>}
       {data && !busy && !!left.length && (
         <button onClick={ask} className={`${btn} ${said.length ? "bg-gray-800 hover:bg-gray-700" : "bg-blue-600 hover:bg-blue-500 font-semibold"}`}>
-          {said.length ? L("שאל שוב את מי שלא ענה", "Ask those who did not answer again") : L("שאל את המנועים (בערך $2)", "Ask the models (about $2)")}
+          {said.length ? L("בקש שוב ממי שלא סיים", "Ask those who did not finish again") : L("בקש מהם אלגוריתם (בערך $4)", "Ask them for an algorithm (about $4)")}
         </button>
       )}
       {!busy && !!said.length && (
         <div className="space-y-2">
           <button onClick={copy} className={`${btn} bg-blue-600 hover:bg-blue-500 font-semibold`}>{copied ? L("הועתק ✓", "Copied ✓") : L("העתק את כל התשובות", "Copy all the answers")}</button>
-          <p className="text-gray-400 leading-relaxed">{L("אחרי ההעתקה הדבק אותן בשיחה עם Claude, כדי שכל רעיון ייבדק.", "Then paste them into the chat with Claude, so that every idea is tested.")}</p>
+          <p className="text-gray-400 leading-relaxed">{L("אחרי ההעתקה הדבק אותן בשיחה עם Claude, כדי שכל אלגוריתם ייבחן.", "Then paste them into the chat with Claude, so that every algorithm is tested.")}</p>
           {byHand && <textarea readOnly dir="ltr" value={text} rows={6} onFocus={(e) => e.target.select()} className="w-full rounded-lg bg-gray-800 p-2 text-xs text-gray-200"
             aria-label={L("כל התשובות, להעתקה ביד", "All the answers, to copy by hand")} />}
         </div>

@@ -757,12 +757,13 @@ export type Contest = {
   waiting: Array<{ key: string; name: string; /** It is asked again by itself. */ can: boolean; /** What went wrong, "no key" or "budget". */ why: string | null }>;
 };
 
-/** What the AI models advise on choosing stocks: backend services/advice.py. */
+/** The ways of choosing stocks that the AI models write: backend services/advice.py. */
 export type Advice = {
   asking: boolean;
-  advisers: Array<{ key: string; name: string; thinking: boolean; /** It has not answered, and can be asked. */ can: boolean;
+  advisers: Array<{ key: string; name: string; thinking: boolean; /** Halves of the years that it still has to answer on. */ left: string[]; /** It can be asked on them. */ can: boolean;
     /** Why it did not answer, "no key" or "budget". */ why: string | null;
-    /** The rest only of who answered. `owner`: its lines for the owner. */ model?: string; usd?: number; at?: string; owner?: string; rest?: string }>;
+    /** `owner`: its lines for the owner. `problem`: why its algorithm cannot be read by a program. */
+    answers: Array<{ half: string; model: string; usd: number; at: string; owner: string; rest: string; problem: string | null }> }>;
 };
 
 // ─── Quick alerts, for the admin ──────────────────────────────────────────────

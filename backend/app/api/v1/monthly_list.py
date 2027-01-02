@@ -4,7 +4,7 @@ GET /monthly-list/, GET /monthly-list/situations, GET /monthly-list/results, and
 for the admin GET /monthly-list/admin, POST /monthly-list/make, POST
 /monthly-list/open, GET /monthly-list/replacement, POST /monthly-list/replace. GET
 /monthly-list/contest is how the AI models do that choose stocks beside it, and GET
-/monthly-list/advice what they advise.
+/monthly-list/advice the ways of choosing that they write, to be run on the past.
 POST /monthly-list/follow puts the whole list on the reader's watchlist.
 """
 import re
@@ -188,12 +188,12 @@ async def contest_again(_: User = Depends(_admin)) -> Dict[str, Any]:
 
 @router.get("/advice")
 async def advice_(_: User = Depends(_admin)) -> Dict[str, Any]:
-    """What the AI models advise on the choice of stocks and on their timing."""
+    """The ways of choosing stocks that the four AI models wrote."""
     return await advice.state()
 
 
 @router.post("/advice")
 async def ask_advice(_: User = Depends(_admin)) -> Dict[str, Any]:
-    """Asks those who have not answered, for a dollar or two. Returns at once."""
+    """Asks those who have not finished, for about four dollars. Returns at once."""
     detach(advice.ask())
     return {"ok": True}
